@@ -94,8 +94,9 @@ def localize_approval_card(card: dict, locale: str | None = None) -> dict:
     """
     out = dict(card)
     en = _en(locale)
-    content = out.get("content") if isinstance(out.get("content"), dict) else {}
-    summary = approval_summary(content.get("action"), locale)
+    content = out.get("content")
+    action = content.get("action") if isinstance(content, dict) else None
+    summary = approval_summary(action, locale)
     if summary is not None:
         out["summary"] = summary
     target = out.get("target")
