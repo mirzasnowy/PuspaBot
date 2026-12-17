@@ -86,11 +86,26 @@ describe("loadCatalog flips the rendered strings", () => {
     expect(translate("ui.nav.rooms", "Ruang")).toBe("Ruang");
   });
 
-  it("a failed load keeps the Indonesian defaults and never throws", async () => {
+  it("a failed load keeps the chosen language and never throws", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("server down")));
     await loadCatalog("en");
-    expect(currentLocale()).toBe("id");
-    expect(translate("ui.nav.tasks", "Tugas")).toBe("Tugas");
+    // Pilihan English tidak balik diam-diam ke Indonesia.
+    expect(currentLocale()).toBe("en");
+    expect(document.documentElement.lang).toBe("en");
+  });
+
+  it("the chosen language persists in localStorage across reload", async () => {
+    vi.stubGlobal(
+      "fetch",
+      mockFetch({ locale: "en", strings: { "ui.nav.tasks": "Tasks" } }),
+    );
+    await loadCatalog("en");
+    expect(window.localStorage.getItem("puspa-locale")).toBe("en");
+    // Reload: katalog dimuat lagi dari pilihan tersimpan.
+    resetCatalogForTests();
+    await loadCatalog();
+    expect(currentLocale()).toBe("en");
+    expect(translate("ui.nav.tasks", "Tugas")).toBe("Tasks");
   });
 });
 

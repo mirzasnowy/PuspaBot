@@ -32,9 +32,26 @@ function progressSteps() {
 export function localizeServerLine(text: string): string {
   if (
     text.startsWith("Halo, saya Puspa. Kamu masuk Mode Demo") ||
-    text.startsWith("Hi, I am Puspa. You are in the example showcase")
+    text.startsWith("Hi, I am Puspa. You are in the example showcase") ||
+    text.startsWith("Halo, saya Puspa. Pasang API key") ||
+    text.startsWith("Hi, I am Puspa. Add a Groq") ||
+    text.startsWith("Halo, saya Puspa. Halaman publik ini") ||
+    text.startsWith("Hi, I am Puspa. This public page")
   )
-    return translate("ui.chat.welcome_demo", "Halo, saya Puspa. Fitur ini belum tersedia.");
+    return translate(
+      "ui.chat.welcome_demo",
+      "Halo, saya Puspa. Pasang API key Groq, OpenRouter, atau custom di Pengaturan, lalu chat memakai model asli.",
+    );
+  if (
+    text.startsWith("Belum ada API key.") ||
+    text.startsWith("No API key yet.") ||
+    text.startsWith("Saya belum bisa menjawab pakai model AI") ||
+    text.startsWith("I cannot answer with an AI model yet")
+  )
+    return translate(
+      "ui.chat.no_key_reply",
+      "Belum ada API key. Pasang API key Groq, OpenRouter, atau custom di Pengaturan. Key hanya dipakai sesi ini dan tidak ditampilkan lagi.",
+    );
   if (
     text.includes("alur simulasi") ||
     text.includes("data simulasi") ||

@@ -75,12 +75,12 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
   function validateForm(): boolean {
     if (!baseUrl.trim()) {
       setState("invalid");
-      setMessage("Isi Base URL dulu.");
+      setMessage(t("ui.ai.base_url_first", "Isi Base URL dulu."));
       return false;
     }
     if (!model.trim()) {
       setState("invalid");
-      setMessage("Isi nama model dulu.");
+      setMessage(t("ui.ai.model_first", "Isi nama model dulu."));
       return false;
     }
     if (!key.trim() && !hasKey) {
@@ -166,12 +166,12 @@ setMessage(err instanceof ApiError && err.message ? err.message : t("ui.ai.save_
           <input
             type="text"
             value={model}
-            placeholder="Nama model"
+            placeholder={t("ui.ai.model_name", "Nama model")}
             onChange={(e) => setModel(e.target.value)}
           />
         </label>
         <label>
-          Format API
+          {t("ui.ai.api_format", "Format API")}
           <select value={apiFormat} onChange={(e) => setApiFormat(e.target.value as ApiFormat)}>
             <option value="openai_chat">OpenAI Chat</option>
             <option value="anthropic_messages">Anthropic Messages</option>
