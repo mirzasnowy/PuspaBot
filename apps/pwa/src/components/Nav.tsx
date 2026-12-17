@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { TABS, type ScreenName } from "../api/bootstrap";
 import { StopAllButton } from "./StopAllButton";
+import { useLanguage } from "../state/language";
 
 /** Ikon garis sederhana per tab (dekoratif, label teks yang dibaca). */
 const ICONS: Record<string, string> = {
@@ -13,6 +14,7 @@ const ICONS: Record<string, string> = {
 };
 
 export function OfflinePill() {
+  const { t } = useLanguage();
   const [online, setOnline] = useState(
     typeof navigator === "undefined" ? true : navigator.onLine,
   );
@@ -29,7 +31,7 @@ export function OfflinePill() {
   if (online) return null;
   return (
     <p className="offline-pill" role="status">
-      Offline — Mode Demo &amp; Riwayat Audit tetap tersedia
+      {t("ui.nav.offline", "Offline. Halaman tersimpan tetap bisa dibuka.")}
     </p>
   );
 }
@@ -48,6 +50,7 @@ export function Nav({
   botName?: string;
   pendingApprovals?: number;
 }) {
+  const { t } = useLanguage();
   if (current === "login") return null;
   return (
     <header className="app-nav">
@@ -55,7 +58,7 @@ export function Nav({
         <img src="/static/icon-192.png" alt="" width={36} height={36} />
         <strong>{botName?.trim() || "Puspa"}</strong>
       </div>
-      <nav aria-label="Utama">
+      <nav aria-label={t("ui.nav.main", "Utama")}>
         <ul className="nav-list">
           {TABS.map((s) => (
             <li key={s.name}>
@@ -78,7 +81,7 @@ export function Nav({
                 >
                   <path d={ICONS[s.name]} />
                 </svg>
-                <span>{s.label}</span>
+                <span>{t(`ui.nav.${s.name === "chat" ? "home" : s.name === "tasks" ? "activity" : s.name + "2"}`, s.label)}</span>
                 {s.name === "tasks" && pendingApprovals > 0 ? (
                   <span
                     className="nav-dot"

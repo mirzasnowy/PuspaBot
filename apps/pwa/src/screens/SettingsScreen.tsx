@@ -69,7 +69,7 @@ import {
   defaultCapabilityRouting,
   describeCapability,
 } from "../state/capabilityRouting";
-import { LANGUAGE_OPTIONS, loadCatalog, useLanguage } from "../state/language";
+import { LANGUAGE_OPTIONS, loadCatalog, rememberLocale, useLanguage } from "../state/language";
 import type { PuspaBootstrap } from "../api/bootstrap";
 import { useDeploymentGate } from "../state/useDeploymentGate";
 
@@ -275,10 +275,13 @@ export function SettingsScreen({ bootstrap }: { bootstrap?: PuspaBootstrap } = {
       // flip to the new language without a page reload.
       await loadCatalog(saved.locale);
       setLanguageStatus(t("ui.settings.language.saved", "Bahasa tersimpan."));
-    } catch (err) {
-      setLanguageStatus(
-        `Gagal menyimpan bahasa: ${err instanceof Error ? err.message : "error tak dikenal"}`,
-      );
+    } catch {
+      // Tamu showcase tanpa login: simpan lokal + muat katalog,
+      // pilihan tetap berlaku setelah reload.
+      rememberLocale(next);
+      setLanguage(next);
+      await loadCatalog(next);
+      setLanguageStatus(t("ui.settings.language.saved", "Bahasa tersimpan."));
     } finally {
       setLanguageBusy(false);
     }
@@ -628,6 +631,19 @@ export function SettingsScreen({ bootstrap }: { bootstrap?: PuspaBootstrap } = {
   return (
     <div>
       <h1>Pengaturan</h1>
+      <div className="card">
+        <button
+          type="button"
+          className="button-secondary"
+          onClick={() => {
+            void fetch("/api/logout", { method: "POST" }).then(() => {
+              window.location.href = "/masuk";
+            });
+          }}
+        >
+          Keluar
+        </button>
+      </div>
       <ByokPanel gate={gate} />
       <AuditPanel />
       <div className="card">
@@ -637,7 +653,7 @@ export function SettingsScreen({ bootstrap }: { bootstrap?: PuspaBootstrap } = {
       </div>
       <div className="card">
         <strong>Batas belanja</strong>
-        <p>Default Rp0 tanpa persetujuan. Agen tidak bisa menaikkannya sendiri.</p>
+        <p>Belum tersedia. Uang selalu perlu izinmu.</p>
       </div>
       <details className="card">
         <summary><strong>Pengaturan lanjutan</strong></summary>
@@ -1252,29 +1268,21 @@ export function SettingsScreen({ bootstrap }: { bootstrap?: PuspaBootstrap } = {
           menguji kirim dan menampilkan peringatan kalau notif tidak bisa menjangkau kamu.
         </p>
         <button type="button" onClick={enableNotifications} disabled={pushBusy}>
-          {pushBusy ? "Mengaktifkan…" : "Izinkan notifikasi + uji kirim"}
+          {pushBusy ? "Mengaktifkan…" : "Izinkan notifikasi"}
         </button>
         {pushStatus ? <p className="muted">{pushStatus}</p> : null}
       </div>
       <div className="card">
         <strong>Akun dan perangkat</strong>
-        <p>Daftar sesi dan perangkat bisa dilihat dan dicabut (sesi Fase 0).</p>
+        <p>Belum tersedia.</p>
       </div>
       <div className="card">
         <strong>Persetujuan data</strong>
-        <p>
-          Teks v1-2026-11-17 (Fase 1). Persetujuan dicatat di Buku Kerja. Sebelum akses apa pun,
-          kamu membaca dan menyetujui satu layar pendek: data apa yang disimpan, di mana, berapa
-          lama, siapa yang bisa melihat, cara ekspor dan hapus.
-        </p>
+<p>Belum tersedia.</p>
       </div>
       <div className="card">
         <strong>Rekor Otonomi</strong>
-        <p>
-          Rekor dikumpulkan dari persetujuan yang kamu beri; setelah 10 draf diterima
-          berturut-turut di satu area, panel dial di bawah menawarkan naik satu tingkat. Uang
-          tetap tanya dulu.
-        </p>
+<p>Belum tersedia.</p>
       </div>
       {privateGate ? (
         <>

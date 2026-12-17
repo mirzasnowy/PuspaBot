@@ -24,7 +24,7 @@ describe("ApprovalCard", () => {
     expect(screen.getByText("Rp50.000")).toBeTruthy();
     expect(screen.getByText("PLN")).toBeTruthy();
     expect(screen.getByTestId("approval-hash").textContent).toBe("abc123hashva…");
-    expect(screen.getByTestId("approval-status").textContent).toBe("Menunggu persetujuan");
+    expect(screen.getByTestId("approval-status").textContent).toBe("Perlu izin");
   });
 
   it("approves with one tap and calls onDecide once", async () => {
@@ -50,6 +50,6 @@ describe("ApprovalCard", () => {
     );
     expect(screen.getByRole("button", { name: "Setujui" }).hasAttribute("disabled")).toBe(true);
     expect(screen.getByRole("button", { name: "Tolak" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByTestId("approval-status").textContent).toBe("Disetujui");
+    expect(screen.getByTestId("approval-status").textContent).toBe("Disetujui, belum dijalankan");
   });
 });

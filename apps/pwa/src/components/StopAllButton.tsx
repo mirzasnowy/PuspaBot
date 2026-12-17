@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { stopAll } from "../api/client";
+import { useLanguage } from "../state/language";
 
 /**
  * The always-visible red stop-all button (P-02, plan 12.7).
  *
  * It lives in the header (`Nav`), so it is on every screen. Two
- * taps: the first arms it ("Yakin hentikan semua?"), the second
+ * taps: the first arms it (t("ui.stopall.confirm", "Yakin hentikan semua?")), the second
  * stops everything for the logged-in user — every agent they own
  * plus every live subagent task — and reports what actually
  * stopped, with a link to the audit trail. A tap elsewhere (or
@@ -14,6 +15,7 @@ import { stopAll } from "../api/client";
  * so an accidental single tap can never stop anything.
  */
 export function StopAllButton() {
+  const { t } = useLanguage();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState("");
@@ -52,17 +54,15 @@ export function StopAllButton() {
         onClick={() => void press()}
         disabled={busy}
       >
-        {busy ? "Menghentikan…" : confirming ? "Yakin hentikan semua?" : "Hentikan semua"}
+        {busy ? t("ui.stopall.stopping", "Menghentikan…") : confirming ? t("ui.stopall.confirm", "Yakin hentikan semua?") : t("ui.stopall.label", "Hentikan semua")}
       </button>
       {confirming && !busy ? (
-        <button type="button" className="button-secondary" onClick={() => setConfirming(false)}>
-          Batal
-        </button>
+        <button type="button" className="button-secondary" onClick={() => setConfirming(false)}>{t("ui.common.cancel", "Batal")}</button>
       ) : null}
       {result ? (
         <span aria-live="polite">
           {result}{" "}
-          <a href="/api/proof/audit-trail">Lihat audit</a>
+          <a href="/api/proof/audit-trail">{t("ui.stopall.audit", "Lihat audit")}</a>
         </span>
       ) : null}
       {error ? (

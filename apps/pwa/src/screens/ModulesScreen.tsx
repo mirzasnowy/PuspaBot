@@ -1,13 +1,13 @@
 import { useState } from "react";
 import type { Bootstrap } from "../api/client";
 import { BUILTIN_MODULES, SKILLS_NOTE } from "../state/modules";
-import { ConnectorsScreen } from "./ConnectorsScreen";
+import { translate, useLanguage } from "../state/language";
 
 type Segment = "modul" | "alur" | "konektor";
 
 const WORKFLOWS: { name: string; steps: string[] }[] = [
   {
-    name: "Bandingkan harga",
+    name: translate("ui.modules.flow_price", "Bandingkan harga"),
     steps: [
       "Kamu menyebut produknya di Beranda",
       "Puspa membaca harga dari toko dengan bukti sumber",
@@ -16,7 +16,7 @@ const WORKFLOWS: { name: string; steps: string[] }[] = [
     ],
   },
   {
-    name: "Siapkan pembayaran tagihan",
+    name: translate("ui.modules.flow_bills", "Siapkan pembayaran tagihan"),
     steps: [
       "Puspa memeriksa nominal dan jatuh tempo",
       "Kenaikan tidak wajar ditandai untuk diperiksa",
@@ -26,20 +26,21 @@ const WORKFLOWS: { name: string; steps: string[] }[] = [
   },
 ];
 
-export function ModulesScreen({ bootstrap }: { bootstrap: Bootstrap }) {
+export function ModulesScreen({ bootstrap: _bootstrap }: { bootstrap: Bootstrap }) {
+  const { t } = useLanguage();
   const [segment, setSegment] = useState<Segment>("modul");
   const [openId, setOpenId] = useState<string | null>(null);
   const open = BUILTIN_MODULES.find((m) => m.id === openId);
 
   return (
     <div>
-      <h1>Modul</h1>
-      <div className="segmented" role="tablist" aria-label="Bagian modul">
+      <h1>{t("ui.nav.modules2", "Modul")}</h1>
+      <div className="segmented" role="tablist" aria-label={t("ui.modules.sections", "Bagian modul")}>
         {(
           [
-            ["modul", "Modul"],
-            ["alur", "Alur"],
-            ["konektor", "Konektor"],
+            ["modul", t("ui.nav.modules2", "Modul")],
+            ["alur", t("ui.modules.flows", "Alur")],
+            ["konektor", t("ui.modules.connectors", "Konektor")],
           ] as [Segment, string][]
         ).map(([value, label]) => (
           <button
@@ -67,7 +68,7 @@ export function ModulesScreen({ bootstrap }: { bootstrap: Bootstrap }) {
                 aria-expanded={openId === m.id}
               >
                 <span>{m.name}</span>
-                <span className="badge">Tersedia</span>
+                <span className="badge">{t("ui.common.not_available", "Belum tersedia.")}</span>
                 <span aria-hidden="true">›</span>
               </button>
             ))}
@@ -80,9 +81,7 @@ export function ModulesScreen({ bootstrap }: { bootstrap: Bootstrap }) {
                 Modul berjalan lewat Beranda. Pembayaran dan tindakan keluar selalu menunggu
                 persetujuanmu di Aktivitas.
               </p>
-              <a className="button-primary" href="/chat">
-                Pakai di Beranda
-              </a>
+              <a className="button-primary" href="/chat">{t("ui.modules.use_home", "Pakai di Beranda")}</a>
             </section>
           ) : null}
           <p className="muted">{SKILLS_NOTE}</p>
@@ -104,7 +103,7 @@ export function ModulesScreen({ bootstrap }: { bootstrap: Bootstrap }) {
         </>
       ) : null}
 
-      {segment === "konektor" ? <ConnectorsScreen bootstrap={bootstrap} /> : null}
+      {segment === "konektor" ? <p className="muted">Konektor: belum tersedia.</p> : null}
     </div>
   );
 }

@@ -1,11 +1,5 @@
 import { useState } from "react";
-import { createTask, decideApproval, stopTask, type Bootstrap } from "../api/client";
-import {
-  addTaskOutcome,
-  initialTasksState,
-  markTaskStopped,
-  runningTasks,
-} from "../state/tasks";
+import { decideApproval, type Bootstrap } from "../api/client";
 import {
   applyDecision,
   initialApprovalsState,
@@ -14,42 +8,14 @@ import {
   decidedApprovals,
 } from "../state/approvals";
 import { ApprovalCard } from "../components/ApprovalCard";
+import { useLanguage } from "../state/language";
 
 export function TasksScreen({ bootstrap }: { bootstrap: Bootstrap }) {
-  const [tasks, setTasks] = useState(initialTasksState);
+  const { t } = useLanguage();
   const [approvals, setApprovals] = useState(() =>
     initialApprovalsState(bootstrap.approvals ?? []),
   );
-  const [purpose, setPurpose] = useState("");
-  async function onCreate(event: React.FormEvent) {
-    event.preventDefault();
-    const value = purpose.trim();
-    if (!value || tasks.creating) return;
-    setPurpose("");
-    setTasks((prev) => ({ ...prev, creating: true, error: null }));
-    try {
-      const outcome = await createTask(value);
-      setTasks((prev) => ({ ...addTaskOutcome(prev, value, outcome), creating: false }));
-    } catch (err) {
-      setTasks((prev) => ({
-        ...prev,
-        creating: false,
-        error: err instanceof Error ? err.message : "Gagal membuat tugas.",
-      }));
-    }
-  }
 
-  async function onStop(taskId: string) {
-    try {
-      await stopTask(taskId);
-      setTasks((prev) => markTaskStopped(prev, taskId));
-    } catch (err) {
-      setTasks((prev) => ({
-        ...prev,
-        error: err instanceof Error ? err.message : "Gagal menghentikan tugas.",
-      }));
-    }
-  }
 
   async function onDecide(requestId: string, approve: boolean) {
     setApprovals((prev) => markDeciding(prev, requestId));
@@ -60,64 +26,28 @@ export function TasksScreen({ bootstrap }: { bootstrap: Bootstrap }) {
       setApprovals((prev) => ({
         ...prev,
         deciding: { ...prev.deciding, [requestId]: false },
-        error: err instanceof Error ? err.message : "Gagal menyimpan keputusan.",
+        error: err instanceof Error ? err.message : t("ui.tasks.decide_failed", "Gagal menyimpan keputusan."),
       }));
     }
   }
 
   const pending = pendingApprovals(approvals);
   const decided = decidedApprovals(approvals);
-  const running = runningTasks(tasks);
 
   return (
     <div>
-      <h1>Aktivitas</h1>
-      <p className="muted">Tugas yang berjalan dan persetujuan yang menunggumu.</p>
-      <h2>Buat tugas baru</h2>
-      <form onSubmit={onCreate} className="composer">
-        <input
-          value={purpose}
-          onChange={(e) => setPurpose(e.target.value)}
-          placeholder="Contoh: bandingkan harga laptop..."
-          aria-label="Tujuan tugas"
-          disabled={tasks.creating}
-        />
-        <button type="submit" disabled={tasks.creating || purpose.trim().length === 0}>
-          {tasks.creating ? "Menjalankan…" : "Jalankan"}
-        </button>
-      </form>
-      {tasks.error ? <p role="alert" className="error">{tasks.error}</p> : null}
+      <h1>{t("ui.nav.activity", "Aktivitas")}</h1>
+      <p className="muted">{t("ui.tasks.subtitle", "Tugas yang berjalan dan persetujuan yang menunggumu.")}</p>
+      <p className="muted">Buat tugas: belum tersedia.</p>
 
-      <h2>Tugas sesi ini</h2>
-      {tasks.tasks.length === 0 ? (
-        <p className="muted">Belum ada tugas dibuat di sesi ini.</p>
-      ) : (
-        tasks.tasks.map((t) => (
-          <div key={t.taskId} className="card">
-            <strong>{t.purpose}</strong>
-            <p className="muted">
-              Status: {t.status}
-              {t.stage ? ` · tahap: ${t.stage}` : ""}
-            </p>
-            {t.question ? <p>Pertanyaan: {t.question}</p> : null}
-            {!t.stopped && t.status !== "completed" ? (
-              <button type="button" onClick={() => onStop(t.taskId)}>
-                Hentikan
-              </button>
-            ) : null}
-          </div>
-        ))
-      )}
-      {running.length > 0 ? <p className="muted">{running.length} tugas berjalan.</p> : null}
-
-      <h2>Antrean persetujuan</h2>
+      <h2>{t("ui.tasks.approvals", "Antrean persetujuan")}</h2>
       <p className="muted">
         Semua tindakan keluar menunggu di sini. Persetujuan terikat isi: kalau isi berubah setelah
         disetujui, persetujuan batal dan diminta ulang.
       </p>
       {approvals.error ? <p role="alert" className="error">{approvals.error}</p> : null}
       {pending.length === 0 ? (
-        <p className="muted">Tidak ada persetujuan menunggu.</p>
+        <p className="muted">{t("ui.tasks.no_pending", "Tidak ada persetujuan menunggu.")}</p>
       ) : (
         pending.map((item) => (
           <ApprovalCard
@@ -130,7 +60,7 @@ export function TasksScreen({ bootstrap }: { bootstrap: Bootstrap }) {
       )}
       {decided.length > 0 ? (
         <>
-          <h3>Sudah diputuskan</h3>
+          <h3>{t("ui.tasks.decided", "Sudah diputuskan")}</h3>
           {decided.map((item) => (
             <ApprovalCard key={item.request_id} item={item} deciding={false} onDecide={onDecide} />
           ))}

@@ -5,17 +5,18 @@ import { requiredAgentName, resolveSenderName } from "../state/names";
 import { localEcho } from "../state/chat";
 import { ChatCard } from "../components/ChatCard";
 import { DemoPayloadView } from "../components/DemoPayload";
+import { translate, useLanguage } from "../state/language";
 
 const INTENT_CHIPS = [
-  "Bandingkan harga TWS Sony WF-1000XM5",
-  "Cek & siapkan bayar tagihan PLN/PDAM",
-  "Lihat cara kerja keamanan & audit",
+  translate("ui.chat.chip_price", "Bandingkan harga TWS Sony WF-1000XM5"),
+  translate("ui.chat.chip_bills", "Cek & siapkan bayar tagihan PLN/PDAM"),
+  translate("ui.chat.chip_audit", "Lihat cara kerja keamanan & audit"),
 ];
 
 const PROGRESS_STEPS = [
-  "Menghubungi Puspa…",
-  "Membaca permintaanmu…",
-  "Menyiapkan bukti dan langkah…",
+  translate("ui.chat.step1", "Menghubungi Puspa…"),
+  translate("ui.chat.step2", "Membaca permintaanmu…"),
+  translate("ui.chat.step3", "Menyiapkan bukti dan langkah…"),
 ];
 
 type Mode = "unknown" | "demo" | "byok";
@@ -26,6 +27,7 @@ interface Item {
 }
 
 export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
+  const { t } = useLanguage();
   const [items, setItems] = useState<Item[]>(() =>
     (bootstrap.messages ?? []).map((message) => ({ message })),
   );
@@ -115,23 +117,18 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
 
   return (
     <div className="beranda">
-      <h1>Beranda</h1>
+      <h1>{t("ui.nav.home", "Beranda")}</h1>
       {mode === "demo" ? (
-        <section className="demo-banner" aria-label="Mode demo">
-          <strong>Showcase Simulasi (Tanpa API Key)</strong>
+        <section className="demo-banner" aria-label={t("ui.chat.demo_mode", "Mode demo")}>
+          <strong>{t("ui.chat.showcase_title", "Contoh saja")}</strong>
           <p>
-            Ini showcase bersama untuk mencoba alurnya: data diberi label simulasi dan
-            tidak ada pembayaran nyata. Jangan masukkan API key asli atau data pribadi
-            di sini, dan server showcase menolak menyimpan key. PuspaBot yang
-            sebenarnya adalah Private Instance milikmu sendiri.
+            Contoh saja. Jangan masukkan data pribadi.
           </p>
-          <a className="button-primary" href="/settings#byok">
-            Cara Deploy Instance Sendiri
-          </a>
+          <a className="button-primary" href="/settings#byok">{t("ui.chat.deploy_own", "Pakai punya sendiri")}</a>
         </section>
       ) : null}
 
-      <div className="intent-chips" aria-label="Mulai cepat">
+      <div className="intent-chips" aria-label={t("ui.chat.quick_start", "Mulai cepat")}>
         {INTENT_CHIPS.map((chip) => (
           <button
             key={chip}
@@ -190,7 +187,7 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
       {error ? (
         <p role="alert" className="error">
           {error}{" "}
-          <a href="/demo/start">Kembali ke Public Showcase</a>
+          <a href="/demo/start">{t("ui.chat.back_showcase", "Kembali ke Public Showcase")}</a>
         </p>
       ) : null}
 
@@ -207,7 +204,7 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
           className="button-primary"
           disabled={sending || draft.trim().length === 0}
         >
-          {sending ? "Mengirim…" : "Kirim"}
+          {sending ? t("ui.chat.sending", "Mengirim…") : t("ui.chat.send", "Kirim")}
         </button>
       </form>
     </div>

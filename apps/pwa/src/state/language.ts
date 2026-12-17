@@ -68,12 +68,31 @@ export const t = translate;
  * Never throws: a failed load (logged out, server down) simply
  * leaves the Indonesian defaults in place.
  */
+export function storedLocale(): string | null {
+  try {
+    return window.localStorage.getItem("puspa-locale");
+  } catch {
+    return null;
+  }
+}
+
+export function rememberLocale(next: string): void {
+  try {
+    window.localStorage.setItem("puspa-locale", next);
+  } catch {
+    // Storage tidak tersedia: pilihan berlaku sesi ini saja.
+  }
+}
+
 export async function loadCatalog(localeOverride?: string): Promise<void> {
   try {
-    const response: CatalogResponse = await getCatalog(localeOverride);
+    const response: CatalogResponse = await getCatalog(
+      localeOverride ?? storedLocale() ?? undefined,
+    );
     if (response && typeof response.strings === "object" && response.strings !== null) {
       catalog = { ...response.strings };
-      locale = response.locale || localeOverride || "id";
+      locale = response.locale || localeOverride || storedLocale() || "id";
+      rememberLocale(locale);
       notify();
     }
   } catch {

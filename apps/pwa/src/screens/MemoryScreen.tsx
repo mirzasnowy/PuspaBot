@@ -16,12 +16,14 @@ import {
 } from "../api/client";
 import { GraphView } from "../components/GraphView";
 import { activeFacts, normalizeFacts, ORIGIN_LABELS, proposals } from "../state/memory";
+import { useLanguage } from "../state/language";
 
 function errorText(error: unknown): string {
   return error instanceof ApiError ? error.message : "Gagal memuat graf.";
 }
 
 export function MemoryScreen({ bootstrap }: { bootstrap: Bootstrap }) {
+  const { t } = useLanguage();
   const facts = normalizeFacts(bootstrap.profile ?? []);
   const waiting = proposals(facts);
   const active = activeFacts(facts);
@@ -103,10 +105,10 @@ export function MemoryScreen({ bootstrap }: { bootstrap: Bootstrap }) {
 
   return (
     <div>
-      <h1>Memori</h1>
-      <h2>Profil</h2>
+      <h1>{t("ui.nav.memory2", "Memori")}</h1>
+      <h2>{t("ui.memory.profile", "Profil")}</h2>
       {active.length === 0 ? (
-        <p className="muted">Belum ada fakta profil. Puspa belajar dari percakapanmu.</p>
+        <p className="muted">{t("ui.memory.empty_profile", "Belum ada fakta profil. Puspa belajar dari percakapanmu.")}</p>
       ) : (
         active.map((f, i) => (
           <div key={`${f.key}-${i}`} className="card">
@@ -120,26 +122,26 @@ export function MemoryScreen({ bootstrap }: { bootstrap: Bootstrap }) {
         ))
       )}
 
-      <h2>Usulan</h2>
+      <h2>{t("ui.memory.proposals", "Usulan")}</h2>
       <p className="muted">
         Fakta yang disimpulkan agen menunggu konfirmasimu di sini. Konfirmasi dan koreksi usulan
         dilakukan lewat Beranda.
       </p>
       {waiting.length === 0 ? (
-        <p className="muted">Tidak ada Usulan menunggu.</p>
+        <p className="muted">{t("ui.memory.no_proposals", "Tidak ada Usulan menunggu.")}</p>
       ) : (
         waiting.map((f, i) => (
           <div key={`${f.key}-${i}`} className="card">
             <strong>{f.key}</strong>
             {f.value ? <span>: {f.value}</span> : null}
-            <p className="muted">Disimpulkan — menunggu konfirmasi.</p>
+            <p className="muted">{t("ui.memory.inferred", "Disimpulkan — menunggu konfirmasi.")}</p>
           </div>
         ))
       )}
 
       <details className="card">
         <summary><strong>Peta pengetahuan (lanjutan)</strong></summary>
-      <h2>Peta pengetahuan</h2>
+      <h2>{t("ui.memory.graph", "Peta pengetahuan")}</h2>
       <p className="muted">
         Yang Puspa ketahui, sebagai simpul dan sisi. Klik simpul untuk melihat fakta dan
         sumbernya; koreksimu tercatat di buku kerja sebagai koreksi pengguna, jadi jawaban
@@ -164,7 +166,7 @@ export function MemoryScreen({ bootstrap }: { bootstrap: Bootstrap }) {
           />
         </>
       ) : (
-        <p className="muted">Memuat graf…</p>
+        <p className="muted">{t("ui.memory.loading_graph", "Memuat graf…")}</p>
       )}
 
       {detailError ? <p role="alert">{detailError}</p> : null}
@@ -176,9 +178,9 @@ export function MemoryScreen({ bootstrap }: { bootstrap: Bootstrap }) {
             {detail.fact_count} fakta
             {detail.is_code_node ? " · simpul kode, hanya bisa dibaca" : ""}
           </p>
-          <h4>Fakta</h4>
+          <h4>{t("ui.memory.facts", "Fakta")}</h4>
           {detail.facts.length === 0 ? (
-            <p className="muted">Belum ada fakta untuk simpul ini.</p>
+            <p className="muted">{t("ui.memory.empty_node", "Belum ada fakta untuk simpul ini.")}</p>
           ) : (
             <ul>
               {detail.facts.map((fact) => (
@@ -224,9 +226,9 @@ export function MemoryScreen({ bootstrap }: { bootstrap: Bootstrap }) {
               ))}
             </ul>
           )}
-          <h4>Sumber</h4>
+          <h4>{t("ui.memory.sources", "Sumber")}</h4>
           {detail.provenance.length === 0 ? (
-            <p className="muted">Tidak ada sumber tercatat.</p>
+            <p className="muted">{t("ui.memory.no_sources", "Tidak ada sumber tercatat.")}</p>
           ) : (
             <ul>
               {detail.provenance.map((source) => (
@@ -238,7 +240,7 @@ export function MemoryScreen({ bootstrap }: { bootstrap: Bootstrap }) {
           )}
           {!detail.is_code_node ? (
             <>
-              <h4>Ubah nama simpul</h4>
+              <h4>{t("ui.memory.rename_node", "Ubah nama simpul")}</h4>
               <label>
                 Nama baru{" "}
                 <input
@@ -274,7 +276,7 @@ export function MemoryScreen({ bootstrap }: { bootstrap: Bootstrap }) {
         </div>
       ) : null}
 
-      <h3>Tambah simpul</h3>
+      <h3>{t("ui.memory.add_node", "Tambah simpul")}</h3>
       <label>
         Nama{" "}
         <input
@@ -303,11 +305,9 @@ export function MemoryScreen({ bootstrap }: { bootstrap: Bootstrap }) {
             "Simpul ditambahkan dan tercatat di buku kerja.",
           )
         }
-      >
-        Tambah simpul
-      </button>
+      >{t("ui.memory.add_node", "Tambah simpul")}</button>
 
-      <h3>Tambah sisi</h3>
+      <h3>{t("ui.memory.add_edge", "Tambah sisi")}</h3>
       <label>
         Subjek{" "}
         <input
@@ -345,13 +345,11 @@ export function MemoryScreen({ bootstrap }: { bootstrap: Bootstrap }) {
             "Sisi ditambahkan dan tercatat di buku kerja.",
           )
         }
-      >
-        Tambah sisi
-      </button>
+      >{t("ui.memory.add_edge", "Tambah sisi")}</button>
 
       </details>
 
-      <h2>Ekspor dan hapus</h2>
+      <h2>{t("ui.memory.export_delete", "Ekspor dan hapus")}</h2>
       <p className="muted">
         Ekspor dan hapus akun belum tersedia dari layar ini. Menghapus akun akan menghapus
         memori, alur, dan modulmu; rantai hash riwayat audit tetap utuh.

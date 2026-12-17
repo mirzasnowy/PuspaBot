@@ -105,7 +105,7 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
         base_url: baseUrl.trim() || null,
         model: model.trim() || null,
       });
-      setMessage("Tersimpan. Key ada di vault server dan tidak ditampilkan lagi di sini.");
+      setMessage("Tersimpan aman.");
     } catch (err) {
       setState("error");
       setMessage(
@@ -120,7 +120,7 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
 
   return (
     <section className="card" id="byok" aria-label="API key sendiri">
-      <h2>AI &amp; Model — API Key Sendiri (BYOK)</h2>
+      <h2>Kunci AI kamu</h2>
       <p className="muted">
         Pakai key provider milikmu untuk balasan model asli. Key disimpan di vault
         instance ini, tidak pernah ditampilkan lagi, dan tidak masuk log percakapan.

@@ -5,6 +5,11 @@ import { currentScreen, readBootstrap } from "./api/bootstrap";
 import { requiredAgentName } from "./state/names";
 import { Nav } from "./components/Nav";
 import { App } from "./App";
+import { loadCatalog } from "./state/language";
+
+// Bahasa tersimpan (per user di server, tamu showcase di
+// localStorage) dimuat sebelum render pertama selesai.
+void loadCatalog();
 
 const bootstrap = readBootstrap();
 const screen = currentScreen(bootstrap);

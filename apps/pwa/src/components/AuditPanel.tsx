@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { runTamperTest, verifyAuditChain, type AuditResult } from "../api/demo";
+import { useLanguage } from "../state/language";
 
 /** Keamanan: verifikasi rantai hash audit + uji tamper. */
 export function AuditPanel() {
+  const { t } = useLanguage();
   const [busy, setBusy] = useState<"verify" | "tamper" | null>(null);
   const [result, setResult] = useState<AuditResult | null>(null);
 
@@ -17,11 +19,10 @@ export function AuditPanel() {
   }
 
   return (
-    <section className="card" id="keamanan" aria-label="Keamanan dan audit">
-      <h2>Keamanan — Riwayat Audit</h2>
+    <section className="card" id="keamanan" aria-label={t("ui.audit.aria", "Keamanan dan audit")}>
+      <h2>{t("ui.audit.title", "Riwayat aman")}</h2>
       <p className="muted">
-        Setiap tindakan tercatat dalam rantai hash: mengubah satu entri lama akan memutus
-        rantai dan terdeteksi saat diverifikasi.
+Riwayat tidak bisa diubah diam-diam.
       </p>
       {result ? (
         <p role="status" className={result.ok ? "success-text" : "error"}>
@@ -35,7 +36,7 @@ export function AuditPanel() {
           disabled={busy !== null}
           onClick={() => void run("verify")}
         >
-          {busy === "verify" ? "Memverifikasi…" : "Verifikasi Rantai Audit"}
+          {busy === "verify" ? t("ui.audit.verifying", "Memverifikasi…") : t("ui.audit.verify", "Cek riwayat")}
         </button>
         <button
           type="button"
@@ -43,12 +44,11 @@ export function AuditPanel() {
           disabled={busy !== null}
           onClick={() => void run("tamper")}
         >
-          {busy === "tamper" ? "Menguji…" : "Uji Tamper"}
+          {busy === "tamper" ? t("ui.audit.testing", "Menguji…") : t("ui.audit.tamper", "Uji ubah riwayat")}
         </button>
       </div>
       <p className="muted">
-        Uji tamper mengubah salinan entri di server dan membuktikan perubahan itu ditolak —
-        riwayat aslimu tidak disentuh.
+Uji ini memakai salinan. Riwayatmu aman.
       </p>
     </section>
   );
