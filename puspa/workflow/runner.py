@@ -22,7 +22,7 @@ import os
 import re
 import uuid
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, cast
 
 from puspa.db import connect as _db_connect
 from puspa.db import dict_row
@@ -456,7 +456,7 @@ def _static_cost(steps) -> int:
     for step in steps or []:
         if not isinstance(step, dict):
             continue
-        total += int(BLOCKS.get(str(step.get("block") or ""), {}).get("cost_rp", 0) or 0)
+        total += int(cast(Any, BLOCKS.get(str(step.get("block") or ""), {}).get("cost_rp", 0)) or 0)
         total += max(_static_cost(step.get("then", [])), _static_cost(step.get("else", [])))
         total += _static_cost(step.get("nested_steps", []))
     return total
@@ -668,8 +668,8 @@ def _execute_state(workflow, run_id, task_id, state, *, executor, mode, user_id,
                 dsn=dsn,
             )
         inputs = _resolve_inputs(step.get("inputs", {}), state["context"])
-        state["cost_rp"] = int(state.get("cost_rp", 0) or 0) + int(
-            BLOCKS[name].get("cost_rp", 0) or 0
+        state["cost_rp"] = int(cast(Any, state.get("cost_rp", 0)) or 0) + int(
+            cast(Any, BLOCKS[name].get("cost_rp", 0)) or 0
         )
         if state["cost_rp"] > CEILING_COST_PER_RUN_RP:
             return _finalize(
