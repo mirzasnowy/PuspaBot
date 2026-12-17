@@ -543,7 +543,7 @@ def create_app(
 
                         if get_language(user_id, dsn=app.state.dsn) != code:
                             save_language(user_id, code, dsn=app.state.dsn)
-                    except Exception:
+                    except (*_db_Error, ImportError, OSError, RuntimeError, ValueError):
                         pass
                 return code
         if user_id is not None:
@@ -551,7 +551,7 @@ def create_app(
                 from puspa.pwa.language import get_language
 
                 return get_language(user_id, dsn=app.state.dsn)
-            except Exception:
+            except (*_db_Error, ImportError, OSError, RuntimeError, ValueError):
                 pass
         return "id"
 
