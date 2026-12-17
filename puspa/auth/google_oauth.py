@@ -346,9 +346,28 @@ def complete_google_login(
     email = payload.get("email")
     if not email:
         raise OAuthError("id_token tidak memuat email")
+    # Gate pemilik (P0 18 Dec 2026): instance privat hanya untuk
+    # pemiliknya. Email baru TIDAK pernah auto-provision kecuali
+    # terdaftar di PUSPA_GOOGLE_ALLOWED_EMAILS; bila allowlist
+    # diset, email di luar daftar ditolak walau user sudah ada.
+    # Tanpa allowlist, hanya user yang sudah terdaftar yang boleh
+    # masuk lewat Google.
+    allowed = {
+        e.strip().lower()
+        for e in os.environ.get("PUSPA_GOOGLE_ALLOWED_EMAILS", "").split(",")
+        if e.strip()
+    }
+    if allowed and email.strip().lower() not in allowed:
+        raise OAuthError("email Google ini tidak diizinkan masuk ke instance ini")
     user_id = find_user_by_email(email, dsn=dsn)
     new = False
     if user_id is None:
+        if not allowed:
+            raise OAuthError(
+                "akun Google ini belum terdaftar di instance ini; "
+                "pemilik harus mendaftarkannya dulu "
+                "(PUSPA_GOOGLE_ALLOWED_EMAILS)"
+            )
         user_id = create_google_user(email, dsn=dsn)
         new = True
     store_tokens(user_id, tokens, dsn=dsn)

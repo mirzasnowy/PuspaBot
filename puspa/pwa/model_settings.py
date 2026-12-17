@@ -329,6 +329,60 @@ def validate_provider_base_url(
     return cleaned
 
 
+def ssrf_strict_env(env=None) -> bool:
+    """True di showcase/hosted: base URL user wajib https publik.
+
+    Di instance privat, provider lokal (Ollama loopback) sah dan
+    guard ini tidak berlaku. Satu definisi untuk model settings,
+    capability routing, dan voice settings (P0 18 Dec 2026).
+    """
+    import os
+
+    source = os.environ if env is None else env
+    demo = str(source.get("PUSPA_DEMO_MODE", "")).strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+    hosted = str(source.get("PUSPA_SERVE_MODE", "")).strip().lower() == "hosted"
+    return demo or hosted
+
+
+def assert_public_https_url(base_url: str) -> str:
+    """Tolak base URL non-https / host lokal / IP non-global.
+
+    Dipakai jalur capability routing + voice di mode strict, yang
+    sebelumnya hanya cek scheme/host/userinfo sehingga route
+    ``ollama`` bisa menunjuk metadata cloud (P0 18 Dec 2026).
+    """
+    cleaned = validate_base_url(base_url)
+    parsed = urlparse(cleaned)
+    hostname = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or parsed.query or parsed.fragment:
+        raise ValueError("Base URL harus https tanpa query/fragment di mode ini.")
+    if (
+        not hostname
+        or hostname == "localhost"
+        or hostname.endswith((".localhost", ".local", ".internal", ".home", ".lan"))
+    ):
+        raise ValueError("Base URL tidak boleh menunjuk host lokal/internal.")
+    try:
+        literal = ipaddress.ip_address(hostname)
+    except ValueError:
+        literal = None
+    if literal is not None:
+        if not literal.is_global:
+            raise ValueError(
+                "Base URL tidak boleh menunjuk alamat IP private, loopback, atau internal."
+            )
+    elif not _host_resolves_public(hostname):
+        raise ValueError(
+            "Host base URL tidak resolve ke alamat IP publik, jadi ditolak demi keamanan."
+        )
+    return cleaned
+
+
 def create_schema(dsn=None) -> None:
     """Apply the ``model_settings`` table (migration 0016_model_settings).
 

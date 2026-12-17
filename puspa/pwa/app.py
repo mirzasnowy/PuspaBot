@@ -27,6 +27,7 @@ import time
 from collections import defaultdict
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import urlparse
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import (
@@ -427,7 +428,9 @@ def create_app(
                 max_days = min(max_days, 7.0)
             return (datetime.now(UTC) - created).total_seconds() > max_days * 86400
         except Exception:
-            return False
+            # Fail-closed: expiry tidak bisa dipastikan = anggap
+            # kedaluwarsa, jangan perpanjang sesi diam-diam.
+            return True
 
     def _client_ip(request: Request) -> str:
         """IP klien untuk rate limit: entri pertama X-Forwarded-For
@@ -489,7 +492,14 @@ def create_app(
             return True
         if str(user_id) in app.state.non_demo_user_ids:
             return False
-        if demo_backend.is_demo_user(user_id, dsn=app.state.dsn):
+        try:
+            demo = demo_backend.is_demo_user(user_id, dsn=app.state.dsn)
+        except Exception:
+            # Fail-closed (P0 18 Dec 2026): status demo tidak bisa
+            # dipastikan -> perlakukan sebagai demo (terbatas).
+            # Kegagalan TIDAK di-cache; cek berikutnya mencoba lagi.
+            return True
+        if demo:
             app.state.demo_user_ids.add(str(user_id))
             return True
         app.state.non_demo_user_ids.add(str(user_id))
@@ -613,6 +623,34 @@ def create_app(
 
     @app.middleware("http")
     async def _demo_guard_and_security_headers(request: Request, call_next):
+        # CSRF (P0 18 Dec 2026): mutasi cookie-auth wajib same-origin.
+        # SameSite=Lax menahan cross-site POST klasik, tapi same-site
+        # cross-origin (subdomain) masih bisa; Origin/Sec-Fetch
+        # menutupnya. Request tanpa kedua header (klien non-browser,
+        # webhook token, desktop session) tidak diblokir di sini —
+        # auth mereka bukan cookie sesi browser.
+        if request.method in ("POST", "PUT", "PATCH", "DELETE") and not (
+            request.url.path.startswith("/api/missions/webhook/")
+            or request.url.path == "/api/desktop/session"
+        ):
+            origin = request.headers.get("origin", "")
+            fetch_site = request.headers.get("sec-fetch-site", "").lower()
+            origin_host = urlparse(origin).netloc if origin else ""
+            if (origin_host and origin_host != request.headers.get("host", "")) or (
+                fetch_site in ("cross-site", "same-site")
+            ):
+                return JSONResponse(
+                    {"error": "Permintaan lintas situs ditolak (CSRF)."},
+                    status_code=403,
+                )
+        # Batas body global (P0 upload 18 Dec 2026): tolak sebelum
+        # endpoint membaca upload utuh ke memori.
+        content_length = request.headers.get("content-length", "")
+        if content_length.isdigit() and int(content_length) > 32 * 1024 * 1024:
+            return JSONResponse(
+                {"error": "Ukuran permintaan melebihi batas 32 MB."},
+                status_code=413,
+            )
         user_id = user(request)
         if (
             user_id
@@ -1619,6 +1657,15 @@ def create_app(
     def auth_google(request: Request, desktop_port: int | None = None):
         from puspa.auth.google_oauth import build_auth_url
 
+        if _capabilities(None).mode.value == "showcase":
+            # Showcase publik hanya simulasi demo; login Google di
+            # sana akan membuat user non-demo yang lolos allowlist
+            # demo (P0 18 Dec 2026).
+            return JSONResponse(
+                {"error": "Login Google tidak tersedia di showcase demo."},
+                status_code=403,
+            )
+
         client_id = os.environ.get("PUSPA_GOOGLE_CLIENT_ID", "")
         # COW-10: no env override -> derive the redirect from the
         # request's own base URL, so a desktop backend on a random
@@ -1657,6 +1704,11 @@ def create_app(
 
     @app.get("/auth/google/callback")
     def auth_callback(request: Request, code: str = "", state: str = ""):
+        if _capabilities(None).mode.value == "showcase":
+            return JSONResponse(
+                {"error": "Login Google tidak tersedia di showcase demo."},
+                status_code=403,
+            )
         from puspa.auth.google_oauth import (
             OAuthError,
             complete_google_login,
@@ -1947,7 +1999,12 @@ def create_app(
         def aliran():
             from puspa.evidence.projections import office as office_projection
 
-            yield f"data: {json.dumps({'type': 'office', 'content': office_projection(app.state.event)}, ensure_ascii=False)}\n\n"
+            visible = (
+                app.state.event
+                if _capabilities(user_id).can_operator_admin
+                else [e for e in app.state.event if str(e.get("user_id") or "") == str(user_id)]
+            )
+            yield f"data: {json.dumps({'type': 'office', 'content': office_projection(visible)}, ensure_ascii=False)}\n\n"
             # P-05: the same stream carries room activity, filtered
             # to the rooms this user belongs to — the Rooms screen
             # refreshes when one arrives. Membership is checked
@@ -2008,6 +2065,15 @@ def create_app(
             )
         from puspa.observability.health import observability_block
         from puspa.pwa.serve_modes import operator_status
+
+        if not _capabilities(user_id).can_operator_admin:
+            return {
+                "operator_panels": False,
+                "pairing": None,
+                "gateway": None,
+                "log": [],
+                "observability": None,
+            }
 
         # E-18: the same observability block /health serves.
         block = None
@@ -2091,12 +2157,18 @@ def create_app(
         user_id = need_user(request)
         if user_id is None:
             return RedirectResponse("/masuk")
+        operator = _capabilities(user_id).can_operator_admin
         evidence = next(
             (
                 b
                 for b in app.state.event
                 if b.get("type") == "evidence_recorded"
                 and (b.get("content") or {}).get("evidence_id") == evidence_id
+                and (
+                    operator
+                    or str(b.get("user_id") or "") == str(user_id)
+                    or str((b.get("content") or {}).get("user_id") or "") == str(user_id)
+                )
             ),
             None,
         )
@@ -2150,8 +2222,25 @@ def create_app(
         from puspa.multimodal.attachments import AttachmentError
 
         attachments: list[dict] = []
+        if files and len(files) > 5:
+            return JSONResponse({"error": "Maksimal 5 berkas per pesan."}, status_code=400)
         for upload in files or []:
-            content = await upload.read()
+            # Baca berchunk dengan cap: berkas raksasa ditolak tanpa
+            # pernah utuh di memori (batas attachment 10 MB).
+            chunks: list[bytes] = []
+            total = 0
+            while True:
+                chunk = await upload.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > 10 * 1024 * 1024:
+                    return JSONResponse(
+                        {"error": "Berkas melebihi batas 10 MB."},
+                        status_code=413,
+                    )
+                chunks.append(chunk)
+            content = b"".join(chunks)
             try:
                 attachment = request.app.state.attachment_store.store_bytes(
                     user_id,
@@ -2411,6 +2500,13 @@ def create_app(
         if user_id is None:
             return JSONResponse(
                 {"error": render_server_line("error.not_logged_in")}, status_code=401
+            )
+        if not _capabilities(user_id).can_operator_admin:
+            # Tugas tidak membawa pemilik; menghentikan tugas adalah
+            # aksi operator instance, bukan user biasa (P0 BOLA).
+            return JSONResponse(
+                {"error": "Hanya operator instance yang bisa menghentikan tugas."},
+                status_code=403,
             )
         from puspa.runtime.subagents import SubagentPool
 

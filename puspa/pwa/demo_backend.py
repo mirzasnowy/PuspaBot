@@ -168,6 +168,16 @@ def mark_demo_user(user_id, dsn=None) -> None:
         conn.commit()
 
 
+class DemoCheckError(Exception):
+    """Status demo tidak bisa dipastikan (DB error).
+
+    Pemanggil wajib fail-closed: perlakukan user sebagai user demo
+    (terbatas/showcase) dan JANGAN cache kegagalan ini. Mengembalikan
+    False di sini adalah fail-open: satu error DB sesaat mematikan
+    allowlist demo untuk user itu (P0 18 Dec 2026).
+    """
+
+
 def is_demo_user(user_id, dsn=None) -> bool:
     if not user_id:
         return False
@@ -176,8 +186,8 @@ def is_demo_user(user_id, dsn=None) -> bool:
         with _connect(dsn) as conn, conn.cursor() as cur:
             cur.execute("SELECT 1 FROM pwa_demo_users WHERE user_id = %s", (str(user_id),))
             return cur.fetchone() is not None
-    except Exception:
-        return False
+    except Exception as exc:
+        raise DemoCheckError(str(exc)) from exc
 
 
 def create_demo_user(dsn=None) -> str:

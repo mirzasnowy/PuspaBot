@@ -145,9 +145,11 @@ def capabilities_for_user(
                 is_demo_user = bool(_is_demo_user(user_id, dsn=dsn))
             except ImportError:
                 # demo_backend tidak terpasang: bukan user demo.
-                # Kegagalan DB di dalam is_demo_user sendiri sudah
-                # fail-closed ke False di sana.
                 is_demo_user = False
+            except Exception:
+                # Status demo tidak bisa dipastikan: fail-closed ke
+                # showcase (terbatas), bukan private (P0 18 Dec 2026).
+                is_demo_user = True
     mode = resolve_deployment_mode(
         demo_mode=demo_mode,
         serve_mode=serve_mode,

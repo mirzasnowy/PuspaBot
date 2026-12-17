@@ -116,9 +116,10 @@ BASELINE_BLE001: dict[str, int] = {
     "puspa/pricing/readers.py": 1,
     "puspa/pricing/watchlist.py": 1,
     "puspa/pwa/admin_api.py": 1,
-    "puspa/pwa/app.py": 31,
+    "puspa/pwa/app.py": 32,
     "puspa/pwa/capability_routing_api.py": 5,
-    "puspa/pwa/demo_backend.py": 2,
+    "puspa/pwa/demo_backend.py": 1,
+    "puspa/pwa/deployment_mode.py": 1,
     "puspa/pwa/gallery_api.py": 2,
     "puspa/pwa/graph_api.py": 3,
     "puspa/pwa/missions_api.py": 1,
@@ -181,9 +182,12 @@ BASELINE_BLE001: dict[str, int] = {
 #: narrowing 3 others to db.Error/ImportError in code. The table
 #: above is the measured count on this branch (265); the ratchet
 #: resumes from here and may only shrink. This records existing
-#: debt honestly instead of hiding it; narrowing the queue remains
+#: debt honestly instead of hiding it. +1 net 18 Dec 2026 P0 fixes:
+#: fail-closed demo checks in app.py/deployment_mode.py (recorded
+#: boundary handlers), minus demo_backend swallow removed.
+#: Narrowing the queue remains
 #: the follow-up, per docs/blind-except-audit.md.
-BASELINE_TOTAL = 265
+BASELINE_TOTAL = 266
 
 
 def _repo_root() -> Path:

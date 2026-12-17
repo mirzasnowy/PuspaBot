@@ -270,6 +270,13 @@ def validate_base_url(base_url: str) -> str:
         raise ValueError(f"base URL {cleaned!r} has no host")
     if parsed.username or parsed.password:
         raise ValueError("base URL must not contain credentials (userinfo)")
+    from puspa.pwa.model_settings import assert_public_https_url, ssrf_strict_env
+
+    if ssrf_strict_env():
+        # Showcase/hosted: https publik saja, tanpa host lokal/IP
+        # private/metadata (P0 SSRF 18 Dec 2026). Instance privat
+        # tetap boleh provider lokal.
+        return assert_public_https_url(cleaned)
     return cleaned
 
 

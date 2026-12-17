@@ -29,7 +29,7 @@ from puspa.accounts.ports import resolve_dsn
 
 from .local_state import BackupError
 
-__all__ = ["BackupError", "create_backup", "default_backup_dir"]
+__all__ = ["BackupError", "create_backup", "default_backup_dir", "restore_backup"]
 
 
 def default_backup_dir() -> Path:
@@ -54,6 +54,10 @@ def create_backup(dsn=None, backup_dir=None, now=None) -> dict:
     as a path.
     """
     resolved = resolve_dsn(dsn)
+    from puspa.db import is_sqlite_dsn
+
+    if is_sqlite_dsn(resolved):
+        return _create_sqlite_backup(resolved, backup_dir=backup_dir, now=now)
     pg_dump = shutil.which("pg_dump")
     if pg_dump is None:
         raise BackupError("pg_dump not found on PATH: cannot back up the database")
@@ -83,3 +87,85 @@ def create_backup(dsn=None, backup_dir=None, now=None) -> dict:
         "size_bytes": size,
         "format": "pg_dump",
     }
+
+
+def _create_sqlite_backup(resolved, backup_dir=None, now=None) -> dict:
+    """Online backup SQLite (API backup resmi, aman saat WAL aktif).
+
+    Hasil diverifikasi ``PRAGMA integrity_check`` sebelum dilaporkan;
+    backup rusak dihapus dan BackupError dilempar — tidak pernah
+    melaporkan path backup yang tidak bisa dipulihkan.
+    """
+    import sqlite3
+
+    dest_dir = Path(backup_dir).expanduser() if backup_dir is not None else default_backup_dir()
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    now = now or datetime.now(UTC)
+    dest = dest_dir / f"backup-{now.strftime('%Y%m%d-%H%M%S')}.db"
+    source = sqlite3.connect(f"file:{resolved}?mode=ro", uri=True)
+    try:
+        target = sqlite3.connect(dest)
+        try:
+            source.backup(target)
+        finally:
+            target.close()
+    except sqlite3.Error as exc:
+        dest.unlink(missing_ok=True)
+        raise BackupError(f"sqlite backup failed: {exc}") from exc
+    finally:
+        source.close()
+    check = sqlite3.connect(f"file:{dest}?mode=ro", uri=True)
+    try:
+        verdict = check.execute("PRAGMA integrity_check").fetchone()
+    finally:
+        check.close()
+    if not verdict or verdict[0] != "ok":
+        dest.unlink(missing_ok=True)
+        raise BackupError(f"sqlite backup integrity_check failed: {verdict}")
+    size = dest.stat().st_size
+    if size == 0:
+        dest.unlink(missing_ok=True)
+        raise BackupError("sqlite backup produced an empty file")
+    return {
+        "path": str(dest),
+        "created_at": now.isoformat(),
+        "size_bytes": size,
+        "format": "sqlite",
+    }
+
+
+def restore_backup(backup_path, dsn=None) -> dict:
+    """Pulihkan backup SQLite ke DSN tujuan (online backup API).
+
+    File backup diverifikasi integrity_check dulu; tujuan yang ada
+    ditimpa lewat API backup (bukan copy file mentah, aman WAL).
+    """
+    import sqlite3
+
+    resolved = resolve_dsn(dsn)
+    from puspa.db import is_sqlite_dsn
+
+    if not is_sqlite_dsn(resolved):
+        raise BackupError("restore_backup hanya untuk DSN SQLite")
+    src = Path(backup_path).expanduser()
+    if not src.exists():
+        raise BackupError(f"backup tidak ditemukan: {src}")
+    check = sqlite3.connect(f"file:{src}?mode=ro", uri=True)
+    try:
+        verdict = check.execute("PRAGMA integrity_check").fetchone()
+    finally:
+        check.close()
+    if not verdict or verdict[0] != "ok":
+        raise BackupError(f"backup integrity_check failed: {verdict}")
+    source = sqlite3.connect(f"file:{src}?mode=ro", uri=True)
+    try:
+        target = sqlite3.connect(resolved)
+        try:
+            source.backup(target)
+        finally:
+            target.close()
+    except sqlite3.Error as exc:
+        raise BackupError(f"sqlite restore failed: {exc}") from exc
+    finally:
+        source.close()
+    return {"path": str(src), "restored_to": resolved, "format": "sqlite"}
