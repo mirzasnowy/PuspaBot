@@ -313,7 +313,7 @@
   "ui.settings.language.title": "Language",
   "ui.settings.load_failed": "Settings failed to load.",
   "ui.settings.model.api_format": "API format",
-  "ui.settings.model.api_format_note": "Other formats are not available yet.",
+  "ui.settings.model.api_format_note": "Pick the format your model service uses. Streaming and tools follow this format.",
   "ui.settings.model.auth_bearer": "Bearer",
   "ui.settings.model.auth_header": "Key header name (optional)",
   "ui.settings.model.auth_none": "No key",

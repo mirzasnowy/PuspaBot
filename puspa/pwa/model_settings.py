@@ -70,6 +70,7 @@ __all__ = [
     "pool_quota_bars",
     "resolve_completion_kwargs",
     "save_byok_key",
+    "save_custom_headers",
     "save_selection",
     "showcase_byok_blocked",
     "validate_base_url",
@@ -82,7 +83,22 @@ SOURCES = ("hosted", "byok", "local")
 
 #: Wire formats with a real adapter + mock E2E. Other formats are
 #: deliberately not selectable until their adapter is proven.
-API_FORMATS = ("openai_chat", "anthropic_messages")
+API_FORMATS = ("openai_chat", "anthropic_messages", "gemini_native", "openai_responses")
+#: Official formats per known provider. A custom base URL means a
+#: custom gateway, which may speak any proven format.
+KNOWN_PROVIDER_FORMATS = {
+    "openai": ("openai_chat", "openai_responses"),
+    "anthropic": ("anthropic_messages",),
+    "gemini": ("gemini_native", "openai_chat"),
+    "google": ("gemini_native",),
+    "openrouter": ("openai_chat",),
+    "deepseek": ("openai_chat",),
+    "groq": ("openai_chat",),
+    "together": ("openai_chat",),
+    "mistral": ("openai_chat",),
+    "xai": ("openai_chat",),
+}
+GEMINI_NATIVE_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 AUTH_SCHEMES = ("bearer", "raw", "none")
 _FORBIDDEN_AUTH_HEADERS = {
     "host",
@@ -123,6 +139,7 @@ KNOWN_BYOK_BASE_URLS = {
     "xai": "https://api.x.ai/v1",
     "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/",
     "anthropic": "https://api.anthropic.com/v1",
+    "google": GEMINI_NATIVE_BASE_URL,
 }
 
 #: Provider yang menunjuk model di mesin sendiri (Ollama dsb).
@@ -162,6 +179,8 @@ class ModelSelection:
     api_format: str = "openai_chat"
     auth_header: str | None = None
     auth_scheme: str | None = None
+    #: Names only; values live in the vault (byok-headers:<provider>).
+    custom_header_names: tuple = ()
     has_byok_key: bool = False
 
     def to_public_dict(self) -> dict:
@@ -178,6 +197,7 @@ class ModelSelection:
             "api_format": self.api_format,
             "auth_header": self.auth_header,
             "auth_scheme": self.auth_scheme,
+            "custom_header_names": list(self.custom_header_names),
             "has_byok_key": self.has_byok_key,
         }
 
@@ -201,6 +221,21 @@ def validate_base_url(base_url: str) -> str:
         raise ValueError(f"base URL {cleaned!r} has no host")
     if parsed.username or parsed.password:
         raise ValueError("base URL must not contain credentials (userinfo)")
+    hostname = (parsed.hostname or "").lower()
+    if hostname in ("metadata.google.internal", "metadata"):
+        raise ValueError("Base URL tidak boleh menunjuk alamat metadata cloud.")
+    try:
+        literal = ipaddress.ip_address(hostname)
+    except ValueError:
+        literal = None
+    if literal is not None and not literal.is_global and not literal.is_loopback:
+        # Semua mode, termasuk private non-strict: IP literal private/
+        # link-local/metadata ditolak. Loopback eksplisit (Ollama lokal
+        # di mesin sendiri) tetap boleh.
+        raise ValueError(
+            "Base URL tidak boleh menunjuk alamat IP private, "
+            "link-local, atau metadata. Loopback lokal tetap boleh."
+        )
     return cleaned
 
 
@@ -411,7 +446,7 @@ def create_schema(dsn=None) -> None:
 
     One row per user; the row holds the choice only, never a key.
     """
-    apply_migrations(resolve_dsn(dsn), target="0047")
+    apply_migrations(resolve_dsn(dsn), target="0048")
 
 
 def _byok_vault_name(provider: str) -> str:
@@ -440,8 +475,11 @@ def save_selection(user_id, selection: ModelSelection | dict, dsn=None) -> Model
     ``ValueError`` — keys go to the vault only. Returns the
     stored selection (with ``has_byok_key`` filled in).
     """
+    custom_headers = None
     if isinstance(selection, dict):
         _check_no_key(selection)
+        if "custom_headers" in selection:
+            custom_headers = selection.get("custom_headers") or {}
         resolved = ModelSelection(
             source=str(selection.get("source", "hosted")),
             base_url=selection.get("base_url"),
@@ -450,25 +488,67 @@ def save_selection(user_id, selection: ModelSelection | dict, dsn=None) -> Model
             api_format=str(selection.get("api_format") or "openai_chat"),
             auth_header=selection.get("auth_header"),
             auth_scheme=selection.get("auth_scheme"),
+            custom_header_names=tuple(selection.get("custom_header_names") or ()),
         )
     elif isinstance(selection, ModelSelection):
         resolved = selection
     else:
         raise ValueError("selection must be a ModelSelection or a dict")
     resolved = _normalize(resolved, strict=byok_strict_context(user_id, dsn=dsn))
+    if custom_headers is not None:
+        names = save_custom_headers(
+            user_id,
+            resolved.provider or resolved.source,
+            custom_headers,
+            auth_header=resolved.auth_header,
+            api_format=resolved.api_format,
+            dsn=dsn,
+        )
+        resolved = ModelSelection(
+            source=resolved.source,
+            base_url=resolved.base_url,
+            model=resolved.model,
+            provider=resolved.provider,
+            api_format=resolved.api_format,
+            auth_header=resolved.auth_header,
+            auth_scheme=resolved.auth_scheme,
+            custom_header_names=tuple(names),
+        )
+    elif not resolved.custom_header_names and resolved.source in ("byok", "local"):
+        # Saving other fields must not silently wipe stored header names
+        # for the same provider.
+        try:
+            existing = get_selection(user_id, dsn=dsn)
+        except Exception:
+            existing = None
+        if existing is not None and (existing.provider or existing.source) == (
+            resolved.provider or resolved.source
+        ):
+            resolved = ModelSelection(
+                source=resolved.source,
+                base_url=resolved.base_url,
+                model=resolved.model,
+                provider=resolved.provider,
+                api_format=resolved.api_format,
+                auth_header=resolved.auth_header,
+                auth_scheme=resolved.auth_scheme,
+                custom_header_names=tuple(existing.custom_header_names),
+            )
     create_schema(dsn)
 
     with _connect(dsn) as conn:
         with conn.cursor() as cur:
             cur.execute(
                 "INSERT INTO model_settings"
-                " (user_id, source, base_url, model, provider, api_format, auth_header, auth_scheme)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
+                " (user_id, source, base_url, model, provider, api_format, auth_header, auth_scheme,"
+                " custom_header_names)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)"
                 " ON CONFLICT (user_id) DO UPDATE SET"
                 " source = EXCLUDED.source, base_url = EXCLUDED.base_url,"
                 " model = EXCLUDED.model, provider = EXCLUDED.provider,"
                 " api_format = EXCLUDED.api_format, auth_header = EXCLUDED.auth_header,"
-                " auth_scheme = EXCLUDED.auth_scheme, updated_at = now()",
+                " auth_scheme = EXCLUDED.auth_scheme,"
+                " custom_header_names = EXCLUDED.custom_header_names, updated_at = now()",
                 (
                     user_id,
                     resolved.source,
@@ -478,6 +558,7 @@ def save_selection(user_id, selection: ModelSelection | dict, dsn=None) -> Model
                     resolved.api_format,
                     resolved.auth_header,
                     resolved.auth_scheme,
+                    __import__("json").dumps(list(resolved.custom_header_names)),
                 ),
             )
         conn.commit()
@@ -504,7 +585,8 @@ def _normalize(selection: ModelSelection, *, strict: bool = False) -> ModelSelec
     api_format = (selection.api_format or "openai_chat").strip().lower()
     if api_format not in API_FORMATS:
         raise ValueError(
-            "Format API itu belum tersedia. Pilih OpenAI Chat atau Anthropic Messages."
+            "Format API itu belum tersedia. Pilih OpenAI Chat, Anthropic "
+            "Messages, Gemini, atau OpenAI Responses."
         )
     auth_header = selection.auth_header.strip() if isinstance(selection.auth_header, str) else None
     auth_header = auth_header or None
@@ -519,6 +601,19 @@ def _normalize(selection: ModelSelection, *, strict: bool = False) -> ModelSelec
     auth_scheme = auth_scheme or None
     if auth_scheme is not None and auth_scheme not in AUTH_SCHEMES:
         raise ValueError("Cara kirim kunci belum tersedia.")
+    from puspa.router.complete import validate_custom_headers
+
+    raw_names = selection.custom_header_names or ()
+    if isinstance(raw_names, str):
+        raw_names = (raw_names,)
+    # Validate names with the router validator (dummy values).
+    custom_header_names = tuple(
+        validate_custom_headers(
+            {str(n): "x" for n in raw_names},
+            auth_header=auth_header,
+            api_format=api_format,
+        )
+    )
     if source == "hosted":
         # Hosted means "the current default behaviour": no URL,
         # no model, no provider override is kept.
@@ -536,6 +631,7 @@ def _normalize(selection: ModelSelection, *, strict: bool = False) -> ModelSelec
             api_format=api_format,
             auth_header=auth_header,
             auth_scheme=auth_scheme,
+            custom_header_names=custom_header_names,
         )
     # byok
     if provider is None:
@@ -548,11 +644,21 @@ def _normalize(selection: ModelSelection, *, strict: bool = False) -> ModelSelec
             if strict
             else validate_base_url(base_url)
         )
-    elif strict and provider not in KNOWN_BYOK_BASE_URLS and not _allow_local_base_url_env():
-        raise ValueError(
-            "Base URL wajib diisi untuk provider custom atau yang tidak "
-            "dikenal, dan harus berupa alamat https publik."
-        )
+    elif provider in LOCAL_PROVIDERS:
+        base_url = DEFAULT_LOCAL_BASE_URL
+    elif provider not in KNOWN_BYOK_BASE_URLS:
+        # Semua mode: provider custom tanpa base URL tidak boleh jatuh
+        # ke endpoint bawaan mana pun (kunci bisa terkirim ke sana).
+        raise ValueError("Base URL wajib diisi untuk provider custom atau yang tidak dikenal.")
+    allowed_formats = KNOWN_PROVIDER_FORMATS.get(provider)
+    if allowed_formats and api_format not in allowed_formats:
+        official_host = urlparse(KNOWN_BYOK_BASE_URLS[provider]).hostname
+        if base_url is None or (urlparse(base_url).hostname or "").lower() == official_host:
+            raise ValueError(
+                f"Provider {provider} tidak memakai format itu di endpoint "
+                "resminya. Pilih format resminya, atau pakai provider custom "
+                "dengan base URL gateway kamu."
+            )
     return ModelSelection(
         source="byok",
         base_url=base_url,
@@ -561,6 +667,7 @@ def _normalize(selection: ModelSelection, *, strict: bool = False) -> ModelSelec
         api_format=api_format,
         auth_header=auth_header,
         auth_scheme=auth_scheme,
+        custom_header_names=custom_header_names,
     )
 
 
@@ -574,13 +681,20 @@ def get_selection(user_id, dsn=None) -> ModelSelection:
 
     with _connect(dsn) as conn, conn.cursor() as cur:
         cur.execute(
-            "SELECT source, base_url, model, provider, api_format, auth_header, auth_scheme"
+            "SELECT source, base_url, model, provider, api_format, auth_header, auth_scheme,"
+            " custom_header_names"
             " FROM model_settings WHERE user_id = %s",
             (user_id,),
         )
         row = cur.fetchone()
     if row is None:
         return ModelSelection(source="hosted")
+    import json as _json
+
+    try:
+        names = tuple(_json.loads(row[7])) if row[7] else ()
+    except (ValueError, TypeError):
+        names = ()
     selection = ModelSelection(
         source=row[0],
         base_url=row[1],
@@ -589,6 +703,7 @@ def get_selection(user_id, dsn=None) -> ModelSelection:
         api_format=row[4] or "openai_chat",
         auth_header=row[5],
         auth_scheme=row[6],
+        custom_header_names=names,
     )
     if selection.source == "byok" and selection.provider:
         return ModelSelection(
@@ -599,6 +714,7 @@ def get_selection(user_id, dsn=None) -> ModelSelection:
             api_format=selection.api_format,
             auth_header=selection.auth_header,
             auth_scheme=selection.auth_scheme,
+            custom_header_names=selection.custom_header_names,
             has_byok_key=has_byok_key(user_id, selection.provider, dsn=dsn),
         )
     return selection
@@ -652,10 +768,57 @@ def has_byok_key(user_id, provider: str, dsn=None) -> bool:
 
 
 def delete_byok_key(user_id, provider: str, dsn=None) -> None:
-    """Remove a BYOK key from the vault. Idempotent."""
+    """Remove a BYOK key and its custom-header secrets. Idempotent."""
     from puspa.accounts.vault import delete as vault_delete
 
     vault_delete(user_id, _byok_vault_name(provider), dsn=dsn)
+    vault_delete(user_id, _headers_vault_name(provider), dsn=dsn)
+
+
+def _headers_vault_name(provider: str) -> str:
+    return f"byok-headers:{provider.strip().lower()}"
+
+
+def save_custom_headers(
+    user_id, provider, headers, *, auth_header=None, api_format="openai_chat", dsn=None
+) -> list:
+    """Store custom non-auth header VALUES in the vault only; returns
+    the names. Empty dict clears the entry. Showcase is refused."""
+    import json as _json
+
+    from puspa.accounts.vault import delete as vault_delete
+    from puspa.accounts.vault import put as vault_put
+    from puspa.router.complete import validate_custom_headers
+
+    if showcase_byok_blocked(user_id, dsn=dsn):
+        raise ValueError(SHOWCASE_BYOK_MESSAGE)
+    clean = validate_custom_headers(headers or {}, auth_header=auth_header, api_format=api_format)
+    if not clean:
+        vault_delete(user_id, _headers_vault_name(provider), dsn=dsn)
+        return []
+    vault_put(user_id, _headers_vault_name(provider), _json.dumps(clean), dsn=dsn)
+    return list(clean)
+
+
+def _load_custom_headers(user_id, selection, dsn=None) -> dict:
+    """Header values for a call, filtered to the stored names."""
+    if not selection.custom_header_names:
+        return {}
+    import json as _json
+
+    from puspa.accounts.vault import get as vault_get
+
+    provider = selection.provider or selection.source
+    try:
+        raw = vault_get(user_id, _headers_vault_name(provider), dsn=dsn)
+        stored = _json.loads(raw)
+    except Exception as exc:
+        raise KeyError(
+            "Header tambahan belum tersimpan di vault. Simpan ulang di Pengaturan."
+        ) from exc
+    if not isinstance(stored, dict):
+        raise KeyError("Header tambahan di vault tidak valid. Simpan ulang di Pengaturan.")
+    return {n: stored[n] for n in selection.custom_header_names if n in stored}
 
 
 def resolve_completion_kwargs(user_id, selection: ModelSelection | None = None, dsn=None) -> dict:
@@ -699,6 +862,7 @@ def resolve_completion_kwargs(user_id, selection: ModelSelection | None = None, 
             "api_format": selection.api_format,
             "auth_header": selection.auth_header,
             "auth_scheme": selection.auth_scheme,
+            "custom_headers": _load_custom_headers(user_id, selection, dsn=dsn),
         }
     if selection.source == "byok":
         from puspa.accounts.vault import get as vault_get
@@ -717,8 +881,19 @@ def resolve_completion_kwargs(user_id, selection: ModelSelection | None = None, 
             "api_format": selection.api_format,
             "auth_header": selection.auth_header,
             "auth_scheme": selection.auth_scheme,
+            "custom_headers": _load_custom_headers(user_id, selection, dsn=dsn),
         }
         base_url = selection.base_url or KNOWN_BYOK_BASE_URLS.get(provider)
+        if (
+            selection.api_format == "gemini_native"
+            and provider
+            in (
+                "gemini",
+                "google",
+            )
+            and (not selection.base_url or selection.base_url.rstrip("/").endswith("/openai"))
+        ):
+            base_url = GEMINI_NATIVE_BASE_URL
         if strict:
             # Jalur chat BYOK melewati guard yang sama dengan
             # test-connection, termasuk seleksi lama yang tersimpan
@@ -777,15 +952,21 @@ def complete_with_selection(
     """
     from puspa.router.complete import complete_detailed, complete_messages
 
+    forbidden = {
+        "api_key",
+        "provider",
+        "api_format",
+        "auth_header",
+        "auth_scheme",
+        "custom_headers",
+        "base_url",
+    } & set(kwargs)
+    if forbidden:
+        raise ValueError(
+            "Pengaturan model tidak boleh ditimpa pemanggil: " + ", ".join(sorted(forbidden))
+        )
     resolved = resolve_completion_kwargs(user_id, selection, dsn=dsn)
     merged = {**resolved, **kwargs}
-    if "base_url" in kwargs and byok_strict_context(user_id, dsn=dsn):
-        # Override eksplisit pemanggil tidak boleh melewati guard.
-        merged["base_url"] = validate_provider_base_url(
-            str(merged.get("provider") or ""),
-            str(kwargs.get("base_url") or ""),
-            allow_local=False,
-        )
     if messages is not None:
         return complete_messages(messages, role=role, user_id=user_id, dsn=dsn, **merged)
     if not prompt:

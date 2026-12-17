@@ -992,7 +992,7 @@ def create_app(
         messages = _build_model_messages(user_id, history)
 
         def call_model_once(current_messages, tools):
-            if streaming and kind in ("byok", "local") and selection.api_format == "openai_chat":
+            if streaming and kind in ("byok", "local"):
                 from puspa.pwa.model_settings import resolve_completion_kwargs
 
                 kwargs = resolve_completion_kwargs(user_id, selection, dsn=app.state.dsn)
@@ -1044,16 +1044,17 @@ def create_app(
                         if isinstance(arguments, str)
                         else json.dumps(arguments, ensure_ascii=False)
                     )
-                    assistant_calls.append(
-                        {
-                            "id": call_id,
-                            "type": "function",
-                            "function": {
-                                "name": "memory_recall",
-                                "arguments": arguments_json,
-                            },
-                        }
-                    )
+                    assistant_call = {
+                        "id": call_id,
+                        "type": "function",
+                        "function": {
+                            "name": "memory_recall",
+                            "arguments": arguments_json,
+                        },
+                    }
+                    if call.get("thought_signature"):
+                        assistant_call["thought_signature"] = call["thought_signature"]
+                    assistant_calls.append(assistant_call)
                     tool_result = _execute_memory_recall(user_id, arguments)
                     demo_backend.audit_append(
                         app.state.dsn,
@@ -2972,9 +2973,33 @@ def create_app(
         api_format = str(data.get("api_format") or "openai_chat").strip().lower()
         auth_header = str(data.get("auth_header") or "").strip() or None
         auth_scheme = str(data.get("auth_scheme") or "").strip().lower() or None
-        if api_format not in ("openai_chat", "anthropic_messages"):
+        from puspa.router.complete import API_FORMATS, api_auth_headers
+
+        custom_headers = data.get("custom_headers")
+        if api_format not in API_FORMATS:
             return JSONResponse(
                 {"ok": False, "status": "error", "error": "Format API itu belum tersedia."},
+                status_code=400,
+            )
+        try:
+            api_auth_headers(
+                "probe",
+                api_format=api_format,
+                auth_header=auth_header,
+                auth_scheme=auth_scheme,
+                custom_headers=custom_headers,
+            )
+        except ValueError as exc:
+            return JSONResponse(
+                {"ok": False, "status": "error", "error": str(exc)}, status_code=400
+            )
+        if not model and api_format != "openai_chat":
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "error",
+                    "error": "Isi nama model dulu untuk menguji format ini.",
+                },
                 status_code=400,
             )
         key = str(data.get("key") or "")
@@ -3034,6 +3059,14 @@ def create_app(
                     },
                     status_code=400,
                 )
+        if (
+            api_format == "gemini_native"
+            and provider in ("gemini", "google")
+            and base_url.rstrip("/").endswith("/openai")
+        ):
+            from puspa.pwa.model_settings import GEMINI_NATIVE_BASE_URL
+
+            base_url = GEMINI_NATIVE_BASE_URL
         if not _capabilities(user_id).can_test_byok_key:
             # Showcase: test-connection juga ditolak. Key sekali
             # pakai memang tidak disimpan, tapi tetap transit dan
@@ -3072,111 +3105,99 @@ def create_app(
             import httpx
 
             started = time.time()
-            headers = {"Content-Type": "application/json"}
-            if api_format == "anthropic_messages":
-                headers["anthropic-version"] = "2023-06-01"
-            scheme = auth_scheme or ("raw" if api_format == "anthropic_messages" else "bearer")
-            if scheme != "none":
-                header = auth_header or (
-                    "x-api-key" if api_format == "anthropic_messages" else "Authorization"
+
+            def done(ok, status, error_kind=None, http_status=None, error=None):
+                out = {
+                    "ok": ok,
+                    "status": status,
+                    "http_status": http_status,
+                    "provider": provider or None,
+                    "model": model or None,
+                    "latency_ms": int((time.time() - started) * 1000),
+                }
+                if error_kind:
+                    out["error_kind"] = error_kind
+                if error:
+                    out["error"] = error
+                return out
+
+            if not model:
+                # OpenAI Chat only: list models proves key+endpoint.
+                import ssl
+
+                from puspa.router.complete import api_auth_headers, proxy_for_url
+
+                headers = api_auth_headers(
+                    key,
+                    api_format=api_format,
+                    auth_header=auth_header,
+                    auth_scheme=auth_scheme,
+                    custom_headers=custom_headers,
                 )
-                headers[header] = f"Bearer {key}" if scheme == "bearer" else key
-            import ssl
-
-            from puspa.router.complete import proxy_for_url
-
-            try:
-                with httpx.Client(
-                    timeout=10.0,
-                    proxy=proxy_for_url(base_url),
-                    trust_env=False,
-                    follow_redirects=False,
-                    verify=ssl.create_default_context(),
-                ) as client:
-                    if model:
-                        if api_format == "anthropic_messages":
-                            probe_url = (
-                                base_url
-                                if base_url.endswith("/messages")
-                                else f"{base_url}/messages"
-                            )
-                            probe_body = {
-                                "model": model,
-                                "messages": [{"role": "user", "content": "ping"}],
-                                "max_tokens": 1,
-                                "temperature": 0,
-                            }
-                        else:
-                            probe_url = (
-                                base_url
-                                if base_url.endswith("/chat/completions")
-                                else f"{base_url}/chat/completions"
-                            )
-                            probe_body = {
-                                "model": model,
-                                "messages": [{"role": "user", "content": "ping"}],
-                                "max_tokens": 1,
-                                "temperature": 0,
-                            }
-                        response = client.post(probe_url, json=probe_body, headers=headers)
-                    else:
+                try:
+                    with httpx.Client(
+                        timeout=10.0,
+                        proxy=proxy_for_url(base_url),
+                        trust_env=False,
+                        follow_redirects=False,
+                        verify=ssl.create_default_context(),
+                    ) as client:
                         response = client.get(f"{base_url}/models", headers=headers)
-            except httpx.TimeoutException:
-                return {
-                    "ok": False,
-                    "status": "timeout",
-                    "error_kind": "timeout",
-                    "http_status": None,
-                    "provider": provider or None,
-                    "model": model or None,
-                    "latency_ms": int((time.time() - started) * 1000),
-                    "error": (
-                        "Provider tidak menjawab dalam 10 detik (timeout). "
-                        "Periksa base URL dan koneksi, lalu coba lagi."
-                    ),
-                }
-            except httpx.HTTPError as exc:
-                return {
-                    "ok": False,
-                    "status": "error",
-                    "error_kind": "network_error",
-                    "http_status": None,
-                    "provider": provider or None,
-                    "model": model or None,
-                    "latency_ms": int((time.time() - started) * 1000),
-                    "error": (
-                        f"Tidak bisa menghubungi provider ({type(exc).__name__}). "
-                        "Periksa base URL dan koneksi, lalu coba lagi."
-                    ),
-                }
-            latency_ms = int((time.time() - started) * 1000)
-            if 200 <= response.status_code < 300:
-                return {
-                    "ok": True,
-                    "status": "success",
-                    "http_status": response.status_code,
-                    "provider": provider or None,
-                    "model": model or None,
-                    "latency_ms": latency_ms,
-                }
+                except httpx.TimeoutException:
+                    return done(
+                        False,
+                        "timeout",
+                        "timeout",
+                        None,
+                        "Provider tidak menjawab dalam 10 detik (timeout).",
+                    )
+                except httpx.HTTPError as exc:
+                    return done(
+                        False,
+                        "error",
+                        "network_error",
+                        None,
+                        f"Tidak bisa menghubungi provider ({type(exc).__name__}).",
+                    )
+                status_code = response.status_code
+            else:
+                # Same adapter as chat: exact URL/body/headers per format,
+                # redirects never followed, error detail redacted inside.
+                from puspa.router.complete import CompletionError, complete_messages
+
+                try:
+                    complete_messages(
+                        [{"role": "user", "content": "ping"}],
+                        model=model,
+                        provider=provider or "custom",
+                        api_key=key,
+                        base_url=base_url,
+                        api_format=api_format,
+                        auth_header=auth_header,
+                        auth_scheme=auth_scheme,
+                        custom_headers=custom_headers,
+                        max_tokens=1,
+                        timeout=10.0,
+                    )
+                    return done(True, "success", http_status=200)
+                except CompletionError as exc:
+                    if exc.status is None:
+                        kind = "timeout" if "timed out" in exc.message else "network_error"
+                        return done(False, kind, kind, None, exc.message)
+                    status_code = exc.status
+                except ValueError as exc:
+                    return done(False, "error", "invalid_request", None, str(exc))
+            if 200 <= status_code < 300:
+                return done(True, "success", http_status=status_code)
             error_kind, error_text = demo_backend.provider_error(
-                response.status_code, provider or "provider"
+                status_code, provider or "provider"
             )
             status = {
                 "invalid_key": "invalid",
                 "rate_limited": "rate_limited",
                 "model_not_found": "model_unavailable",
             }.get(error_kind, "error")
-            return {
-                "ok": False,
-                "status": status,
-                "error_kind": error_kind,
-                "http_status": response.status_code,
-                "provider": provider or None,
-                "model": model or None,
-                "latency_ms": latency_ms,
-                "error": error_text,
-            }
+            return done(False, status, error_kind, status_code, error_text)
 
         from starlette.concurrency import run_in_threadpool
 

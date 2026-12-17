@@ -313,7 +313,7 @@
   "ui.settings.language.title": "Bahasa",
   "ui.settings.load_failed": "Pengaturan gagal dimuat.",
   "ui.settings.model.api_format": "Format API",
-  "ui.settings.model.api_format_note": "Format lain belum tersedia.",
+  "ui.settings.model.api_format_note": "Pilih format yang dipakai layanan modelmu. Streaming dan alat ikut format ini.",
   "ui.settings.model.auth_bearer": "Bearer",
   "ui.settings.model.auth_header": "Nama header kunci (opsional)",
   "ui.settings.model.auth_none": "Tanpa kunci",

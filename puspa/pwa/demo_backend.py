@@ -896,132 +896,37 @@ def stream_completion(
     timeout: float = 60.0,
     tools: list[dict] | None = None,
 ) -> dict:
-    """Streaming token asli dari endpoint OpenAI-compatible.
+    """Streaming token asli untuk semua format terbukti (OpenAI Chat,
+    Anthropic Messages, Gemini, OpenAI Responses) lewat adapter router
+    yang sama dengan jalur non-stream: auth header/scheme + custom
+    headers berlaku, redirect tidak diikuti, error teredaksi.
+    ``kwargs`` dari ``resolve_completion_kwargs``."""
+    from puspa.router.complete import stream_messages
 
-    ``kwargs`` dari ``resolve_completion_kwargs`` (base_url/api_key/model/
-    provider). Provider yang tidak mendukung stream (membalas JSON biasa,
-    seperti mock) ditangani sebagai completion biasa. Key hanya dipakai
-    sebagai header dan tidak pernah dicatat.
-    """
-    import httpx
-
-    from puspa.router.complete import CompletionError
-
-    model = kwargs.get("model") or ""
+    kwargs = dict(kwargs)
+    transport = kwargs.pop("transport", None)
     provider = kwargs.get("provider") or "provider"
-    # Guard SSRF yang sama dengan jalur non-stream: di konteks
-    # demo/hosted base URL wajib lolos validate_provider_base_url.
-    # (Kwargs dari resolve_completion_kwargs sudah tervalidasi;
-    # cek ulang di sini menutup pemanggil langsung.)
     from puspa.pwa.model_settings import byok_strict_context, validate_provider_base_url
 
-    raw_base_url = kwargs.get("base_url") or "https://openrouter.ai/api/v1"
-    if byok_strict_context():
-        raw_base_url = validate_provider_base_url(provider, raw_base_url, allow_local=False)
-    base_url = str(raw_base_url).rstrip("/")
-    body = {
-        "model": model,
-        "messages": messages,
-        "temperature": 0.0,
-        "max_tokens": 1024,
-        "stream": True,
-        "stream_options": {"include_usage": True},
-    }
-    if tools:
-        body["tools"] = tools
-        body["tool_choice"] = "auto"
-    headers = {
-        "Authorization": f"Bearer {kwargs.get('api_key', '')}",
-        "Content-Type": "application/json",
-    }
-    text_parts: list[str] = []
-    usage: dict = {}
-    tool_calls: list[dict] = []
-    import ssl
-
-    from puspa.router.complete import proxy_for_url
-
-    url = f"{base_url}/chat/completions"
-    try:
-        with httpx.stream(
-            "POST",
-            url,
-            json=body,
-            headers=headers,
-            timeout=timeout,
-            proxy=proxy_for_url(url),
-            trust_env=False,
-            follow_redirects=False,
-            verify=ssl.create_default_context(),
-        ) as response:
-            if response.status_code < 200 or response.status_code >= 300:
-                response.read()
-                raise CompletionError(
-                    f"{provider}/{model} rejected the request", status=response.status_code
-                )
-            content_type = response.headers.get("content-type", "")
-            if "text/event-stream" not in content_type:
-                response.read()
-                payload = response.json()
-                choice = (payload.get("choices") or [{}])[0]
-                message = choice.get("message") or {}
-                if message.get("content"):
-                    text_parts.append(message["content"])
-                    if on_token:
-                        on_token(message["content"])
-                for call in message.get("tool_calls") or []:
-                    fn = call.get("function") or {}
-                    tool_calls.append(
-                        {
-                            "id": call.get("id") or "",
-                            "name": fn.get("name", ""),
-                            "arguments": fn.get("arguments", ""),
-                        }
-                    )
-                usage = payload.get("usage") or {}
-                model = payload.get("model") or model
-            else:
-                for line in response.iter_lines():
-                    if not line.startswith("data:"):
-                        continue
-                    data = line[5:].strip()
-                    if data == "[DONE]":
-                        break
-                    try:
-                        chunk = json.loads(data)
-                    except ValueError:
-                        continue
-                    if chunk.get("usage"):
-                        usage = chunk["usage"]
-                    for choice in chunk.get("choices") or []:
-                        delta = choice.get("delta") or {}
-                        piece = delta.get("content") or ""
-                        if piece:
-                            text_parts.append(piece)
-                            if on_token:
-                                on_token(piece)
-                        for raw_call in delta.get("tool_calls") or []:
-                            index = raw_call.get("index", len(tool_calls))
-                            while len(tool_calls) <= index:
-                                tool_calls.append({"id": "", "name": "", "arguments": ""})
-                            call = tool_calls[index]
-                            if raw_call.get("id"):
-                                call["id"] = raw_call["id"]
-                            fn = raw_call.get("function") or {}
-                            if fn.get("name"):
-                                call["name"] += fn["name"]
-                            if fn.get("arguments"):
-                                call["arguments"] += fn["arguments"]
-    except CompletionError:
-        raise
-    except Exception as exc:  # transport/timeout/parse: satu bentuk error
-        raise CompletionError(f"{provider}/{model} request failed: {type(exc).__name__}") from exc
+    if byok_strict_context() and kwargs.get("base_url"):
+        kwargs["base_url"] = validate_provider_base_url(
+            provider, kwargs["base_url"], allow_local=False
+        )
+    result = stream_messages(
+        messages,
+        on_token=on_token,
+        timeout=timeout,
+        tools=tools,
+        tool_choice="auto" if tools else None,
+        transport=transport,
+        **kwargs,
+    )
     return {
-        "text": "".join(text_parts),
-        "provider": provider,
-        "model": model,
-        "input_tokens": int(usage.get("prompt_tokens") or 0),
-        "output_tokens": int(usage.get("completion_tokens") or 0),
-        "cost_rp": None,
-        "tool_calls": tool_calls,
+        "text": result.text,
+        "provider": result.provider,
+        "model": result.model,
+        "input_tokens": result.input_tokens,
+        "output_tokens": result.output_tokens,
+        "cost_rp": result.cost_rp,
+        "tool_calls": result.tool_calls,
     }

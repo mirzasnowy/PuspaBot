@@ -293,13 +293,18 @@ def test_llm_complete_for_user_uses_selection_on_each_call(user, test_dsn):
 
 
 def test_explicit_caller_kwargs_win_over_selection(user, test_dsn):
+    # P0: caller may pass transport/temperature, but never override the
+    # stored endpoint/key/format/auth (key could leak to another host).
+    import pytest
+
     save_selection(user["user_id"], {"source": "local"}, dsn=test_dsn)
     transport = CapturingTransport()
-    complete_with_selection(
-        "hi",
-        user_id=user["user_id"],
-        dsn=test_dsn,
-        transport=transport,
-        base_url="http://localhost:9999/v1",
-    )
-    assert str(transport.requests[0].url) == "http://localhost:9999/v1/chat/completions"
+    with pytest.raises(ValueError, match="tidak boleh ditimpa"):
+        complete_with_selection(
+            "hi",
+            user_id=user["user_id"],
+            dsn=test_dsn,
+            transport=transport,
+            base_url="http://localhost:9999/v1",
+        )
+    assert transport.requests == []

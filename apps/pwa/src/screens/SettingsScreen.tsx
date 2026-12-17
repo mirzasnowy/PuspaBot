@@ -723,17 +723,19 @@ export function SettingsScreen({ bootstrap }: { bootstrap?: PuspaBootstrap } = {
               >
                 <option value="openai_chat">OpenAI Chat</option>
                 <option value="anthropic_messages">Anthropic Messages</option>
+                <option value="gemini_native">Gemini</option>
+                <option value="openai_responses">OpenAI Responses</option>
               </select>
             </label>
             <p className="muted">
-              {t("ui.settings.model.api_format_note", "Format lain belum tersedia.")}
+              {t("ui.settings.model.api_format_note", "Pilih format yang dipakai layanan modelmu.")}
             </p>
             <label>
               {t("ui.settings.model.auth_header", "Nama header kunci (opsional)")}{" "}
               <input
                 type="text"
                 value={modelSettings.auth_header ?? ""}
-                placeholder="Authorization / x-api-key"
+                placeholder="Authorization / x-api-key / x-goog-api-key"
                 onChange={(event) =>
                   setModelSettings({ ...modelSettings, auth_header: event.target.value })
                 }
