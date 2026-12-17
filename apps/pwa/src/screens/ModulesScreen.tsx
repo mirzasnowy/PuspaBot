@@ -69,9 +69,7 @@ export function ModulesScreen({ bootstrap }: { bootstrap: Bootstrap & { demo?: {
             <section className="card" aria-label={t(MODULE_KEYS[open.id] ?? "", open.name)}>
               <h2>{t(MODULE_KEYS[open.id] ?? "", open.name)}</h2>
               <p>{showcase ? t("ui.modules.detail_example", "Contoh saja. Uang tidak bergerak.") : t("ui.modules.detail_private", "Belum tersedia di Puspa punyamu.")}</p>
-              {showcase ? (
-                <a className="button-primary" href={`/chat?intent=${open.id === "price_compare" ? "price_compare" : "bill_check"}`}>{t("ui.modules.cta_example", "Lihat contoh di Beranda")}</a>
-              ) : null}
+              <a className="button-primary" href={`/chat?intent=${open.id === "price_compare" ? "price_compare" : "bill_check"}`}>{showcase ? t("ui.modules.cta_example", "Lihat contoh di Beranda") : t("ui.modules.cta_private", "Tanya Puspa di Beranda")}</a>
             </section>
           ) : null}
           <p className="muted">{t("ui.common.not_available", SKILLS_NOTE)}</p>

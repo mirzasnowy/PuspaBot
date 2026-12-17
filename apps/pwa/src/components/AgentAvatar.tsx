@@ -28,7 +28,7 @@ export function AgentAvatar({
 }) {
   const [paused, setPaused] = useState(false);
   const { t } = useLanguage();
-  const statusText = state === "working" ? t("ui.avatar.working", "Puspa sedang bekerja") : t("ui.avatar.idle", "Puspa menunggu");
+  const statusText = state === "working" ? t("ui.avatar.working", "Puspa sedang bekerja") : t("ui.avatar.waiting", "Puspa menunggu");
   return (
     <div
       className={`agent-avatar agent-avatar--${state}${paused ? " agent-avatar--paused" : ""}`}

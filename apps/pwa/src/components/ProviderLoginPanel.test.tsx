@@ -57,7 +57,7 @@ describe("ProviderLoginPanel", () => {
       />,
     );
     expect(screen.getByRole("button", { name: "Login Codex" })).toHaveProperty("disabled", true);
-    expect(screen.getByText(/Login belum tersedia untuk provider ini/)).toBeTruthy();
+    expect(screen.getByText(/Masuk belum tersedia untuk layanan ini/)).toBeTruthy();
   });
 
   it("opens the PKCE authorize URL in a new tab when the login button is clicked", async () => {

@@ -130,7 +130,7 @@ export function ProviderLoginPanel({
         setDevice(null);
         setPolling(null);
         setBusyProvider(null);
-        setMessage(t("ui.panel.login_success", "Login {provider} berhasil.", { provider: providerLabel(provider) }));
+        setMessage(`Login ${providerLabel(provider)} berhasil.`);
         onRefresh();
         return;
       }
@@ -138,7 +138,9 @@ export function ProviderLoginPanel({
       setDevice(null);
       setPolling(null);
       setBusyProvider(null);
-      setMessage(t("ui.panel.login_failed", "Login {provider} gagal: {error}", { provider: providerLabel(provider), error: err instanceof Error ? err.message : t("ui.panel.unknown_error", "error tak dikenal") }));
+      setMessage(
+        `Login ${providerLabel(provider)} gagal: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+      );
       return;
     }
     pollTimer.current = setTimeout(
@@ -156,7 +158,9 @@ export function ProviderLoginPanel({
       if (started.flow === "pkce") {
         window.open(started.url, "_blank", "noopener");
         setBusyProvider(null);
-        setMessage(t("ui.panel.login_tab_opened", "Tab login {provider} dibuka. Selesaikan di tab itu, lalu kembali ke sini.", { provider: providerLabel(provider) }));
+        setMessage(
+          `Tab login ${providerLabel(provider)} dibuka. Selesaikan di tab itu, lalu kembali ke sini.`,
+        );
         onRefresh();
       } else if (started.flow === "device") {
         const prompt: DevicePrompt = {
@@ -166,7 +170,9 @@ export function ProviderLoginPanel({
           expiresIn: started.expires_in,
         };
         setDevice({ provider, prompt });
-        setMessage(`${t("ui.panel.open", "Buka")} ${started.verification_uri} ${t("ui.panel.and_enter_code", "dan masukkan kode")} ${started.user_code}.`);
+        setMessage(
+          `Buka ${started.verification_uri} dan masukkan kode ${started.user_code}.`,
+        );
         void attemptPoll(provider, prompt, Math.max(1, started.interval));
       } else if (started.flow === "polling") {
         const prompt: PollingPrompt = {
@@ -175,7 +181,7 @@ export function ProviderLoginPanel({
           expiresIn: started.expires_in,
         };
         setPolling({ provider, prompt });
-        setMessage(`${t("ui.panel.open", "Buka")} ${started.verification_uri} ${t("ui.panel.and_sign_in_there", "dan masuk di sana.")}`);
+        setMessage(`Buka ${started.verification_uri} dan masuk di sana.`);
         void attemptPoll(provider, prompt, Math.max(1, started.interval));
       } else {
         setBusyProvider(null);
@@ -192,7 +198,9 @@ export function ProviderLoginPanel({
       }
     } catch (err) {
       setBusyProvider(null);
-      setMessage(t("ui.panel.login_failed", "Login {provider} gagal: {error}", { provider: providerLabel(provider), error: err instanceof Error ? err.message : t("ui.panel.unknown_error", "error tak dikenal") }));
+      setMessage(
+        `Login ${providerLabel(provider)} gagal: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+      );
     }
   }
 
@@ -205,10 +213,12 @@ export function ProviderLoginPanel({
       await onFinishToken(paste.provider, pasteValue);
       setPaste(null);
       setPasteValue("");
-      setMessage(t("ui.panel.login_success", "Login {provider} berhasil.", { provider: providerLabel(paste.provider) }));
+      setMessage(`Login ${providerLabel(paste.provider)} berhasil.`);
       onRefresh();
     } catch (err) {
-      setPasteError(t("ui.panel.login_failed_plain", "Login gagal: {error}", { error: err instanceof Error ? err.message : t("ui.panel.unknown_error", "error tak dikenal") }));
+      setPasteError(
+        `Login gagal: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+      );
     } finally {
       setPasteBusy(false);
     }
@@ -219,10 +229,12 @@ export function ProviderLoginPanel({
     setMessage("");
     try {
       await onLogout(provider);
-      setMessage(t("ui.panel.logout_success", "Logout {provider} berhasil.", { provider: providerLabel(provider) }));
+      setMessage(`Logout ${providerLabel(provider)} berhasil.`);
       onRefresh();
     } catch (err) {
-      setMessage(t("ui.panel.logout_failed", "Logout {provider} gagal: {error}", { provider: providerLabel(provider), error: err instanceof Error ? err.message : t("ui.panel.unknown_error", "error tak dikenal") }));
+      setMessage(
+        `Logout ${providerLabel(provider)} gagal: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+      );
     } finally {
       setBusyProvider(null);
     }
@@ -231,13 +243,13 @@ export function ProviderLoginPanel({
   return (
     <section aria-labelledby="provider-login-heading">
       <h3 id="provider-login-heading">{t("ui.panel.subscription", "Masuk langganan")}</h3>
-      <p>{t("ui.ai.subscription_note", "Pakai langganan AI punyamu. Kunci masuk tersimpan aman dan tidak ditampilkan. Hanya untuk Puspa punyamu.")}</p>
+      <p>{t("ui.panel.subscription_note", "Masuk dengan langganan AI kamu. Data masuk tersimpan aman dan tidak pernah ditampilkan di sini. Pakai hanya di Puspa punyamu.")}</p>
       {loading ? <p>{t("ui.panel.loading", "Memuat…")}</p> : null}
       {error ? (
-        <p role="alert">{t("ui.panel.status_load_failed", "Status login belum bisa dimuat: {error}", { error })}</p>
+        <p role="alert">Status login belum bisa dimuat: {error}</p>
       ) : null}
       <p aria-live="polite">{message}</p>
-      <ul className="provider-login-list">
+      <ul>
         {providers.map((entry) => {
           const busy = busyProvider === entry.provider;
           const loggedIn = entry.state === "logged_in" || entry.state === "expiring";
@@ -252,9 +264,9 @@ export function ProviderLoginPanel({
               <span>
                 {providerLabel(entry.provider)}: {t(`ui.panel.${STATE_LABELS[entry.state] ?? "not_signed_in"}`, entry.state === "logged_in" ? "Masuk" : entry.state === "expired" ? "Kedaluwarsa" : entry.state === "expiring" ? "Segera habis" : "Belum masuk")}
               </span>
-              {entry.expires_at ? <span> {t("ui.panel.valid_until", "(berlaku sampai {date})", { date: entry.expires_at })}</span> : null}
+              {entry.expires_at ? <span> (berlaku sampai {entry.expires_at})</span> : null}
               {!entry.login_ready && entry.state === "not_logged_in" ? (
-                <span> {t("ui.ai.login_unavailable", "Login belum tersedia untuk provider ini.")}</span>
+                <span>{t("ui.panel.login_unavailable", " Masuk belum tersedia untuk layanan ini.")}</span>
               ) : null}
               {loggedIn ? (
                 <button
@@ -272,42 +284,39 @@ export function ProviderLoginPanel({
                   onClick={() => void login(entry.provider)}
                   aria-label={`Login ${providerLabel(entry.provider)}`}
                 >
-                  {busy ? t("ui.login.signing_in", "Menunggu...") : "Login"}
+                  {busy ? "Menunggu..." : "Login"}
                 </button>
               )}
               {deviceForThis ? (
                 <p>
-                  {t("ui.panel.open", "Buka")}{" "}
+                  Buka{" "}
                   <a href={deviceForThis.verificationUri} target="_blank" rel="noreferrer">
                     {deviceForThis.verificationUri}
                   </a>{" "}
-                  {t("ui.panel.and_enter_code", "dan masukkan kode")}{" "}
-                  <strong>{deviceForThis.userCode}</strong>.{" "}
-                  {t("ui.panel.waiting_approval", "Menunggu persetujuan...")}
+                  dan masukkan kode <strong>{deviceForThis.userCode}</strong>. Menunggu
+                  persetujuan...
                 </p>
               ) : null}
               {pollingForThis ? (
                 <p>
-                  {t("ui.panel.open", "Buka")}{" "}
+                  Buka{" "}
                   <a href={pollingForThis.verificationUri} target="_blank" rel="noreferrer">
                     {pollingForThis.verificationUri}
                   </a>{" "}
-                  {t("ui.panel.and_sign_in_there", "dan masuk di sana.")}{" "}
-                  {t("ui.panel.waiting_finish", "Menunggu sampai selesai...")}
+                  dan masuk di sana. Menunggu sampai selesai...
                 </p>
               ) : null}
               {pasteForThis ? (
                 <form aria-labelledby={`paste-heading-${entry.provider}`} onSubmit={(event) => void submitPaste(event)}>
                   <h4 id={`paste-heading-${entry.provider}`}>
-                    {t("ui.panel.paste_token", "Tempel token {provider}", { provider: providerLabel(entry.provider) })}
+                    Tempel token {providerLabel(entry.provider)}
                   </h4>
                   {pasteForThis.help ? (
                     <p id={`paste-help-${entry.provider}`}>{pasteForThis.help}</p>
                   ) : null}
                   <label htmlFor={`paste-token-${entry.provider}`}>
-                    {pasteForThis.tokenPrefix
-                      ? t("ui.panel.token_starts", "Token {provider} (diawali {prefix})", { provider: providerLabel(entry.provider), prefix: pasteForThis.tokenPrefix })
-                      : t("ui.panel.token_label", "Token {provider}", { provider: providerLabel(entry.provider) })}
+                    Token {providerLabel(entry.provider)}
+                    {pasteForThis.tokenPrefix ? ` (diawali ${pasteForThis.tokenPrefix})` : ""}
                   </label>
                   <input
                     id={`paste-token-${entry.provider}`}
