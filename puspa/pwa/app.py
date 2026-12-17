@@ -214,6 +214,7 @@ def create_app(
     app.state.non_demo_user_ids = non_demo_user_ids
     app.state.chat_store = demo_backend.ChatStore(app.state.dsn)
     app.state.approval_store = demo_backend.ApprovalStore(app.state.dsn)
+    app.state.generated_file_store = demo_backend.GeneratedFileStore(app.state.dsn)
     app.state.demo_rate_limiter = demo_backend.RateLimiter(
         int(os.environ.get("PUSPA_DEMO_RATE_LIMIT", "10"))
     )
@@ -683,6 +684,7 @@ def create_app(
         ("GET", "/static/"),
         ("GET", "/assets/"),
         ("GET", "/api/chat/attachments/"),
+        ("GET", "/api/chat/generated-files/"),
         ("GET", "/api/demo/"),
         ("POST", "/api/demo/"),
         ("POST", "/api/persetujuan/"),
@@ -1064,6 +1066,76 @@ def create_app(
         )
         status("diterima")
         selection, ready, kind = _model_state(user_id)
+        from puspa.pwa.file_generation import parse_file_request
+
+        file_request = parse_file_request(text)
+
+        def _file_reply(content: str):
+            generated = app.state.generated_file_store.create(
+                user_id, file_request.filename, file_request.mime_type, content
+            )
+            en = locale == "en"
+            reply_text = (
+                f"File ready: {generated['filename']}. Tap Download below."
+                if en
+                else f"File siap: {generated['filename']}. Ketuk Unduh di bawah."
+            )
+            reply = _persist_message(
+                user_id,
+                "puspa",
+                reply_text,
+                {
+                    "demo": False,
+                    "simulated": False,
+                    "generated_files": [generated],
+                },
+            )
+            demo_backend.audit_append(
+                app.state.dsn,
+                user_id,
+                "agent_message",
+                {"generated_file": generated["filename"], "simulated": False},
+            )
+            status("selesai")
+            return {
+                "ok": True,
+                "message": user_message,
+                "reply": reply,
+                "demo": False,
+                "simulated": False,
+                "generated_files": [generated],
+            }
+
+        # Isi persis dari user: file dibuat apa adanya, tanpa model.
+        if file_request is not None and file_request.content is not None:
+            status("memeriksa")
+            return _file_reply(file_request.content)
+        # Minta file bertopik tapi model belum siap: jujur, jangan karang isi.
+        if file_request is not None and not ready:
+            en = locale == "en"
+            reply = _persist_message(
+                user_id,
+                "puspa",
+                (
+                    "I need an AI model to write that file. Add an API key in "
+                    "Settings, or tell me the exact content, for example: "
+                    "create a txt file containing hello."
+                    if en
+                    else "Saya perlu model AI untuk menulis file itu. Pasang API "
+                    "key di Pengaturan, atau sebut isi persisnya, contoh: "
+                    "buatkan file txt berisi halo."
+                ),
+                {"demo": False, "simulated": False, "needs_key": True},
+            )
+            status("selesai")
+            return {
+                "ok": True,
+                "message": user_message,
+                "reply": reply,
+                "demo": False,
+                "simulated": False,
+                "needs_key": True,
+            }
         intent = {"price_compare": "price", "bill_check": "bills", "safe_history": "audit"}.get(
             intent_id or ""
         ) or demo_backend.detect_intent(text)
@@ -1170,6 +1242,16 @@ def create_app(
         status("memanggil_model")
         history = _chat_history(user_id)
         messages = _build_model_messages(user_id, history)
+        if file_request is not None:
+            # Isi file saja dari model; kartu unduh dibuat server.
+            for _msg in reversed(messages):
+                if _msg.get("role") == "user" and isinstance(_msg.get("content"), str):
+                    _msg["content"] += (
+                        "\n\nTulis isi file "
+                        f".{file_request.extension} saja, tanpa pembuka, "
+                        "tanpa penjelasan, tanpa code fence."
+                    )
+                    break
         # Gambar lampiran giliran ini WAJIB sampai ke model sebagai
         # image block (OpenAI image_url; jalur Anthropic menerjemahkan
         # data URL), atau ditolak jujur sebelum model dipanggil.
@@ -1455,6 +1537,12 @@ def create_app(
             )
         if not reply_text:
             reply_text = "(Model membalas kosong. Coba kirim ulang atau ganti model di Pengaturan.)"
+        if file_request is not None and not approval_cards:
+            from puspa.pwa.file_generation import clean_model_file_content
+
+            content = clean_model_file_content(reply_text, file_request)
+            if content.strip():
+                return _file_reply(content)
         latency_ms = int((time.time() - started) * 1000)
         usage = {
             "provider": result.get("provider"),
@@ -2752,6 +2840,28 @@ def create_app(
                 {"error": render_server_line("error.not_logged_in")}, status_code=401
             )
         return {"messages": _chat_history(user_id)}
+
+    @app.get("/api/chat/generated-files/{file_id}")
+    def download_generated_file(request: Request, file_id: str):
+        user_id = need_user(request)
+        if user_id is None:
+            return JSONResponse(
+                {"error": render_server_line("error.not_logged_in")}, status_code=401
+            )
+        generated = app.state.generated_file_store.get(user_id, file_id)
+        if generated is None:
+            return JSONResponse({"error": "File tidak ditemukan."}, status_code=404)
+        from fastapi.responses import Response as _Response
+
+        return _Response(
+            generated["content"].encode("utf-8"),
+            media_type=generated["mime_type"],
+            headers={
+                "Content-Disposition": (
+                    f'attachment; filename="{generated["filename"]}"'
+                )
+            },
+        )
 
     # -- demo approvals + audit -----------------------------------------
     @app.get("/api/demo/approvals")

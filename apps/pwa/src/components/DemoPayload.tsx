@@ -87,7 +87,10 @@ setError(t("ui.payload.decide_failed2", "Keputusan belum tersimpan. Coba lagi.")
   }
 
   const hasContent =
-    payload.prices.length > 0 || payload.bills.length > 0 || approval !== null;
+    payload.prices.length > 0 ||
+    payload.bills.length > 0 ||
+    payload.generatedFiles.length > 0 ||
+    approval !== null;
   if (!hasContent && payload.costRp === null && payload.latencyMs === null) return null;
 
   return (
@@ -97,6 +100,25 @@ setError(t("ui.payload.decide_failed2", "Keputusan belum tersimpan. Coba lagi.")
 {t("ui.payload.simulated", "Belum tersedia. Uang tidak bergerak.")}
         </p>
       ) : null}
+      {payload.generatedFiles.map((file) => (
+        <article key={file.id} className="card file-card">
+          <div className="price-head">
+            <strong>{file.filename}</strong>
+            {file.size_bytes !== null ? (
+              <span className="badge badge-gray tabular">{file.size_bytes} byte</span>
+            ) : null}
+          </div>
+          <p>
+            <a
+              className="button-primary"
+              href={file.download_url}
+              download={file.filename}
+            >
+              {t("ui.payload.download_file", "Unduh file")}
+            </a>
+          </p>
+        </article>
+      ))}
       {payload.prices.map((item, i) => (
         <PriceCard key={`${item.source}-${i}`} item={item} simulated={payload.simulated} />
       ))}

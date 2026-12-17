@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { getModelSettings, type Bootstrap, type ChatMessage } from "../api/client";
-import { sendChatWithPayload, type DemoPayload } from "../api/demo";
+import { parseDemoPayload, sendChatWithPayload, type DemoPayload } from "../api/demo";
 import { requiredAgentName, resolveSenderName } from "../state/names";
 import { localEcho } from "../state/chat";
 import { ChatCard } from "../components/ChatCard";
@@ -53,7 +53,14 @@ interface Item {
 export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
   const { t, locale } = useLanguage();
   const [items, setItems] = useState<Item[]>(() =>
-    (bootstrap.messages ?? []).map((message) => ({ message })),
+    (bootstrap.messages ?? []).map((message) => {
+      // Kartu file/approval dari riwayat persisten tampil lagi
+      // sesudah reload, bukan hanya di respons kirim.
+      const payload = parseDemoPayload({ message, reply: message });
+      return payload.generatedFiles.length > 0 || payload.approval
+        ? { message, payload }
+        : { message };
+    }),
   );
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);

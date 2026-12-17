@@ -47,6 +47,14 @@ export interface BillItem {
   anomaly?: string;
 }
 
+export interface GeneratedFile {
+  id: string;
+  filename: string;
+  mime_type?: string;
+  size_bytes: number | null;
+  download_url: string;
+}
+
 export interface DemoPayload {
   simulated: boolean;
   replyText: string | null;
@@ -54,6 +62,7 @@ export interface DemoPayload {
   prices: PriceItem[];
   bills: BillItem[];
   approval: ApprovalRequest | null;
+  generatedFiles: GeneratedFile[];
   costRp: number | null;
   latencyMs: number | null;
   auditNote: string | null;
@@ -130,6 +139,21 @@ function parseApproval(raw: unknown): ApprovalRequest | null {
   };
 }
 
+function parseGeneratedFile(raw: unknown): GeneratedFile | null {
+  const r = rec(raw);
+  const id = str(r.id);
+  const filename = str(r.filename);
+  const downloadUrl = str(r.download_url);
+  if (!id || !filename || !downloadUrl) return null;
+  return {
+    id,
+    filename,
+    mime_type: str(r.mime_type),
+    size_bytes: num(r.size_bytes),
+    download_url: downloadUrl,
+  };
+}
+
 /** Baca payload demo dari respons POST /api/chat (field di mana pun). */
 export function parseDemoPayload(response: unknown): DemoPayload {
   const root = rec(response);
@@ -149,6 +173,11 @@ export function parseDemoPayload(response: unknown): DemoPayload {
   )
     .map(parsePrice)
     .filter((p): p is PriceItem => p !== null);
+  const generatedFiles = arr(
+    merged.generated_files ?? reply.generated_files ?? message.generated_files,
+  )
+    .map(parseGeneratedFile)
+    .filter((f): f is GeneratedFile => f !== null);
   const bills = arr(merged.bills ?? merged.bill_items ?? merged.tagihan ?? data.bills)
     .map(parseBill)
     .filter((b): b is BillItem => b !== null);
@@ -169,6 +198,7 @@ export function parseDemoPayload(response: unknown): DemoPayload {
     prices,
     bills,
     approval: parseApproval(merged.approval ?? payload.approval),
+    generatedFiles,
     costRp: num(merged.cost_rp) ?? num(merged.cost) ?? num(rec(merged.usage).cost_rp),
     latencyMs: num(merged.latency_ms) ?? num(merged.latency) ?? num(merged.duration_ms),
     auditNote: str(merged.audit_note) ?? str(merged.audit) ?? null,
