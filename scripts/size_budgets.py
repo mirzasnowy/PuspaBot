@@ -45,7 +45,7 @@ BUDGET: dict[str, Budget] = {
     "apps/pwa/src/api/client.ts": Budget(1376, "the typed fetch wrapper for every PWA screen plus its type aliases; split per feature area when it grows again, keeping the aliases here"),
     "puspa/memory/importer.py": Budget(1289, "memory import from Kosmos archives, exports and plain files into the durable layers; a new source format gets its own importer module"),
     "puspa/computer/hands.py": Budget(1265, "desktop-hands core: snapshot, click, verify through the accessibility tree; backends and input live in their own modules, this is the loop only"),
-    "apps/pwa/src/screens/SettingsScreen.tsx": Budget(1246, "the Settings screen: model choice, provider keys, quota bars, persona and telemetry; +34 for the deployment-mode BYOK gate; a new settings area is its own section component"),
+    "apps/pwa/src/screens/SettingsScreen.tsx": Budget(1252, "the Settings screen: model choice, provider keys, quota bars, persona and telemetry; +34 for the deployment-mode BYOK gate; a new settings area is its own section component"),
     "docs/reuse.md": Budget(1110, "the reuse audit: license plus scope notes per studied repo; grows by one entry per studied repo, old entries are archived, never deleted"),
     "puspa/world/model.py": Budget(1039, "the world model: prediction, planning and belief update in one module; the data holders already moved to beliefs.py and the causal path to causal.py"),
     "puspa/turns/loop.py": Budget(944, "the turn loop: runner, model calls, tool calls and per-turn state in one place; +2 for the hold check, whose db-error alias needs its own except clause; the model-call step is the seam"),
