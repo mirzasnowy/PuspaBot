@@ -159,9 +159,9 @@ class BabeliiClient:
                 with self._opener(request, timeout=30) as response:
                     body = json.loads(response.read().decode("utf-8", "replace"))
             else:
-                import requests
+                import httpx
 
-                response = requests.post(self.url, json=payload, headers=headers, timeout=30)
+                response = httpx.post(self.url, json=payload, headers=headers, timeout=30)
                 response.raise_for_status()
                 body = response.json()
         except Exception as exc:
