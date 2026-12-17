@@ -135,7 +135,7 @@ class BabeliiClient:
 
     def __init__(self, url: str | None = None, opener=None):
         self.url = url or os.environ.get(BABELII_ENV, "").strip() or BABELII_MCP_URL
-        self._opener = opener  # tests inject; production uses requests
+        self._opener = opener  # tests inject; production uses httpx
         self._id = 0
 
     def _rpc(self, method: str, params: dict | None = None) -> dict:
