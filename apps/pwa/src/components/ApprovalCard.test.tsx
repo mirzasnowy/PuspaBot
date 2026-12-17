@@ -48,8 +48,8 @@ describe("ApprovalCard", () => {
     render(
       <ApprovalCard item={item({ status: "approved" })} deciding={false} onDecide={() => {}} />,
     );
-    expect(screen.getByRole("button", { name: "Setujui" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("button", { name: "Tolak" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByRole("button", { name: "Setujui" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Tolak" })).toBeNull();
     expect(screen.getByTestId("approval-status").textContent).toBe("Disetujui, belum dijalankan");
   });
 });

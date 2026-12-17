@@ -381,16 +381,17 @@ export async function decideApprovalCard(
   requestId: string,
   approve: boolean,
   simulated: boolean,
+  contentHash = "",
 ): Promise<{ status: "approved" | "rejected" }> {
   if (simulated) {
     const data = await postJsonRaw(
       `/api/demo/approvals/${encodeURIComponent(requestId)}/decide`,
-      { approve },
+      { approve, content_hash: contentHash },
       20000,
     );
     return { status: data.status === "rejected" ? "rejected" : "approved" };
   }
   const { decideApproval } = await import("./client");
-  const result = await decideApproval(requestId, approve);
+  const result = await decideApproval(requestId, approve, fetch, contentHash);
   return { status: result.status };
 }

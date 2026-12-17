@@ -69,7 +69,12 @@ export function DemoPayloadView({ payload }: { payload: Payload }) {
     setDeciding(true);
     setError(null);
     try {
-      const result = await decideApprovalCard(requestId, approve, payload.simulated);
+      const result = await decideApprovalCard(
+        requestId,
+        approve,
+        payload.simulated,
+        approval?.content_hash ?? "",
+      );
       setApproval((prev) => (prev ? { ...prev, status: result.status } : prev));
     } catch (err) {
       setError(
