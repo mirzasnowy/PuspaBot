@@ -1749,9 +1749,10 @@ def create_app(
                 "tanpa API key. Data demo diberi label simulasi yang jelas."
             )
             + "</p>"
-            f'<form id="demo-start" method="post" action="/demo/start?locale={locale}">'
+            '<form id="demo-start" method="post" action="/demo/start">'
             f'<button type="submit">{"Enter the example" if en else "Masuk Mode Demo"}</button></form>'
-            "<script>document.getElementById('demo-start').submit();</script>"
+            f"<script>var f=document.getElementById('demo-start');"
+            f"f.action='/demo/start?locale={locale}';f.submit();</script>"
             "</main></body></html>"
         )
         return HTMLResponse(html)
