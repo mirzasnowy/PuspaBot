@@ -57,7 +57,7 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
       // Kartu file/approval dari riwayat persisten tampil lagi
       // sesudah reload, bukan hanya di respons kirim.
       const payload = parseDemoPayload({ message, reply: message });
-      return payload.generatedFiles.length > 0 || payload.approval
+      return payload.generatedFiles.length > 0 || payload.approval || payload.card
         ? { message, payload }
         : { message };
     }),
@@ -200,6 +200,9 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
                       </ol>
                     ) : null}
                     <DemoPayloadView payload={payload} />
+                    {payload.card && !m.card ? (
+                      <ChatCard card={payload.card} onPickOption={(option) => void sendText(option.label)} />
+                    ) : null}
                   </>
                 ) : null}
               </div>

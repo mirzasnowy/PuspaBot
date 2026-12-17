@@ -12,7 +12,7 @@
  * supaya UI tidak rapuh terhadap detail backend, tapi label
  * simulasi tidak pernah disembunyikan.
  */
-import { ApiError, type ApprovalRequest, type ChatMessage } from "./client";
+import { ApiError, type ApprovalRequest, type ChatCard, type ChatMessage } from "./client";
 import { currentLocale, translate } from "../state/language";
 
 /** Plain approval summary for a machine action, in the UI language. */
@@ -63,6 +63,7 @@ export interface DemoPayload {
   bills: BillItem[];
   approval: ApprovalRequest | null;
   generatedFiles: GeneratedFile[];
+  card: ChatCard | null;
   costRp: number | null;
   latencyMs: number | null;
   auditNote: string | null;
@@ -155,6 +156,19 @@ function parseGeneratedFile(raw: unknown): GeneratedFile | null {
   };
 }
 
+
+function parseOptionsCard(raw: unknown): ChatCard | null {
+  const r = rec(raw);
+  if (r.kind !== "options") return null;
+  const question = str(r.question);
+  const options = arr(r.options)
+    .map((o) => { const x = rec(o); const id = str(x.id); const label = str(x.label);
+      return id && label ? { id, label, detail: str(x.detail) } : null; })
+    .filter((o): o is { id: string; label: string; detail: string | undefined } => o !== null);
+  if (!question || options.length < 2) return null;
+  return { kind: "options", question, options } as ChatCard;
+}
+
 /** Baca payload demo dari respons POST /api/chat (field di mana pun). */
 export function parseDemoPayload(response: unknown): DemoPayload {
   const root = rec(response);
@@ -200,6 +214,7 @@ export function parseDemoPayload(response: unknown): DemoPayload {
     bills,
     approval: parseApproval(merged.approval ?? payload.approval),
     generatedFiles,
+    card: parseOptionsCard(merged.card ?? reply.card ?? message.card),
     costRp: num(merged.cost_rp) ?? num(merged.cost) ?? num(rec(merged.usage).cost_rp),
     latencyMs: num(merged.latency_ms) ?? num(merged.latency) ?? num(merged.duration_ms),
     auditNote: str(merged.audit_note) ?? str(merged.audit) ?? null,

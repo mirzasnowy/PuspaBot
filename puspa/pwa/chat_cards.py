@@ -54,6 +54,8 @@ __all__ = [
     "map_card",
     "map_tiles",
     "options_card",
+    "options_card_from_args",
+    "parse_option_request",
     "project_point",
     "tile_url",
     "validate_card",
@@ -220,7 +222,59 @@ def options_card(*, question: str, options: list[dict]) -> dict:
         if detail is not None:
             entry["detail"] = detail
         cleaned.append(entry)
-    return {"kind": "options", "question": question, "options": cleaned}
+    return {"kind": "options", "question": question, "options": cleaned, "allow_other": True}
+
+
+def options_card_from_args(arguments) -> dict | None:
+    """Bangun card option dari argumen tool model; None bila tidak sah."""
+    import json as _json
+    if isinstance(arguments, str):
+        try:
+            arguments = _json.loads(arguments) if arguments.strip() else {}
+        except ValueError:
+            return None
+    if not isinstance(arguments, dict):
+        return None
+    question = arguments.get("question")
+    raw = arguments.get("options")
+    if not isinstance(question, str) or not question.strip() or not isinstance(raw, list):
+        return None
+    options = []
+    for i, item in enumerate(raw[:8]):
+        if isinstance(item, str) and item.strip():
+            options.append({"id": f"opt{i+1}", "label": item.strip()[:120]})
+        elif isinstance(item, dict) and str(item.get("label") or "").strip():
+            entry = {"id": str(item.get("id") or f"opt{i+1}")[:40],
+                     "label": str(item["label"]).strip()[:120]}
+            if str(item.get("detail") or "").strip():
+                entry["detail"] = str(item["detail"]).strip()[:200]
+            options.append(entry)
+    if len(options) < 2:
+        return None
+    try:
+        return options_card(question=question.strip()[:300], options=options)
+    except ValueError:
+        return None
+
+
+def parse_option_request(text: str) -> dict | None:
+    """User minta option eksplisit: 'kasih option warna: merah, biru'.
+
+    Tanpa model pun card tampil; pilihan dari kata user sendiri,
+    bukan karangan. Klik pilihan / isi Lainnya masuk chat lagi.
+    """
+    import re as _re
+    m = _re.search(r"(?:option|opsi|pilihan)\s+([^:\n]{1,80})\s*:\s*(.+)", text or "", _re.I)
+    if not m:
+        return None
+    topic = m.group(1).strip(" ?.")
+    labels = [x.strip(" .") for x in _re.split(r",|\batau\b|/", m.group(2)) if x.strip(" .")]
+    labels = [x[:120] for x in labels if x.lower() not in ("lainnya", "other")][:8]
+    if len(labels) < 2:
+        return None
+    question = f"Pilih {topic}:" if topic else "Pilih salah satu:"
+    return options_card(question=question,
+                        options=[{"id": f"opt{i+1}", "label": x} for i, x in enumerate(labels)])
 
 
 # -- chart card ----------------------------------------------------------
