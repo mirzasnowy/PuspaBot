@@ -47,7 +47,7 @@ export function AuditPanel({ gate = "unknown" }: { gate?: string } = {}) {
         </button>
         ) : null}
       </div>
-<p className="muted">{t("ui.audit.copy_note", "Tes ini memakai salinan. Riwayatmu aman.")}</p>
+{gate === "blocked" ? <p className="muted">{t("ui.audit.copy_note", "Tes ini memakai salinan. Riwayatmu aman.")}</p> : null}
     </section>
   );
 }

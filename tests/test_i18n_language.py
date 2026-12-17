@@ -28,7 +28,7 @@ from puspa.pwa.language import (
     save_settings,
 )
 
-ALL_KEYS = 650
+ALL_KEYS = 689
 
 
 @pytest.fixture

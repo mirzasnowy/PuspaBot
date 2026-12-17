@@ -169,6 +169,21 @@ main {
   margin: 12px 0;
   box-shadow: 0 2px 8px rgba(28, 28, 28, 0.035);
 }
+.provider-login-list {
+  display: grid;
+  gap: 12px;
+  padding-left: 20px;
+}
+.provider-login-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.provider-login-list > li > span:first-child {
+  flex: 1 1 180px;
+  overflow-wrap: anywhere;
+}
 .badge {
   display: inline-block;
   background: var(--cream);

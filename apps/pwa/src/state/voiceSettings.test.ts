@@ -34,12 +34,14 @@ describe("EDGE_TTS_VOICES", () => {
 describe("describeTtsProvider", () => {
   it("says Edge is free and needs no key, and Azure needs an account", () => {
     expect(describeTtsProvider("edge")).toMatch(/gratis/i);
+    expect(describeTtsProvider("edge", "en")).toMatch(/Free/);
     expect(describeTtsProvider("azure")).toMatch(/Azure/);
     expect(describeTtsProvider("elevenlabs")).toMatch(/ElevenLabs/);
   });
 
   it("says ASR none is a stub and openai-compatible needs a key", () => {
-    expect(describeAsrProvider("none")).toMatch(/stub/);
+    expect(describeAsrProvider("none")).toMatch(/mati/);
+    expect(describeAsrProvider("none", "en")).toMatch(/off/);
     expect(describeAsrProvider("openai-compatible")).toMatch(/kunci/);
   });
 });

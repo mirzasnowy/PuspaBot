@@ -46,18 +46,22 @@ export function defaultCapabilityRouting(): CapabilityRouting {
 }
 
 /** One-line explanation of what each capability is for, for the picker. */
-export function describeCapability(capability: CapabilityName): string {
+export function describeCapability(capability: CapabilityName, locale = "id"): string {
+  if (locale === "en") {
+    switch (capability) {
+      case "chat": return "Main chat. It uses the AI choice above unless you change it here.";
+      case "vision": return "Reads pictures and labels, such as receipts or packaging.";
+      case "image": return "Makes pictures. Choose a service and model first.";
+      case "speech": return "Voice in and voice out through your chosen service.";
+      case "embeddings": return "Helps Puspa find saved memories.";
+    }
+  }
   switch (capability) {
-    case "chat":
-      return "Obrolan utama. Defaultnya ikut pilihan model di atas; atur di sini untuk menimpa khusus chat.";
-    case "vision":
-      return "Membaca gambar dan label (misalnya foto struk atau kemasan).";
-    case "image":
-      return "Membuat gambar. Butuh provider dan model; belum ada default.";
-    case "speech":
-      return "Suara masuk dan keluar (transkripsi dan bicara) lewat endpoint yang kompatibel dengan OpenAI.";
-    case "embeddings":
-      return "Vektor untuk ingatan (pencarian memori). Defaultnya model lokal di perangkat sendiri.";
+    case "chat": return "Obrolan utama. Ikut pilihan AI di atas, kecuali diubah di sini.";
+    case "vision": return "Membaca gambar dan label, misalnya struk atau kemasan.";
+    case "image": return "Membuat gambar. Pilih layanan dan model dulu.";
+    case "speech": return "Suara masuk dan keluar lewat layanan pilihanmu.";
+    case "embeddings": return "Membantu Puspa menemukan ingatan tersimpan.";
   }
 }
 

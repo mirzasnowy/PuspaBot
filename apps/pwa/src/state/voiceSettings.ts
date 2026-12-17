@@ -34,6 +34,7 @@ export const TTS_PROVIDERS: TtsProvider[] = [
 export interface EdgeVoice {
   id: string;
   label: string;
+  labelEn: string;
   lang: string;
 }
 
@@ -44,14 +45,14 @@ export interface EdgeVoice {
  * in step when a voice is added.
  */
 export const EDGE_TTS_VOICES: EdgeVoice[] = [
-  { id: "id-ID-GadisNeural", label: "Gadis (Indonesia, perempuan)", lang: "id-ID" },
-  { id: "id-ID-ArdiNeural", label: "Ardi (Indonesia, laki-laki)", lang: "id-ID" },
-  { id: "en-US-AriaNeural", label: "Aria (Amerika, perempuan)", lang: "en-US" },
-  { id: "en-US-GuyNeural", label: "Guy (Amerika, laki-laki)", lang: "en-US" },
-  { id: "en-US-JennyNeural", label: "Jenny (Amerika, perempuan)", lang: "en-US" },
-  { id: "en-GB-SoniaNeural", label: "Sonia (Inggris, perempuan)", lang: "en-GB" },
-  { id: "en-GB-RyanNeural", label: "Ryan (Inggris, laki-laki)", lang: "en-GB" },
-  { id: "en-AU-NatashaNeural", label: "Natasha (Australia, perempuan)", lang: "en-AU" },
+  { id: "id-ID-GadisNeural", label: "Gadis (Indonesia, perempuan)", labelEn: "Gadis (Indonesian, female)", lang: "id-ID" },
+  { id: "id-ID-ArdiNeural", label: "Ardi (Indonesia, laki-laki)", labelEn: "Ardi (Indonesian, male)", lang: "id-ID" },
+  { id: "en-US-AriaNeural", label: "Aria (Amerika, perempuan)", labelEn: "Aria (US English, female)", lang: "en-US" },
+  { id: "en-US-GuyNeural", label: "Guy (Amerika, laki-laki)", labelEn: "Guy (US English, male)", lang: "en-US" },
+  { id: "en-US-JennyNeural", label: "Jenny (Amerika, perempuan)", labelEn: "Jenny (US English, female)", lang: "en-US" },
+  { id: "en-GB-SoniaNeural", label: "Sonia (Inggris, perempuan)", labelEn: "Sonia (UK English, female)", lang: "en-GB" },
+  { id: "en-GB-RyanNeural", label: "Ryan (Inggris, laki-laki)", labelEn: "Ryan (UK English, male)", lang: "en-GB" },
+  { id: "en-AU-NatashaNeural", label: "Natasha (Australia, perempuan)", labelEn: "Natasha (Australian English, female)", lang: "en-AU" },
 ];
 
 /** The voice a user who never opened Settings hears. */
@@ -74,28 +75,34 @@ export function defaultVoiceSettings(): VoiceSettings {
 }
 
 /** One-line explanation of what each ASR provider means, for the picker. */
-export function describeAsrProvider(provider: AsrProvider): string {
-  switch (provider) {
-    case "none":
-      return "Tidak ada transkripsi sungguhan; rekaman dijawab transkrip kosong (stub).";
-    case "openai-compatible":
-      return "Transkripsi lewat endpoint speech milikmu (OpenAI, Groq, atau server lokal). Butuh kunci, tersimpan di vault.";
+export function describeAsrProvider(provider: AsrProvider, locale = "id"): string {
+  if (locale === "en") {
+    return provider === "none"
+      ? "Voice to text is off. Recordings are not turned into text."
+      : "Voice to text uses your chosen service. It needs a safely saved key.";
   }
+  return provider === "none"
+    ? "Suara ke teks mati. Rekaman belum diubah jadi teks."
+    : "Suara ke teks lewat layanan pilihanmu. Butuh kunci tersimpan aman.";
 }
 
 /** One-line explanation of what each TTS provider means, for the picker. */
-export function describeTtsProvider(provider: TtsProvider): string {
+export function describeTtsProvider(provider: TtsProvider, locale = "id"): string {
+  if (locale === "en") {
+    switch (provider) {
+      case "edge": return "Free, with no key. Includes Indonesian voices.";
+      case "browser": return "This browser's voice. Free, quality depends on the device.";
+      case "elevenlabs": return "ElevenLabs voice. It needs a safely saved key.";
+      case "openai-compatible": return "Voice through your chosen service. It needs a safely saved key.";
+      case "azure": return "Azure Speech with a free limit. It needs an Azure account and region.";
+    }
+  }
   switch (provider) {
-    case "edge":
-      return "Default gratis, tanpa kunci: suara neural Microsoft, termasuk bahasa Indonesia.";
-    case "browser":
-      return "Suara bawaan browser ini (speechSynthesis). Gratis, tapi kualitas tergantung perangkat.";
-    case "elevenlabs":
-      return "Suara ElevenLabs. Butuh kunci, tersimpan di vault.";
-    case "openai-compatible":
-      return "Endpoint TTS milikmu yang bicara format OpenAI (model tts-1 dan sejenisnya). Butuh kunci, tersimpan di vault.";
-    case "azure":
-      return "Azure Speech tier F0: gratis selamanya (500 ribu karakter/bulan), tapi butuh akun Azure dan region.";
+    case "edge": return "Gratis, tanpa kunci. Ada suara Indonesia.";
+    case "browser": return "Suara dari browser ini. Gratis, mutu tergantung perangkat.";
+    case "elevenlabs": return "Suara ElevenLabs. Butuh kunci tersimpan aman.";
+    case "openai-compatible": return "Suara lewat layanan pilihanmu. Butuh kunci tersimpan aman.";
+    case "azure": return "Azure Speech gratis terbatas. Butuh akun Azure dan wilayah.";
   }
 }
 

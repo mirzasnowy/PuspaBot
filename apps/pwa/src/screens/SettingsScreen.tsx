@@ -892,7 +892,7 @@ setPushStatus(t("ui.settings.notif_unconfigured", "Notifikasi belum tersedia di 
           return (
             <div key={capability} style={{ marginBottom: "1rem" }}>
               <strong>{capability}</strong>
-              {locale === "id" ? <span className="muted"> — {describeCapability(capability)}</span> : null}
+              <span className="muted"> — {describeCapability(capability, locale)}</span>
               <label>
                 {t("ui.settings.service", "Layanan AI")}{" "}
                 <select
@@ -1015,7 +1015,7 @@ placeholder={t("ui.settings.model_placeholder_routing", "Nama model, kosongkan u
           ))}
         </select>
         <p id="voice-asr-hint" className="muted">
-          {locale === "id" ? describeAsrProvider(voiceSettings.asr_provider) : ""}
+          {describeAsrProvider(voiceSettings.asr_provider, locale)}
         </p>
         {voiceSettings.asr_provider === "openai-compatible" ? (
           <div>
@@ -1073,7 +1073,7 @@ placeholder={t("ui.settings.model_placeholder_routing", "Nama model, kosongkan u
           ))}
         </select>
         <p id="voice-tts-hint" className="muted">
-          {locale === "id" ? describeTtsProvider(voiceSettings.tts_provider) : ""}
+          {describeTtsProvider(voiceSettings.tts_provider, locale)}
         </p>
         {voiceSettings.tts_provider === "edge" ? (
           <div>
@@ -1087,7 +1087,7 @@ placeholder={t("ui.settings.model_placeholder_routing", "Nama model, kosongkan u
             >
               {EDGE_TTS_VOICES.map((voice) => (
                 <option key={voice.id} value={voice.id}>
-                  {voice.label}
+                  {locale === "en" ? voice.labelEn : voice.label}
                 </option>
               ))}
             </select>
