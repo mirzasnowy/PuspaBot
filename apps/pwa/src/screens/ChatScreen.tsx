@@ -36,12 +36,14 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
   const [draft, setDraft] = useState(bootstrap.shared_text ?? "");
   const [progress, setProgress] = useState(0);
   const extra = bootstrap as Bootstrap & {
-    demo_mode?: boolean;
-    demo?: boolean;
-    has_byok_key?: boolean;
+    demo?: { deployment_mode?: string; enabled?: boolean; is_demo_user?: boolean };
   };
   const [mode, setMode] = useState<Mode>(
-    extra.demo_mode || extra.demo ? "demo" : extra.has_byok_key ? "byok" : "unknown",
+    extra.demo?.deployment_mode === "showcase" || extra.demo?.is_demo_user
+      ? "demo"
+      : extra.demo?.deployment_mode === "private"
+        ? "byok"
+        : "unknown",
   );
   const bottomRef = useRef<HTMLDivElement>(null);
   const botName = requiredAgentName(bootstrap.agents ?? []);

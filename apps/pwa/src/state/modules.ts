@@ -16,7 +16,7 @@ export const BUILTIN_MODULES: BuiltinModule[] = [
     id: "price_compare",
     name: "Bandingkan Harga",
     description:
-      "Membandingkan harga produk baru di Tokopedia, Shopee, dan Blibli. Setiap harga membawa bukti: sumber, waktu diambil, dan penilaian pemeriksa.",
+      "Contoh saja di demo. Belum tersedia di punya sendiri.",
     status: "available",
     prompt: "Bandingkan harga TWS Sony WF-1000XM5",
   },
@@ -24,11 +24,10 @@ export const BUILTIN_MODULES: BuiltinModule[] = [
     id: "bill_autopilot",
     name: "Tagihan Otomatis",
     description:
-      "Menyiapkan pembayaran PLN, PDAM, pulsa, dan data. Setiap pembayaran menunggu persetujuanmu dulu — tidak ada uang keluar tanpa satu ketukan Setujui.",
+      "Contoh saja di demo. Belum tersedia di punya sendiri.",
     status: "available",
     prompt: "Cek & siapkan bayar tagihan PLN/PDAM",
   },
 ];
 
-export const SKILLS_NOTE =
-  "Kemampuan tambahan berjalan di dalam modul dan alur. Modul yang dibuat lewat percakapan akan muncul di sini setelah registry modul tersedia.";
+export const SKILLS_NOTE = "Belum tersedia.";

@@ -93,6 +93,7 @@ export async function loadCatalog(localeOverride?: string): Promise<void> {
       catalog = { ...response.strings };
       locale = response.locale || localeOverride || storedLocale() || "id";
       rememberLocale(locale);
+      document.documentElement.lang = locale;
       notify();
     }
   } catch {

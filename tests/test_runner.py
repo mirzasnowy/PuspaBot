@@ -17,6 +17,7 @@ from puspa.workflow.runner import (
     execute_approved_action,
     get_workflow,
     rollback_workflow,
+    executor_fixture,
     run_workflow,
 )
 from puspa.workflow.templates import create_from_template
@@ -208,7 +209,7 @@ def test_run_stops_at_approval_then_executes(make_user, test_dsn, permission_use
         dry_run_result=dry,
         dsn=test_dsn,
     )
-    result = run_workflow(workflow["id"], user_id=user_id, trigger_type="schedule", dsn=test_dsn)
+    result = run_workflow(workflow["id"], user_id=user_id, trigger_type="schedule", context=executor_fixture(), dsn=test_dsn)
     assert result["status"] == "pending_approval"
     assert result["approval_id"]
     # Antrean persetujuan terlihat di layar Tugas.
@@ -218,7 +219,7 @@ def test_run_stops_at_approval_then_executes(make_user, test_dsn, permission_use
         approval_id=result["approval_id"], user_id=user_id, approved=True, dsn=test_dsn
     )
     assert diputuskan["status"] == "granted"
-    eksekusi = execute_approved_action(result["approval_id"], user_id=user_id, dsn=test_dsn)
+    eksekusi = execute_approved_action(result["approval_id"], user_id=user_id, context=executor_fixture(), dsn=test_dsn)
     assert eksekusi["success"] is True
     assert eksekusi["result"]["payment_draft_id"] == "bayar-fixture"
 
@@ -237,7 +238,7 @@ def test_approval_content_change_cancels(make_user, test_dsn, permission_user_pe
         dry_run_result=dry,
         dsn=test_dsn,
     )
-    result = run_workflow(workflow["id"], user_id=user_id, dsn=test_dsn)
+    result = run_workflow(workflow["id"], user_id=user_id, context=executor_fixture(), dsn=test_dsn)
     action_berubah = {
         "block": "prepare_payment",
         "inputs": {"provider": "PLN", "amount": 900000, "purpose": "PLN"},
@@ -397,7 +398,7 @@ def test_ceiling_cost_per_run_rp5000(make_user, test_dsn, permission_user_penuh,
         dsn=test_dsn,
     )
     monkeypatch.setitem(BLOCKS["check_bill"], "cost_rp", 6000)
-    result = run_workflow(workflow["id"], user_id=user_id, dsn=test_dsn)
+    result = run_workflow(workflow["id"], user_id=user_id, context=executor_fixture(), dsn=test_dsn)
     assert result["status"] == "failed"
     assert "ceiling" in result["reason"]
 
@@ -417,7 +418,7 @@ def test_3x_success_becomes_trial_procedure(make_user, test_dsn, permission_user
         dsn=test_dsn,
     )
     for _ in range(3):
-        result = run_workflow(workflow["id"], user_id=user_id, dsn=test_dsn)
+        result = run_workflow(workflow["id"], user_id=user_id, context=executor_fixture(), dsn=test_dsn)
         assert result["success"] is True
     from puspa.memory.procedural import list_procedures
 
@@ -457,6 +458,10 @@ def test_ask_user_stops_until_answered(make_user, test_dsn, permission_user_penu
     )
     assert active["status"] == "active"
     result = run_workflow(
-        workflow["id"], user_id=user_id, answers={"Tanya dulu": "ya"}, dsn=test_dsn
+        workflow["id"],
+        user_id=user_id,
+        answers={"Tanya dulu": "ya"},
+        context=executor_fixture(),
+        dsn=test_dsn,
     )
     assert result["success"] is True

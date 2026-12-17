@@ -493,6 +493,10 @@ def run_workflow(
         raise WorkflowError("alur tidak ditemukan")
     if mode == "run" and workflow["status"] != "active":
         raise WorkflowError(f"alur berstatus {workflow['status']!r} — aktifkan dulu")
+    if mode == "run" and context is None:
+        # Tanpa eksekutor nyata, run live tidak boleh sukses palsu
+        # lewat fixture (P0 18 Dec 2026). Dry run tetap simulasi.
+        raise WorkflowError("eksekutor nyata belum tersedia untuk run live")
     executor = context or executor_fixture()
     task_id = f"jalan-{uuid.uuid4().hex[:12]}"
     _record_ledger(
@@ -805,7 +809,9 @@ def execute_approved_action(approval_id: str, *, user_id: str, context=None, dsn
     action = row["action"]
     name = action.get("block")
     inputs = action.get("inputs", {}) or {}
-    executor = context or executor_fixture()
+    if context is None:
+        raise WorkflowError("eksekutor nyata belum tersedia untuk aksi disetujui")
+    executor = context
     fn = executor.get(name)
     if fn is None:
         raise WorkflowError(f"eksekutor belum menyediakan blok {name!r}")
