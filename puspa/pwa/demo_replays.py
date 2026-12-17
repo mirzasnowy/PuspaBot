@@ -88,9 +88,11 @@ def price_replay(locale: str | None = None) -> dict:
     return unavailable_reply("price", locale)
 
 
-def bills_replay(locale: str | None = None) -> dict:
-    """Compatibility name; returns an honest unavailable reply."""
-    return unavailable_reply("bills", locale)
+def bills_replay(locale: str | None = None, text: str = "") -> dict:
+    """Real bill flow: Digiflazz inquiry, input prompt, or blocker."""
+    from puspa.connectors.bills import bill_reply
+
+    return bill_reply(text, locale)
 
 
 def audit_replay(verify: dict, locale: str | None = None) -> dict:

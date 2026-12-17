@@ -40,17 +40,19 @@ def test_price_and_bills_are_unavailable_without_fake_data():
     price = price_replay("en")
     bills = bills_replay("en")
     audit = audit_replay({"valid": True, "entries": 2}, "en")
-    for body in (price, bills):
-        assert body["data"] == {"available": False, "memory_facts": []}
-        assert body["approval"] is None
-        assert "not available yet" in body["reply"]
+    assert price["data"] == {"available": False, "memory_facts": []}
+    assert "not available yet" in price["reply"]
+    # Bills: no number given, so Puspa asks for it (real flow, no fake bill).
+    assert bills["data"]["available"] is False
+    assert bills["data"]["needs_input"] == "bill_type_and_customer_no"
+    assert bills["approval"] is None
     assert "Your real history is safe. Nothing has changed." in audit["reply"]
 
 
 def test_unavailable_and_audit_indonesian_stay_plain():
     bills = bills_replay("id")
     audit = audit_replay({"valid": True, "entries": 2}, "id")
-    assert "belum tersedia" in bills["reply"]
+    assert "nomor pelanggan" in bills["reply"]
     assert bills["approval"] is None
     assert "Riwayat aslimu aman. Tidak ada yang berubah." in audit["reply"]
     assert "rantai hash" not in audit["reply"]
@@ -70,8 +72,9 @@ def test_guest_locale_reaches_replay_approval_and_history(demo_client):
     ).json()
     assert body["locale"] == "en"
     assert body["approval"] is None
-    assert body["data"] == {"available": False, "memory_facts": []}
-    assert "not available yet" in body["reply"]["text"]
+    assert body["data"]["available"] is False
+    assert body["data"]["needs_input"] == "bill_type_and_customer_no"
+    assert "customer number" in body["reply"]["text"]
     for leak in _ID_LEAKS:
         assert leak not in repr(body), leak
 
@@ -100,6 +103,7 @@ def test_request_locale_wins_for_price_replay(demo_client):
         },
     ).json()
     assert body["approval"] is None
+    assert body["data"]["available"] is False
     assert body["data"] == {"available": False, "memory_facts": []}
     assert "not available yet" in body["reply"]["text"]
     for leak in _ID_LEAKS:
