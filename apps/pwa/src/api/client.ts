@@ -929,10 +929,11 @@ export function decideApproval(
   requestId: string,
   approve: boolean,
   fetchFn: FetchFn = fetch,
+  contentHash = "",
 ): Promise<{ ok: boolean; status: "approved" | "rejected" }> {
   return postForm(
     `/api/persetujuan/${encodeURIComponent(requestId)}`,
-    { approve: approve ? "ya" : "tidak" },
+    { approve: approve ? "ya" : "tidak", content_hash: contentHash },
     fetchFn,
   );
 }

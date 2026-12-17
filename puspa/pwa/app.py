@@ -2528,6 +2528,8 @@ def create_app(
             return JSONResponse(
                 {"error": render_server_line("error.not_logged_in")}, status_code=401
             )
+        # Executor tugas nyata belum ada: jangan fake-complete.
+        return JSONResponse({"error": "Belum tersedia."}, status_code=503)
         from puspa.runtime.agents import ensure_puspa_agent
         from puspa.runtime.tasks import Task, TaskRunner, create_task_id
 
@@ -2583,7 +2585,12 @@ def create_app(
         return result
 
     @app.post("/api/persetujuan/{request_id}")
-    async def api_approval(request: Request, request_id: str, approve: str = Form(...)):
+    async def api_approval(
+        request: Request,
+        request_id: str,
+        approve: str = Form(...),
+        content_hash: str = Form(""),
+    ):
         user_id = need_user(request)
         if user_id is None:
             return JSONResponse(
@@ -2594,7 +2601,10 @@ def create_app(
         if app.state.approval_store.get(request_id, user_id) is not None:
             try:
                 card = _decide_demo_approval(
-                    user_id, request_id, approve.lower() in ("ya", "true", "1", "setujui")
+                    user_id,
+                    request_id,
+                    approve.lower() in ("ya", "true", "1", "setujui"),
+                    content_hash or None,
                 )
             except demo_backend.ApprovalError as exc:
                 return JSONResponse({"error": str(exc)}, status_code=exc.status)

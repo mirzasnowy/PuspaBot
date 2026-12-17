@@ -404,7 +404,12 @@ class ApprovalStore:
                 "Minta kartu baru dengan isi yang benar.",
                 status=409,
             )
-        if expected_content_hash is not None and expected_content_hash != card["content_hash"]:
+        if not expected_content_hash:
+            raise ApprovalError(
+                "Keputusan wajib menyertakan hash isi kartu yang dilihat.",
+                status=409,
+            )
+        if expected_content_hash != card["content_hash"]:
             raise ApprovalError(
                 "Hash isi yang dikirim tidak cocok dengan kartu ini, jadi "
                 "keputusan ditolak dan kartu tetap menunggu. Isi yang "

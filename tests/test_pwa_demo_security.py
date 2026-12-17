@@ -353,7 +353,10 @@ def test_legacy_approval_owner_check(demo_client, demo_app):
     fetched = demo_client.get(f"/api/demo/approvals/{card['id']}").json()["approval"]
     assert fetched["status"] == "pending"
     # Pemilik bisa memutuskan lewat jalur legacy.
-    decided = demo_client.post(f"/api/persetujuan/{card['id']}", data={"approve": "ya"})
+    decided = demo_client.post(
+        f"/api/persetujuan/{card['id']}",
+        data={"approve": "ya", "content_hash": card["content_hash"]},
+    )
     assert decided.status_code == 200
     assert decided.json()["status"] == "approved"
 

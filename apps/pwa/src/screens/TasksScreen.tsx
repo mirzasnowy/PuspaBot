@@ -20,7 +20,8 @@ export function TasksScreen({ bootstrap }: { bootstrap: Bootstrap }) {
   async function onDecide(requestId: string, approve: boolean) {
     setApprovals((prev) => markDeciding(prev, requestId));
     try {
-      const result = await decideApproval(requestId, approve);
+      const item = approvals.items.find((i) => i.request_id === requestId);
+      const result = await decideApproval(requestId, approve, fetch, item?.content_hash ?? "");
       setApprovals((prev) => applyDecision(prev, requestId, result.status));
     } catch (err) {
       setApprovals((prev) => ({
