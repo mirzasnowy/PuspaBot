@@ -41,7 +41,7 @@ class Budget:
 # fmt: off
 BUDGET: dict[str, Budget] = {
     "puspa/workflow/executor.py": Budget(455, "live workflow executor with approval resume 18 Dec 2026; split connector blocks next"),
-    "puspa/router/complete.py": Budget(1303, "router completion with four wire formats and streaming 18 Dec 2026; extract format adapters next"),
+    "puspa/router/complete.py": Budget(1305, "router completion with four wire formats and streaming 18 Dec 2026; extract format adapters next"),
     "puspa/pwa/model_settings.py": Budget(509, "model selection plus vault keys; SSRF split to model_ssrf.py, format validation split next"),
     "puspa/i18n/locales/id.json": Budget(642, "Indonesian UI catalog, one key per line; split by screen before growing again"),
     "puspa/i18n/locales/en.json": Budget(642, "English UI catalog, one key per line; split by screen before growing again"),
@@ -63,7 +63,7 @@ BUDGET: dict[str, Budget] = {
     "REUSE.md": Budget(795, "the reuse rules for studying other repos: what may be taken and how it is attributed; grows by one rule per decision"),
     "docs/split-public-private.md": Budget(765, "the public-private split design: the demarcation rule plus the file map; the live boundary is enforced by the ratchet, this record stays as written"),
     "puspa/memory/commit_turn.py": Budget(744, "write-through turn commit: ledger entry plus durable memory in one transaction; the per-layer writers are the seam if it grows again"),
-    "puspa/workflow/runner.py": Budget(1174, "workflow runner with resumable approval state machine 18 Dec 2026; extract approval execution next"),
+    "puspa/workflow/runner.py": Budget(1176, "workflow runner with resumable approval state machine 18 Dec 2026; extract approval execution next"),
     "puspa/computer/mcp.py": Budget(720, "the MCP tool definitions for desktop hands: every hands capability as one tool; a new capability is a new tool definition"),
     "puspa/memory/learning_loop.py": Budget(707, "the learning loop: experience recording, feedback, quarantine, holdout and skill activation in one module; the quarantine store is the seam if it grows again"),
     "puspa/pwa/graph_api.py": Budget(703, "the second-brain graph API: read plus edit over the knowledge graph; the graph queries are the seam if it grows again"),

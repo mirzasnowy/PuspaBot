@@ -21,6 +21,9 @@ from .turn_recover import interruption_note, recovery_note, restore_checkpoint
 class TurnFinishMixin:
     """The four turn endings, mixed into ``TurnLoop``."""
 
+    def _record(self, event_type: str, content: dict) -> None:
+        raise NotImplementedError
+
     def _finish_completed(
         self,
         history,

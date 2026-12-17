@@ -1195,7 +1195,9 @@ def stream_messages(
         if client is not None
         else _build_client(transport=transport, timeout=timeout, url=url)
     )
-    text_parts, calls_map, usage = [], {}, {"in": 0, "out": 0}
+    text_parts: list[str] = []
+    calls_map: dict = {}
+    usage = {"in": 0, "out": 0}
     finish = [None]
     counter = [0]
 
@@ -1291,7 +1293,7 @@ def stream_messages(
     finally:
         if own_client:
             http.close()
-    calls = []
+    calls: list[dict] = []
     for slot in calls_map.values():
         if not slot["name"]:
             continue

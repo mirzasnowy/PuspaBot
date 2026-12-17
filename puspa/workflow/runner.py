@@ -456,7 +456,7 @@ def _static_cost(steps) -> int:
     for step in steps or []:
         if not isinstance(step, dict):
             continue
-        total += int(BLOCKS.get(step.get("block"), {}).get("cost_rp", 0))
+        total += int(BLOCKS.get(str(step.get("block") or ""), {}).get("cost_rp", 0) or 0)
         total += max(_static_cost(step.get("then", [])), _static_cost(step.get("else", [])))
         total += _static_cost(step.get("nested_steps", []))
     return total
@@ -668,7 +668,9 @@ def _execute_state(workflow, run_id, task_id, state, *, executor, mode, user_id,
                 dsn=dsn,
             )
         inputs = _resolve_inputs(step.get("inputs", {}), state["context"])
-        state["cost_rp"] = int(state.get("cost_rp", 0)) + int(BLOCKS[name].get("cost_rp", 0))
+        state["cost_rp"] = int(state.get("cost_rp", 0) or 0) + int(
+            BLOCKS[name].get("cost_rp", 0) or 0
+        )
         if state["cost_rp"] > CEILING_COST_PER_RUN_RP:
             return _finalize(
                 workflow,
