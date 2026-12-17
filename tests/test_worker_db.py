@@ -197,7 +197,7 @@ def test_sqlite_template_is_built_from_the_migrations(sqlite_scratch_dir):
     template = ensure_sqlite_template_path()
     assert Path(template).exists()
     assert Path(template).parent == sqlite_scratch_dir
-    assert len(_sqlite_versions(template)) == 47
+    assert len(_sqlite_versions(template)) == 48
     assert {"users", "events", "agents"} <= _sqlite_tables(template)
     # A second call reuses the template instead of rebuilding it.
     assert ensure_sqlite_template_path() == template
@@ -211,7 +211,7 @@ def test_sqlite_stale_template_is_rebuilt(sqlite_scratch_dir):
     rebuilt = ensure_sqlite_template_path()
     assert rebuilt == template
     assert not stale.exists()
-    assert len(_sqlite_versions(rebuilt)) == 47
+    assert len(_sqlite_versions(rebuilt)) == 48
 
 
 # --- SQLite per-worker isolation --------------------------------------------

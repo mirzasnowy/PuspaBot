@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from urllib.parse import urlparse
 
 from puspa.accounts.ports import _connect, resolve_dsn
 from puspa.migrations import apply_migrations
