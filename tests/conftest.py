@@ -106,6 +106,10 @@ def pytest_configure(config):
             ensure_template_dsn(base_dsn)
 
 
+# optionalhook: pytest-xdist is a dev-only dependency; lanes that
+# install only requirements.txt (Chromium reader) must not die at
+# collection with PluginValidationError for this xdist-only hook.
+@pytest.hookimpl(optionalhook=True)
 def pytest_configure_node(node):
     """Hand the controller's run id to each worker (E-17)."""
     node.workerinput["puspa_run_id"] = node.config.stash.get(_RUN_ID_KEY, "")

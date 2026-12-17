@@ -30,7 +30,10 @@ tiktoken==0.14.0
 jinja2==3.1.6
 regex==2026.11.15
 jsonschema==4.26.0
-filelock==4.2.11
+filelock==4.3.0
+# Security bump 18 Dec 2026: pip-audit flagged lxml-html-clean 0.4.6
+# (transitive); pinned explicitly so the resolver cannot fall back.
+lxml-html-clean==0.4.7
 # Phase 2/3 dependencies (on top of Phase 0).
 fastapi==0.163.1
 httpx==0.28.1

@@ -143,7 +143,10 @@ def capabilities_for_user(
                 from puspa.pwa.demo_backend import is_demo_user as _is_demo_user
 
                 is_demo_user = bool(_is_demo_user(user_id, dsn=dsn))
-            except Exception:
+            except ImportError:
+                # demo_backend tidak terpasang: bukan user demo.
+                # Kegagalan DB di dalam is_demo_user sendiri sudah
+                # fail-closed ke False di sana.
                 is_demo_user = False
     mode = resolve_deployment_mode(
         demo_mode=demo_mode,

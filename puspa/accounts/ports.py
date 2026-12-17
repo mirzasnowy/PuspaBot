@@ -101,7 +101,7 @@ _PASSWORD_HASHER = PasswordHasher(time_cost=2, memory_cost=65536, parallelism=1)
 #: waktu authenticate email-tidak-dikenal dengan password-salah,
 #: supaya login tidak membocorkan email mana yang terdaftar lewat
 #: timing. Parameternya sama dengan _PASSWORD_HASHER.
-_DUMMY_PASSWORD_HASH = (
+_DUMMY_PASSWORD_HASH = (  # nosec B105 - dummy timing hash, bukan kredensial
     "$argon2id$v=19$m=65536,t=2,p=1$w6PUZ01l2brVWbHIynoeMQ"
     "$65GnyC7/RDi+Ikz+MaraZPioMccvpXdQXlqm3FBM4O4"
 )
@@ -190,7 +190,9 @@ def authenticate(email, password, dsn=None):
                         (_PASSWORD_HASHER.hash(password), user_id),
                     )
                 conn.commit()
-        except Exception:
+        except db.Error:
+            # Rehash gagal disimpan (DB error): login tetap sah,
+            # hash lama masih valid untuk login berikutnya.
             pass
     return str(user_id)
 

@@ -23,6 +23,7 @@ import uuid
 from collections import defaultdict, deque
 
 from puspa.accounts.ports import _connect, resolve_dsn
+from puspa.db import Error as _db_Error
 
 DEMO_MODE_ENV = "PUSPA_DEMO_MODE"
 DEMO_LABEL = "Mode Demo — data simulasi"
@@ -149,7 +150,9 @@ def ensure_demo_schema(dsn=None) -> None:
                         " INTEGER NOT NULL DEFAULT 1"
                     )
                 conn.commit()
-            except Exception:
+            except _db_Error:
+                # Kolom sudah ada (migrasi idempoten): rollback
+                # transaksi ALTER ini saja, skema tetap utuh.
                 conn.rollback()
 
 
