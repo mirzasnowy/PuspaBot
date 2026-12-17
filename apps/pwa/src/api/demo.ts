@@ -244,6 +244,7 @@ export async function testByokConnection(input: {
   provider: string;
   base_url: string;
   model: string;
+  api_format?: string;
   key: string;
 }): Promise<ConnectionResult> {
   const paths = ["/api/model-settings/test-connection", "/api/model-settings/test"];

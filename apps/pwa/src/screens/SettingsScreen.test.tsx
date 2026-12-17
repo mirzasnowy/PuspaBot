@@ -324,7 +324,7 @@ describe("SettingsScreen per-capability routing", () => {
       );
       const user = userEvent.setup();
       const selects = screen.getAllByRole("combobox");
-      const chatSelect = selects.find((el) => el.id !== "language-select")!;
+      const chatSelect = selects.find((el) => el.querySelector('option[value="groq"]'))!;
       await user.selectOptions(chatSelect, "groq");
       const modelInputs = screen.getAllByPlaceholderText("Nama model, kosongkan untuk bawaan");
       await user.type(modelInputs[0], "llama-3.3-70b-versatile");

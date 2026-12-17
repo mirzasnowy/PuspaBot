@@ -4,14 +4,16 @@ import { testByokConnection, type ConnectionState } from "../api/demo";
 import type { DeploymentGate } from "../api/bootstrap";
 import { translate, useLanguage } from "../state/language";
 
-const PROVIDERS: { id: string; label: string; baseUrl: string; model: string }[] = [
-  { id: "groq", label: "Groq", baseUrl: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-20b" },
-  { id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "liquid/lfm-3-1.7b:free" },
-  { id: "custom", label: "Custom", baseUrl: "", model: "" },
-  { id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "" },
-  { id: "anthropic", label: "Anthropic", baseUrl: "https://api.anthropic.com/v1", model: "" },
-  { id: "gemini", label: "Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "" },
-  { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", model: "" },
+export type ApiFormat = "openai_chat" | "anthropic_messages" | "gemini_native" | "openai_responses";
+
+const PROVIDERS: { id: string; label: string; baseUrl: string; model: string; apiFormat: ApiFormat }[] = [
+  { id: "groq", label: "Groq", baseUrl: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-20b", apiFormat: "openai_chat" },
+  { id: "anthropic", label: "Anthropic", baseUrl: "https://api.anthropic.com/v1", model: "", apiFormat: "anthropic_messages" },
+  { id: "gemini", label: "Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta", model: "", apiFormat: "gemini_native" },
+  { id: "custom", label: "Custom", baseUrl: "", model: "", apiFormat: "openai_chat" },
+  { id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "liquid/lfm-3-1.7b:free", apiFormat: "openai_chat" },
+  { id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "", apiFormat: "openai_chat" },
+  { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", model: "", apiFormat: "openai_chat" },
 ];
 
 function stateLabel(state: ConnectionState): string {
@@ -28,6 +30,7 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
   const [provider, setProvider] = useState("groq");
   const [baseUrl, setBaseUrl] = useState(PROVIDERS[0].baseUrl);
   const [model, setModel] = useState(PROVIDERS[0].model);
+  const [apiFormat, setApiFormat] = useState<ApiFormat>(PROVIDERS[0].apiFormat);
   const [key, setKey] = useState("");
   const [hasKey, setHasKey] = useState(false);
   const [state, setState] = useState<ConnectionState>("idle");
@@ -43,6 +46,7 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
         if (settings.provider) setProvider(settings.provider);
         if (settings.base_url) setBaseUrl(settings.base_url);
         if (settings.model) setModel(settings.model);
+        if (settings.api_format) setApiFormat(settings.api_format as ApiFormat);
       })
       .catch(() => {
         // Belum masuk / server belum siap: panel tetap bisa diisi,
@@ -59,6 +63,7 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
     if (preset) {
       setBaseUrl(preset.baseUrl);
       setModel(preset.model);
+      setApiFormat(preset.apiFormat);
     }
     setState("idle");
     setMessage("");
@@ -76,6 +81,7 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
       provider,
       base_url: baseUrl.trim(),
       model: model.trim(),
+      api_format: apiFormat,
       key: key.trim(),
     });
     setState(result.state);
@@ -96,6 +102,7 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
         provider,
         base_url: baseUrl.trim() || null,
         model: model.trim() || null,
+        api_format: apiFormat,
       });
       if (key.trim()) {
         await saveByokKey(provider, key.trim());
@@ -148,6 +155,15 @@ setMessage(t("ui.ai.save_failed", "Gagal menyimpan kunci."));
             placeholder={t("ui.ai.model_placeholder2", "Kosongkan untuk bawaan")}
             onChange={(e) => setModel(e.target.value)}
           />
+        </label>
+        <label>
+          Format API
+          <select value={apiFormat} onChange={(e) => setApiFormat(e.target.value as ApiFormat)}>
+            <option value="openai_chat">OpenAI Chat</option>
+            <option value="anthropic_messages">Anthropic Messages</option>
+            <option value="gemini_native">Gemini</option>
+            <option value="openai_responses">OpenAI Responses</option>
+          </select>
         </label>
         <label>
           API key

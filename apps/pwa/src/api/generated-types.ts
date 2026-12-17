@@ -8912,7 +8912,7 @@ export interface components {
              * @example openrouter
              */
             provider?: string | null;
-            api_format?: "openai_chat" | "anthropic_messages";
+            api_format?: "openai_chat" | "anthropic_messages" | "gemini_native" | "openai_responses";
             auth_header?: string | null;
             auth_scheme?: "bearer" | "raw" | "none" | null;
             /** @description Whether a BYOK key for `provider` exists in the vault. */
