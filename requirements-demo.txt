@@ -1,0 +1,38 @@
+# PuspaBot demo runtime dependencies — slim, pinned, proven.
+#
+# This is the exact set verified to boot the demo: `create_app` builds
+# (264 routes) and `GET /health` answers `status: ok` on SQLite with
+# only these packages installed. It is deliberately NOT the full
+# dependency list in pyproject.toml / requirements.txt.
+#
+# What is intentionally left out, and why:
+#   torch, transformers, sentence-transformers, FlagEmbedding,
+#   datasets, pandas, pyarrow, accelerate, peft, ... — the local
+#   embedding / ML stack. It is gigabytes and minutes of install time,
+#   which kills small demo hosts. Without it, embeddings degrade to
+#   the built-in hash fallback: memory search still works, just with
+#   weaker semantic matching. /health reports the embedding state
+#   honestly instead of pretending the full stack is present.
+#   playwright — only needed by the live price-reader path, which is
+#   not part of the demo (demo prices are labelled simulation).
+#   psycopg — the demo runs on SQLite (the default backend); Postgres
+#   is only for the hosted path.
+#   nanobot-ai, sigstore — chassis / skill-signing extras the demo
+#   surface does not exercise.
+#
+# If you want the full stack, install requirements.txt instead and
+# expect a much larger environment.
+
+fastapi==0.163.1
+uvicorn==0.54.0
+httpx==0.28.1
+jinja2==3.1.6
+pydantic==2.14.3
+pydantic-settings==2.16.3
+loguru==0.7.3
+pyyaml==6.0.3
+cryptography==50.0.2
+argon2-cffi==25.1.0
+pillow==13.0.0
+websockets==17.4
+python-multipart==0.0.36

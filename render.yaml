@@ -1,0 +1,33 @@
+# Render Blueprint for the PuspaBot public demo.
+#
+# One Docker web service, free plan, Singapore region, health check
+# on /health. Demo mode is on: guests can enter without Google OAuth
+# and bring their own model key (BYOK). There is deliberately NO
+# server-side model API key in this file — the demo never spends the
+# operator's money; without a visitor's own key, model features stay
+# off with an honest message.
+#
+# Honest free-tier limits (see docs/deploy-demo.md):
+#   - The service sleeps when idle; the first request after sleep is
+#     slow (cold start).
+#   - The disk is ephemeral: SQLite data, demo accounts and any BYOK
+#     keys visitors saved in the vault are LOST on redeploy/restart.
+#     Demo data is resettable by design; do not treat it as storage.
+
+services:
+  - type: web
+    name: puspabot-demo
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: PUSPA_DEMO_MODE
+        value: "1"
+      - key: PUSPA_SERVE_MODE
+        value: local
+      # PORT is assigned by Render; the Dockerfile CMD honours it.
+      # PUSPA_SQLITE_PATH / PUSPA_HOME keep their image defaults
+      # (/home/puspa/.puspa) on the ephemeral disk.
