@@ -15,8 +15,8 @@
 #   honestly instead of pretending the full stack is present.
 #   playwright — only needed by the live price-reader path, which is
 #   not part of the demo (demo prices are labelled simulation).
-#   psycopg — the demo runs on SQLite (the default backend); Postgres
-#   is only for the hosted path.
+#   psycopg is INCLUDED: chat/config/key persist in external Postgres
+#   (PUSPA_DSN), not ephemeral SQLite disk.
 #   nanobot-ai, sigstore — chassis / skill-signing extras the demo
 #   surface does not exercise.
 #
@@ -36,3 +36,4 @@ argon2-cffi==25.1.0
 pillow==13.0.0
 websockets==17.4
 python-multipart==0.0.36
+psycopg[binary]==3.3.9
