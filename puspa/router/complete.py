@@ -258,20 +258,46 @@ def _proxy_from_env() -> str | None:
     )
 
 
-def _build_client(*, transport=None, timeout: float) -> httpx.Client:
+def proxy_for_url(url: str | None) -> str | None:
+    """Egress proxy for one target URL, honouring NO_PROXY safely.
+
+    Local targets (localhost / 127.0.0.1 / ::1 — a local Ollama or a
+    mock provider) and hosts listed in ``NO_PROXY``/``no_proxy``
+    bypass the proxy; everything else uses it. NO_PROXY is parsed
+    here, entry by entry, so the sandbox's bracketed-IPv6 entries
+    that break httpx's own parsing are simply skipped.
+    """
+    if url:
+        from urllib.parse import urlparse
+
+        host = (urlparse(url).hostname or "").lower()
+        if host in ("localhost", "127.0.0.1", "::1"):
+            return None
+        no_proxy = os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or ""
+        for entry in no_proxy.split(","):
+            entry = entry.strip().lower().lstrip(".")
+            if not entry or entry.startswith("["):
+                continue
+            if host == entry or host.endswith("." + entry):
+                return None
+    return _proxy_from_env()
+
+
+def _build_client(*, transport=None, timeout: float, url: str | None = None) -> httpx.Client:
     """Build the HTTP client for one completion call.
 
     A caller-supplied transport (tests use ``httpx.MockTransport``)
     is honoured. Otherwise the client gets the egress proxy
-    explicitly and ``trust_env=False`` so httpx never parses the
-    sandbox ``NO_PROXY``, and verifies TLS against the system
-    default trust store (see the module docstring: the egress
-    proxy's CA lives there, not in httpx's certifi bundle).
+    explicitly (bypassed for local/NO_PROXY targets, see
+    :func:`proxy_for_url`) and ``trust_env=False`` so httpx never
+    parses the sandbox ``NO_PROXY``, and verifies TLS against the
+    system default trust store (see the module docstring: the
+    egress proxy's CA lives there, not in httpx's certifi bundle).
     """
     if transport is not None:
         return httpx.Client(transport=transport, timeout=timeout)
     return httpx.Client(
-        proxy=_proxy_from_env(),
+        proxy=proxy_for_url(url),
         trust_env=False,
         verify=ssl.create_default_context(),
         timeout=timeout,
@@ -441,7 +467,11 @@ def complete_messages(
     if tool_choice is not None:
         body["tool_choice"] = tool_choice
     own_client = client is None
-    http = client if client is not None else _build_client(transport=transport, timeout=timeout)
+    http = (
+        client
+        if client is not None
+        else _build_client(transport=transport, timeout=timeout, url=url)
+    )
     try:
         try:
             response = http.post(

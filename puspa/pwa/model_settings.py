@@ -391,12 +391,13 @@ def pool_quota_bars(user_id, provider: str, dsn=None) -> dict:
 
 
 def complete_with_selection(
-    prompt: str,
+    prompt: str | None = None,
     *,
     user_id,
     role: str = "reader",
     selection: ModelSelection | None = None,
     dsn=None,
+    messages: list[dict] | None = None,
     **kwargs,
 ):
     """Complete one prompt using the user's stored model selection.
@@ -410,11 +411,19 @@ def complete_with_selection(
     ``CompletionResult``; same errors as ``complete_detailed``
     (``KeyError`` for a missing BYOK key, ``CompletionError``
     for any call failure).
+
+    With ``messages`` (a full ``{"role", "content"}`` history, e.g.
+    the PWA chat thread plus its system context) the call goes
+    through ``complete_messages`` instead and ``prompt`` is ignored.
     """
-    from puspa.router.complete import complete_detailed
+    from puspa.router.complete import complete_detailed, complete_messages
 
     resolved = resolve_completion_kwargs(user_id, selection, dsn=dsn)
     merged = {**resolved, **kwargs}
+    if messages is not None:
+        return complete_messages(messages, role=role, user_id=user_id, dsn=dsn, **merged)
+    if not prompt:
+        raise ValueError("complete_with_selection needs a prompt or messages")
     return complete_detailed(prompt, role=role, user_id=user_id, dsn=dsn, **merged)
 
 

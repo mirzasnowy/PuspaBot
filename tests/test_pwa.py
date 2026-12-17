@@ -139,4 +139,4 @@ def test_api_task_and_stop(client):
 
 def test_service_worker_and_manifest(client):
     assert client.get("/sw.js").status_code == 200
-    assert client.get("/manifest.json").json()["name"] == "Puspa"
+    assert client.get("/manifest.json").json()["name"] == "PuspaBot"

@@ -157,6 +157,34 @@ def create_app(
     app.state.chat = chat_state
     app.state.event = []
     app.state.approval = {}
+    # -- Demo production-ready (17 Des 2026): guest entry satu klik,
+    # chat persisten + BYOK, replay berlabel, audit per user. Semua
+    # perilaku demo hanya aktif dengan PUSPA_DEMO_MODE=1; tanpa env
+    # itu jalur lama tidak berubah (kecuali riwayat chat yang kini
+    # persisten dan balasan model yang kini benar-benar dipanggil).
+    from puspa.pwa import demo_backend
+
+    app.state.demo_mode = demo_backend.demo_mode_enabled()
+    app.state.demo_user_ids: set[str] = set()
+    app.state.chat_store = demo_backend.ChatStore(app.state.dsn)
+    app.state.approval_store = demo_backend.ApprovalStore(app.state.dsn)
+    app.state.demo_rate_limiter = demo_backend.RateLimiter(
+        int(os.environ.get("PUSPA_DEMO_RATE_LIMIT", "10"))
+    )
+    app.state.chat_rate_limiter = demo_backend.RateLimiter(
+        int(os.environ.get("PUSPA_CHAT_RATE_LIMIT", "60"))
+    )
+    app.state.demo_schema_error = None
+    if app.state.demo_mode:
+        # Server demo fresh (HOME kosong) harus bisa melayani stranger
+        # tanpa langkah manual: migrasi penuh + tabel demo, idempoten.
+        try:
+            from puspa.migrations import apply_migrations
+
+            apply_migrations(app.state.dsn)
+            demo_backend.ensure_demo_schema(app.state.dsn)
+        except Exception as exc:  # permukaan lewat /api/demo/status
+            app.state.demo_schema_error = f"{type(exc).__name__}: {exc}"
     # E-10: approval-fatigue signal (plan 6.3). The tracker records
     # when a card is first shown (tasks screen) and when the user
     # decides (api_approval below); the unread rate is served at
@@ -335,6 +363,411 @@ def create_app(
         except Exception:
             return render_server_line(key)
 
+    # -- demo/chat helpers ------------------------------------------------
+    def _is_demo(user_id) -> bool:
+        if not user_id:
+            return False
+        if str(user_id) in app.state.demo_user_ids:
+            return True
+        if demo_backend.is_demo_user(user_id, dsn=app.state.dsn):
+            app.state.demo_user_ids.add(str(user_id))
+            return True
+        return False
+
+    @app.middleware("http")
+    async def _demo_operator_guard(request: Request, call_next):
+        # User demo tidak pernah menyentuh panel operator/admin, mode
+        # serve apa pun. User operator asli tidak terpengaruh.
+        path = request.url.path
+        if path == "/admin" or path.startswith(("/api/admin", "/api/operator")):
+            user_id = user(request)
+            if user_id and _is_demo(user_id):
+                return JSONResponse(
+                    {"error": "Panel operator tidak tersedia untuk user demo."},
+                    status_code=403,
+                )
+        return await call_next(request)
+
+    def _chat_history(user_id) -> list[dict]:
+        try:
+            persisted = app.state.chat_store.list(user_id)
+        except Exception:
+            persisted = []
+        return demo_backend.merge_messages(persisted, list(app.state.chat[user_id]))
+
+    def _persist_message(user_id, sender: str, text: str, meta: dict | None = None) -> dict:
+        try:
+            message = app.state.chat_store.append(user_id, sender, text, meta)
+        except Exception:
+            message = {"sender": sender, "text": text, "created_at": time.time(), **(meta or {})}
+        app.state.chat[user_id].append(message)
+        return message
+
+    def _memory_facts(user_id) -> list[dict]:
+        if _is_demo(user_id):
+            return list(demo_backend.DEMO_MEMORY_FACTS)
+        try:
+            from puspa.pwa.memory_api import MemoryReadService
+
+            service = getattr(app.state, "memory_service", None) or MemoryReadService(
+                dsn=app.state.dsn
+            )
+            facts = service.list_facts(user_id, limit=10)["facts"]
+            return [
+                {"category": f.get("category", "Fakta"), "text": f.get("text", "")}
+                for f in facts
+                if f.get("text")
+            ]
+        except Exception:
+            return []
+
+    def _model_state(user_id):
+        """(selection, ready, kind): ready hanya bila model user sendiri
+        benar-benar bisa dipanggil (BYOK+key, lokal, atau hosted di luar
+        mode demo). Di mode demo hosted tidak pernah memakai key server."""
+        try:
+            from puspa.pwa.model_settings import get_selection
+
+            selection = get_selection(user_id, dsn=app.state.dsn)
+        except Exception:
+            return None, False, "none"
+        if selection.source == "byok" and selection.has_byok_key:
+            return selection, True, "byok"
+        if selection.source == "local":
+            return selection, True, "local"
+        if selection.source == "hosted" and not app.state.demo_mode:
+            return selection, True, "hosted"
+        return selection, False, "none"
+
+    def _build_model_messages(user_id, history: list[dict]) -> list[dict]:
+        facts = _memory_facts(user_id)
+        system = (
+            "Kamu Puspa, asisten pribadi berbahasa Indonesia. Jawab lugas, "
+            "jujur, dan hanya berdasarkan informasi yang kamu punya; bila "
+            "tidak tahu, katakan tidak tahu. Jangan pernah mengarang harga, "
+            "tagihan, atau status pembayaran. Aksi yang menggerakkan uang "
+            "atau mengirim pesan keluar selalu butuh persetujuan user lewat "
+            "kartu persetujuan, tidak pernah kamu jalankan sendiri."
+        )
+        if facts:
+            system += "\nFakta memori user:\n" + "\n".join(
+                f"- [{fact['category']}] {fact['text']}" for fact in facts
+            )
+        messages = [{"role": "system", "content": system}]
+        for message in history[-20:]:
+            role = "user" if message.get("sender") == "users" else "assistant"
+            if message.get("text"):
+                messages.append({"role": role, "content": message["text"]})
+        return messages
+
+    def _register_approval_card(card: dict) -> None:
+        app.state.approval[card["id"]] = {
+            "request_id": card["id"],
+            "status": card["status"],
+            "kind": card["kind"],
+            "target": card["target"],
+            "amount_rp": card["amount_rp"],
+            "content": card["content"],
+            "content_hash": card["content_hash"],
+            "demo": True,
+            "simulated": True,
+            "label": demo_backend.DEMO_LABEL,
+            "presented_at": time.time(),
+        }
+
+    def _chat_turn(user_id, text, attachments=None, on_status=None, on_token=None, streaming=False):
+        """Satu giliran chat penuh: simpan, balas (model/replay/jujur),
+        catat audit. Sinkron; pemanggil async menjalankannya di thread."""
+        started = time.time()
+        demo_user = _is_demo(user_id)
+
+        def status(step):
+            if on_status:
+                on_status(step)
+
+        meta = {"attachments": attachments} if attachments else None
+        user_message = _persist_message(user_id, "users", text, meta)
+        app.state.event.append(
+            {
+                "type": "user_message",
+                "task_id": "",
+                "agent_id": "puspa",
+                "content": {"sender": user_id, "text": text},
+                "created_at": time.time(),
+            }
+        )
+        demo_backend.audit_append(
+            app.state.dsn,
+            user_id,
+            "user_message",
+            {"text": text[:500], "demo": demo_user, "simulated": False},
+        )
+        status("diterima")
+        selection, ready, kind = _model_state(user_id)
+        intent = demo_backend.detect_intent(text)
+
+        # Tanpa model siap: replay berlabel untuk 3 intent demo, selain
+        # itu jawaban jujur pasang-key-dulu. Tidak pernah pura-pura model.
+        if not ready:
+            if intent and (app.state.demo_mode or demo_user):
+                status("menjalankan_demo")
+                if intent == "price":
+                    replay = demo_backend.price_replay()
+                elif intent == "bills":
+                    replay = demo_backend.bills_replay()
+                else:
+                    replay = demo_backend.audit_replay(
+                        demo_backend.audit_verify(app.state.dsn, user_id)
+                    )
+                card = None
+                if replay.get("approval"):
+                    spec = replay["approval"]
+                    card = app.state.approval_store.create(
+                        user_id,
+                        kind=spec["kind"],
+                        target=spec["target"],
+                        amount_rp=spec["amount_rp"],
+                        content=spec["content"],
+                    )
+                    _register_approval_card(card)
+                    demo_backend.audit_append(
+                        app.state.dsn,
+                        user_id,
+                        "approval_requested",
+                        {
+                            "approval_id": card["id"],
+                            "kind": card["kind"],
+                            "target": card["target"],
+                            "amount_rp": card["amount_rp"],
+                            "content_hash": card["content_hash"],
+                            "demo": True,
+                            "simulated": True,
+                        },
+                    )
+                reply = _persist_message(
+                    user_id,
+                    "puspa",
+                    replay["reply"],
+                    {
+                        "demo": True,
+                        "simulated": True,
+                        "label": demo_backend.DEMO_LABEL,
+                        "intent": intent,
+                        "data": replay["data"],
+                        "approval": card,
+                    },
+                )
+                demo_backend.audit_append(
+                    app.state.dsn,
+                    user_id,
+                    "agent_message",
+                    {"intent": intent, "demo": True, "simulated": True},
+                )
+                status("selesai")
+                return {
+                    "ok": True,
+                    "message": user_message,
+                    "reply": reply,
+                    "demo": True,
+                    "simulated": True,
+                    "label": demo_backend.DEMO_LABEL,
+                    "intent": intent,
+                    "data": replay["data"],
+                    "approval": card,
+                    "needs_key": True,
+                }
+            reply = _persist_message(
+                user_id,
+                "puspa",
+                demo_backend.NO_KEY_REPLY,
+                {"demo": app.state.demo_mode, "simulated": False, "needs_key": True},
+            )
+            demo_backend.audit_append(
+                app.state.dsn,
+                user_id,
+                "agent_message",
+                {"needs_key": True, "demo": demo_user, "simulated": False},
+            )
+            status("selesai")
+            return {
+                "ok": True,
+                "message": user_message,
+                "reply": reply,
+                "demo": app.state.demo_mode,
+                "simulated": False,
+                "needs_key": True,
+            }
+
+        # Model siap: panggil model user sendiri dengan riwayat + memori.
+        status("memanggil_model")
+        history = _chat_history(user_id)
+        messages = _build_model_messages(user_id, history)
+        try:
+            if streaming and kind in ("byok", "local"):
+                from puspa.pwa.model_settings import resolve_completion_kwargs
+
+                kwargs = resolve_completion_kwargs(user_id, selection, dsn=app.state.dsn)
+                if not kwargs.get("model"):
+                    # Provider dikenal tanpa model pilihan: pakai model
+                    # katalog peran reader supaya stream tetap jalan.
+                    from puspa.router.complete import _resolve_choice
+
+                    kwargs["model"] = _resolve_choice("reader", None).model
+                result = demo_backend.stream_completion(kwargs, messages, on_token=on_token)
+            else:
+                from puspa.pwa.model_settings import complete_with_selection
+
+                completed = complete_with_selection(
+                    user_id=user_id, selection=selection, dsn=app.state.dsn, messages=messages
+                )
+                result = {
+                    "text": completed.text,
+                    "provider": completed.provider,
+                    "model": completed.model,
+                    "input_tokens": completed.input_tokens,
+                    "output_tokens": completed.output_tokens,
+                    "cost_rp": completed.cost_rp,
+                    "tool_calls": completed.tool_calls,
+                }
+        except KeyError:
+            # Hosted tanpa key server: keadaan tanpa-key yang jujur.
+            reply = _persist_message(
+                user_id,
+                "puspa",
+                demo_backend.NO_KEY_REPLY,
+                {"demo": app.state.demo_mode, "simulated": False, "needs_key": True},
+            )
+            status("selesai")
+            return {
+                "ok": True,
+                "message": user_message,
+                "reply": reply,
+                "demo": app.state.demo_mode,
+                "simulated": False,
+                "needs_key": True,
+            }
+        except Exception as exc:
+            from puspa.router.complete import CompletionError
+
+            provider_status = exc.status if isinstance(exc, CompletionError) else None
+            provider_name = (selection.provider if selection else None) or kind
+            error_kind, error_text = demo_backend.provider_error(provider_status, provider_name)
+            reply = _persist_message(
+                user_id,
+                "puspa",
+                error_text,
+                {
+                    "demo": False,
+                    "simulated": False,
+                    "error_kind": error_kind,
+                    "provider_status": provider_status,
+                },
+            )
+            demo_backend.audit_append(
+                app.state.dsn,
+                user_id,
+                "agent_message",
+                {"error_kind": error_kind, "provider_status": provider_status, "simulated": False},
+            )
+            status("gagal")
+            return {
+                "ok": False,
+                "error": error_text,
+                "error_kind": error_kind,
+                "provider_status": provider_status,
+                "message": user_message,
+                "reply": reply,
+                "demo": False,
+                "simulated": False,
+            }
+
+        reply_text = (result.get("text") or "").strip()
+        tool_calls = result.get("tool_calls") or []
+        if not reply_text and tool_calls:
+            names = ", ".join(str(call.get("name") or "tool") for call in tool_calls)
+            reply_text = (
+                f"Model meminta menjalankan tool: {names}. Chat demo ini tidak "
+                "menjalankan tool dari model, jadi tidak ada aksi yang terjadi."
+            )
+        if not reply_text:
+            reply_text = "(Model membalas kosong. Coba kirim ulang atau ganti model di Pengaturan.)"
+        latency_ms = int((time.time() - started) * 1000)
+        usage = {
+            "provider": result.get("provider"),
+            "model": result.get("model"),
+            "input_tokens": result.get("input_tokens") or 0,
+            "output_tokens": result.get("output_tokens") or 0,
+            "cost_rp": result.get("cost_rp"),
+            "latency_ms": latency_ms,
+        }
+        reply = _persist_message(
+            user_id,
+            "puspa",
+            reply_text,
+            {"demo": False, "simulated": False, "usage": usage, **usage},
+        )
+        demo_backend.audit_append(
+            app.state.dsn,
+            user_id,
+            "agent_message",
+            {**usage, "simulated": False},
+        )
+        app.state.event.append(
+            {
+                "type": "agent_message",
+                "task_id": "",
+                "agent_id": "puspa",
+                "content": {"text": reply_text, **usage},
+                "created_at": time.time(),
+            }
+        )
+        status("selesai")
+        return {
+            "ok": True,
+            "message": user_message,
+            "reply": reply,
+            "demo": False,
+            "simulated": False,
+            "usage": usage,
+            "provider": usage["provider"],
+            "model": usage["model"],
+            "latency_ms": latency_ms,
+        }
+
+    def _decide_demo_approval(user_id, approval_id: str, approve: bool):
+        card = app.state.approval_store.decide(approval_id, user_id, approve)
+        if approval_id in app.state.approval:
+            app.state.approval[approval_id]["status"] = card["status"]
+        else:
+            _register_approval_card(card)
+        app.state.fatigue_tracker.record_decision(approval_id, approved=approve)
+        demo_backend.audit_append(
+            app.state.dsn,
+            user_id,
+            "approval_granted" if approve else "approval_rejected",
+            {
+                "approval_id": approval_id,
+                "kind": card["kind"],
+                "target": card["target"],
+                "amount_rp": card["amount_rp"],
+                "content_hash": card["content_hash"],
+                "status": card["status"],
+                "demo": True,
+                "simulated": True,
+                "money_moved": False,
+            },
+        )
+        app.state.event.append(
+            {
+                "type": "approval_granted" if approve else "approval_rejected",
+                "task_id": "",
+                "agent_id": "puspa",
+                "content": {"request_id": approval_id},
+                "created_at": time.time(),
+            }
+        )
+        return card
+
     def render(name: str, request: Request, context: dict | None = None):
         ctx = {"request": request, "screen": name.replace(".html", "")}
         ctx.update(context or {})
@@ -366,6 +799,13 @@ def create_app(
                 # (GET /share); the Chat screen prefills its draft
                 # with it. Absent on every other screen.
                 "shared_text": ctx.get("shared_text"),
+                # Demo production-ready: UI menampilkan banner demo dan
+                # tombol masuk satu klik hanya dari fakta backend ini.
+                "demo": {
+                    "enabled": app.state.demo_mode,
+                    "is_demo_user": _is_demo(ctx.get("user_id")),
+                    "label": demo_backend.DEMO_LABEL,
+                },
             }
             payload = (
                 # default=str: bootstrap values carry datetimes (the
@@ -409,6 +849,118 @@ def create_app(
             request,
             {"client_id_ada": bool(os.environ.get("PUSPA_GOOGLE_CLIENT_ID", ""))},
         )
+
+    # -- demo entry: stranger masuk satu klik tanpa Google -------------
+    def _demo_start(request: Request):
+        if not app.state.demo_mode:
+            return JSONResponse(
+                {"error": "Mode demo tidak aktif di server ini."}, status_code=404
+            )
+        client_ip = request.client.host if request.client else "unknown"
+        if not app.state.demo_rate_limiter.allow(client_ip):
+            return JSONResponse(
+                {"error": "Terlalu banyak percobaan masuk demo. Tunggu sebentar lalu coba lagi."},
+                status_code=429,
+                headers={"Retry-After": str(app.state.demo_rate_limiter.retry_after(client_ip))},
+            )
+        existing = user(request)
+        if existing:
+            # Sudah masuk (demo atau akun asli): pakai sesi yang ada,
+            # jangan buat user baru dan jangan menimpa sesi operator.
+            if "application/json" in request.headers.get("accept", ""):
+                return {"ok": True, "redirect": "/chat", "demo": _is_demo(existing)}
+            return RedirectResponse("/chat", status_code=303)
+        try:
+            from puspa.accounts.ports import create_session
+
+            user_id = demo_backend.create_demo_user(dsn=app.state.dsn)
+            app.state.demo_user_ids.add(str(user_id))
+            with contextlib.suppress(Exception):
+                from puspa.runtime.agents import ensure_puspa_agent
+
+                ensure_puspa_agent(user_id, dsn=app.state.dsn)
+            token = create_session(user_id, "demo", dsn=app.state.dsn)
+        except Exception as exc:
+            return JSONResponse(
+                {"error": f"Mode demo belum bisa dimulai: {type(exc).__name__}."},
+                status_code=503,
+            )
+        welcome = (
+            "Halo, saya Puspa. Kamu masuk Mode Demo — data simulasi, tanpa "
+            "akun Google dan tanpa API key. Coba tiga alur ini: bandingkan "
+            "harga Sony WF-1000XM5, cek tagihan PLN/PDAM, atau lihat "
+            "keamanan & audit ledger. Untuk chat dengan model AI asli, "
+            "pasang API key milikmu sendiri (BYOK) di Pengaturan."
+        )
+        _persist_message(
+            user_id,
+            "puspa",
+            welcome,
+            {
+                "demo": True,
+                "simulated": True,
+                "label": demo_backend.DEMO_LABEL,
+                "memory_facts": demo_backend.DEMO_MEMORY_FACTS,
+            },
+        )
+        demo_backend.audit_append(
+            app.state.dsn,
+            user_id,
+            "task_created",
+            {"demo": True, "simulated": True, "label": demo_backend.DEMO_LABEL},
+        )
+        demo_backend.audit_append(
+            app.state.dsn,
+            user_id,
+            "agent_message",
+            {"demo": True, "simulated": True, "text": "Sesi demo dimulai."},
+        )
+        if "application/json" in request.headers.get("accept", ""):
+            response = JSONResponse({"ok": True, "redirect": "/chat", "demo": True})
+        else:
+            response = RedirectResponse("/chat", status_code=303)
+        response.set_cookie(
+            "puspa_sesi",
+            token,
+            max_age=7 * 24 * 3600,
+            httponly=True,
+            samesite="lax",
+            secure=request.url.scheme == "https"
+            or request.headers.get("x-forwarded-proto") == "https",
+        )
+        return response
+
+    @app.get("/demo")
+    def demo_entry(request: Request):
+        return _demo_start(request)
+
+    @app.post("/demo/start")
+    def demo_start(request: Request):
+        return _demo_start(request)
+
+    @app.get("/demo/start")
+    def demo_start_get(request: Request):
+        return _demo_start(request)
+
+    @app.get("/api/demo/status")
+    def demo_status(request: Request):
+        user_id = user(request)
+        selection, ready, _kind = _model_state(user_id) if user_id else (None, False, "none")
+        return {
+            "demo_mode": app.state.demo_mode,
+            "authenticated": bool(user_id),
+            "is_demo_user": _is_demo(user_id),
+            "label": demo_backend.DEMO_LABEL,
+            "model_ready": ready,
+            "has_byok_key": bool(selection and selection.has_byok_key),
+            "memory_facts": demo_backend.DEMO_MEMORY_FACTS if _is_demo(user_id) else [],
+            "intents": [
+                {"id": "price", "label": "Bandingkan harga Sony WF-1000XM5"},
+                {"id": "bills", "label": "Cek & siapkan bayar PLN/PDAM"},
+                {"id": "audit", "label": "Lihat keamanan & audit ledger"},
+            ],
+            "schema_error": app.state.demo_schema_error,
+        }
 
     @app.get("/auth/google")
     def auth_google(request: Request, desktop_port: int | None = None):
@@ -559,7 +1111,7 @@ def create_app(
 
         ctx: dict = {"user_id": user_id}
         if screen == "chat":
-            ctx["message"] = app.state.chat[user_id]
+            ctx["message"] = _chat_history(user_id)
         elif screen == "office":
             ctx["office"] = office_projection(app.state.event)
             ctx["handoffs"] = [
@@ -893,6 +1445,16 @@ def create_app(
         )
 
     # -- API -------------------------------------------------------------
+    def _chat_rate_limited(request: Request):
+        client_ip = request.client.host if request.client else "unknown"
+        if app.state.chat_rate_limiter.allow(client_ip):
+            return None
+        return JSONResponse(
+            {"error": "Terlalu banyak pesan dalam waktu singkat. Tunggu sebentar lalu coba lagi."},
+            status_code=429,
+            headers={"Retry-After": str(app.state.chat_rate_limiter.retry_after(client_ip))},
+        )
+
     @app.post("/api/chat")
     async def send_chat(
         request: Request,
@@ -904,6 +1466,17 @@ def create_app(
             return JSONResponse(
                 {"error": render_server_line("error.not_logged_in")}, status_code=401
             )
+        limited = _chat_rate_limited(request)
+        if limited is not None:
+            return limited
+        # JSON body diterima juga (klien SPA baru); form lama tetap jalan.
+        if "application/json" in request.headers.get("content-type", ""):
+            try:
+                body = await request.json()
+            except Exception:
+                body = {}
+            if isinstance(body, dict):
+                text = str(body.get("text") or text or "")
         # COW-19: a message may carry files (photo, recording,
         # document) as well as text. Each file is validated and
         # stored as an attachment on the message; a refused file
@@ -926,36 +1499,174 @@ def create_app(
             attachments.append(attachment.to_public_dict())
         if not text.strip() and not attachments:
             return JSONResponse({"error": "empty message"}, status_code=400)
-        message = {
-            "sender": "users",
-            "text": text,
-            "created_at": time.time(),
-            "attachments": attachments,
-        }
-        app.state.chat[user_id].append(message)
-        app.state.event.append(
-            {
-                "type": "user_message",
-                "task_id": "",
-                "agent_id": "puspa",
-                "content": {"sender": user_id, "text": text},
-                "created_at": time.time(),
-            }
-        )
-        return {"ok": True, "message": message}
+        from starlette.concurrency import run_in_threadpool
 
-    @app.get("/api/chat/messages")
-    def list_chat_messages(request: Request):
-        # COW-10: the native desktop app reads the live thread from
-        # here (the PWA seeds its messages from the bootstrap HTML
-        # at page load and has no way to fetch new ones). Same
-        # in-memory thread the pages render.
+        return await run_in_threadpool(_chat_turn, user_id, text, attachments)
+
+    @app.post("/api/chat/stream")
+    async def stream_chat(request: Request):
+        """SSE: status nyata (diterima/memanggil_model/selesai), token
+        model asli bila provider mendukung stream, lalu payload final
+        yang sama bentuknya dengan POST /api/chat."""
         user_id = need_user(request)
         if user_id is None:
             return JSONResponse(
                 {"error": render_server_line("error.not_logged_in")}, status_code=401
             )
-        return {"messages": list(app.state.chat[user_id])}
+        limited = _chat_rate_limited(request)
+        if limited is not None:
+            return limited
+        text = ""
+        if "application/json" in request.headers.get("content-type", ""):
+            try:
+                body = await request.json()
+            except Exception:
+                body = {}
+            if isinstance(body, dict):
+                text = str(body.get("text") or "")
+        else:
+            form = await request.form()
+            text = str(form.get("text") or "")
+        if not text.strip():
+            return JSONResponse({"error": "empty message"}, status_code=400)
+
+        import queue
+        import threading
+
+        events: queue.Queue = queue.Queue()
+
+        def run_turn():
+            try:
+                payload = _chat_turn(
+                    user_id,
+                    text,
+                    on_status=lambda step: events.put(("status", {"step": step})),
+                    on_token=lambda piece: events.put(("token", {"text": piece})),
+                    streaming=True,
+                )
+                events.put(("final", payload))
+            except Exception as exc:  # jangan biarkan stream menggantung
+                events.put(("error", {"error": f"Chat gagal: {type(exc).__name__}."}))
+
+        threading.Thread(target=run_turn, daemon=True).start()
+
+        def aliran():
+            while True:
+                try:
+                    kind, payload = events.get(timeout=30)
+                except queue.Empty:
+                    yield f"data: {json.dumps({'type': 'heartbeat', 'created_at': time.time()})}\n\n"
+                    continue
+                yield (
+                    "data: "
+                    + json.dumps({"type": kind, **payload}, ensure_ascii=False, default=str)
+                    + "\n\n"
+                )
+                if kind in ("final", "error"):
+                    break
+
+        return StreamingResponse(
+            aliran(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    @app.get("/api/chat/messages")
+    def list_chat_messages(request: Request):
+        # Riwayat persisten per user (bertahan refresh + restart),
+        # digabung pesan in-memory lama (kartu/widget) tanpa duplikat.
+        user_id = need_user(request)
+        if user_id is None:
+            return JSONResponse(
+                {"error": render_server_line("error.not_logged_in")}, status_code=401
+            )
+        return {"messages": _chat_history(user_id)}
+
+    # -- demo approvals + audit -----------------------------------------
+    @app.get("/api/demo/approvals")
+    def list_demo_approvals(request: Request):
+        user_id = need_user(request)
+        if user_id is None:
+            return JSONResponse(
+                {"error": render_server_line("error.not_logged_in")}, status_code=401
+            )
+        return {"approvals": app.state.approval_store.list(user_id)}
+
+    @app.get("/api/demo/approvals/{approval_id}")
+    def get_demo_approval(request: Request, approval_id: str):
+        user_id = need_user(request)
+        if user_id is None:
+            return JSONResponse(
+                {"error": render_server_line("error.not_logged_in")}, status_code=401
+            )
+        card = app.state.approval_store.get(approval_id, user_id)
+        if card is None:
+            return JSONResponse({"error": "Kartu persetujuan tidak ditemukan."}, status_code=404)
+        return {"approval": card}
+
+    @app.post("/api/demo/approvals/{approval_id}/decide")
+    async def decide_demo_approval(request: Request, approval_id: str):
+        user_id = need_user(request)
+        if user_id is None:
+            return JSONResponse(
+                {"error": render_server_line("error.not_logged_in")}, status_code=401
+            )
+        approve = None
+        if "application/json" in request.headers.get("content-type", ""):
+            try:
+                body = await request.json()
+            except Exception:
+                body = {}
+            if isinstance(body, dict) and "approve" in body:
+                approve = bool(body["approve"])
+        if approve is None:
+            form = await request.form()
+            raw = str(form.get("approve") or "").lower()
+            if raw in ("ya", "true", "1", "setujui", "approve"):
+                approve = True
+            elif raw in ("tidak", "false", "0", "tolak", "reject"):
+                approve = False
+        if approve is None:
+            return JSONResponse(
+                {"error": "Kirim approve=true (setujui) atau approve=false (tolak)."},
+                status_code=400,
+            )
+        try:
+            card = _decide_demo_approval(user_id, approval_id, approve)
+        except demo_backend.ApprovalError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=exc.status)
+        return {"ok": True, "status": card["status"], "approval": card}
+
+    @app.get("/api/audit/verify")
+    def audit_verify_endpoint(request: Request):
+        user_id = need_user(request)
+        if user_id is None:
+            return JSONResponse(
+                {"error": render_server_line("error.not_logged_in")}, status_code=401
+            )
+        return demo_backend.audit_verify(app.state.dsn, user_id)
+
+    @app.get("/api/audit/entries")
+    def audit_entries_endpoint(request: Request):
+        user_id = need_user(request)
+        if user_id is None:
+            return JSONResponse(
+                {"error": render_server_line("error.not_logged_in")}, status_code=401
+            )
+        return {"entries": demo_backend.audit_entries(app.state.dsn, user_id)}
+
+    @app.post("/api/demo/audit/tamper-test")
+    def audit_tamper_endpoint(request: Request):
+        if not app.state.demo_mode:
+            return JSONResponse(
+                {"error": "Uji manipulasi hanya tersedia di mode demo."}, status_code=404
+            )
+        user_id = need_user(request)
+        if user_id is None:
+            return JSONResponse(
+                {"error": render_server_line("error.not_logged_in")}, status_code=401
+            )
+        return demo_backend.audit_tamper_test(app.state.dsn, user_id)
 
     @app.post("/api/agen")
     async def api_create_agent(
@@ -1049,6 +1760,16 @@ def create_app(
             return JSONResponse(
                 {"error": render_server_line("error.not_logged_in")}, status_code=401
             )
+        # Kartu approval demo exact-content lewat jalur yang sama:
+        # keputusan tersimpan persisten + tercatat audit hash-chain.
+        if app.state.approval_store.get(request_id, user_id) is not None:
+            try:
+                card = _decide_demo_approval(
+                    user_id, request_id, approve.lower() in ("ya", "true", "1", "setujui")
+                )
+            except demo_backend.ApprovalError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=exc.status)
+            return {"ok": True, "status": card["status"], "approval": card}
         item = app.state.approval.get(request_id)
         if item is None:
             return JSONResponse(
@@ -1233,6 +1954,154 @@ def create_app(
             return {"ok": True}
         except Exception as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
+
+    @app.post("/api/model-settings/test-connection")
+    @app.post("/api/model-settings/test")
+    async def api_test_model_connection(request: Request):
+        """Uji koneksi BYOK: panggilan nyata ke provider (completion
+        1 token bila model disebut, daftar model bila tidak), timeout
+        10 detik. Key dari body hanya dipakai sebagai header, tidak
+        pernah disimpan, di-log, atau dikembalikan. Bila key kosong,
+        key vault user untuk provider itu yang diuji."""
+        user_id = need_user(request)
+        if user_id is None:
+            return JSONResponse(
+                {"error": render_server_line("error.not_logged_in")}, status_code=401
+            )
+        try:
+            data = await request.json()
+        except Exception:
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        provider = str(data.get("provider") or "").strip().lower()
+        model = str(data.get("model") or "").strip()
+        key = str(data.get("key") or "")
+        from puspa.pwa.model_settings import KNOWN_BYOK_BASE_URLS, validate_base_url
+
+        base_url = str(data.get("base_url") or "").strip() or KNOWN_BYOK_BASE_URLS.get(provider, "")
+        if not base_url:
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "error",
+                    "error_kind": "missing_base_url",
+                    "error": "Base URL provider belum diisi dan provider ini tidak dikenal.",
+                },
+                status_code=400,
+            )
+        try:
+            base_url = validate_base_url(base_url).rstrip("/")
+        except ValueError as exc:
+            return JSONResponse(
+                {"ok": False, "status": "error", "error_kind": "invalid_base_url", "error": str(exc)},
+                status_code=400,
+            )
+        if not key and provider:
+            with contextlib.suppress(Exception):
+                from puspa.accounts.vault import get as vault_get
+
+                key = vault_get(user_id, f"byok:{provider}", dsn=app.state.dsn)
+        if not key:
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "status": "invalid",
+                    "error_kind": "missing_key",
+                    "error": "API key belum diisi. Masukkan key untuk menguji koneksi.",
+                },
+                status_code=400,
+            )
+
+        def _probe():
+            import httpx
+
+            started = time.time()
+            headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+            import ssl
+
+            from puspa.router.complete import proxy_for_url
+
+            try:
+                with httpx.Client(
+                    timeout=10.0,
+                    proxy=proxy_for_url(base_url),
+                    trust_env=False,
+                    verify=ssl.create_default_context(),
+                ) as client:
+                    if model:
+                        response = client.post(
+                            f"{base_url}/chat/completions",
+                            json={
+                                "model": model,
+                                "messages": [{"role": "user", "content": "ping"}],
+                                "max_tokens": 1,
+                                "temperature": 0,
+                            },
+                            headers=headers,
+                        )
+                    else:
+                        response = client.get(f"{base_url}/models", headers=headers)
+            except httpx.TimeoutException:
+                return {
+                    "ok": False,
+                    "status": "timeout",
+                    "error_kind": "timeout",
+                    "http_status": None,
+                    "provider": provider or None,
+                    "model": model or None,
+                    "latency_ms": int((time.time() - started) * 1000),
+                    "error": (
+                        "Provider tidak menjawab dalam 10 detik (timeout). "
+                        "Periksa base URL dan koneksi, lalu coba lagi."
+                    ),
+                }
+            except httpx.HTTPError as exc:
+                return {
+                    "ok": False,
+                    "status": "error",
+                    "error_kind": "network_error",
+                    "http_status": None,
+                    "provider": provider or None,
+                    "model": model or None,
+                    "latency_ms": int((time.time() - started) * 1000),
+                    "error": (
+                        f"Tidak bisa menghubungi provider ({type(exc).__name__}). "
+                        "Periksa base URL dan koneksi, lalu coba lagi."
+                    ),
+                }
+            latency_ms = int((time.time() - started) * 1000)
+            if 200 <= response.status_code < 300:
+                return {
+                    "ok": True,
+                    "status": "success",
+                    "http_status": response.status_code,
+                    "provider": provider or None,
+                    "model": model or None,
+                    "latency_ms": latency_ms,
+                }
+            error_kind, error_text = demo_backend.provider_error(
+                response.status_code, provider or "provider"
+            )
+            status = {
+                "invalid_key": "invalid",
+                "rate_limited": "rate_limited",
+                "model_not_found": "model_unavailable",
+            }.get(error_kind, "error")
+            return {
+                "ok": False,
+                "status": status,
+                "error_kind": error_kind,
+                "http_status": response.status_code,
+                "provider": provider or None,
+                "model": model or None,
+                "latency_ms": latency_ms,
+                "error": error_text,
+            }
+
+        from starlette.concurrency import run_in_threadpool
+
+        return await run_in_threadpool(_probe)
 
     @app.get("/api/model-settings/pool-quota")
     async def api_get_pool_quota(request: Request, provider: str = ""):
@@ -1479,13 +2348,22 @@ def create_app(
     @app.get("/manifest.json")
     def manifest():
         return {
-            "name": "Puspa",
-            "short_name": "Puspa",
+            "name": "PuspaBot",
+            "short_name": "PuspaBot",
             "start_url": "/chat",
             "display": "standalone",
-            "background_color": "#ffffff",
-            "theme_color": "#0f766e",
-            "icons": [{"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"}],
+            "background_color": "#FFF5F2",
+            "theme_color": "#D7404D",
+            "icons": [
+                {"src": "/static/icon-192.png", "sizes": "192x192", "type": "image/png"},
+                {"src": "/static/icon-512.png", "sizes": "512x512", "type": "image/png"},
+                {
+                    "src": "/static/icon-maskable-512.png",
+                    "sizes": "512x512",
+                    "type": "image/png",
+                    "purpose": "maskable",
+                },
+            ],
             # P-03: Web Share Target. The installed PWA appears in
             # Android's share menu; shared text/URL/files land on
             # POST /share (multipart, so files arrive too). iOS
