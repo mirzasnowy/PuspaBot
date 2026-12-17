@@ -713,7 +713,7 @@ def create_app(
         app.state.chat[user_id].append(message)
         return message
 
-    def _memory_facts(user_id) -> list[dict]:
+    def _memory_facts(user_id, query: str = "") -> list[dict]:
         if _is_demo(user_id):
             return list(demo_backend.DEMO_MEMORY_FACTS)
         try:
@@ -722,8 +722,8 @@ def create_app(
             service = getattr(app.state, "memory_service", None) or MemoryReadService(
                 dsn=app.state.dsn
             )
-            facts = service.list_facts(user_id, limit=10)["facts"]
-            return [
+            facts = service.list_facts(user_id, limit=50)["facts"]
+            rows = [
                 {
                     "category": f.get("category") or f.get("key") or "Fakta",
                     "text": f.get("text") or f.get("content") or "",
@@ -731,6 +731,14 @@ def create_app(
                 for f in facts
                 if f.get("text") or f.get("content")
             ]
+            # Recall relevan saja: skor tumpang kata query vs fakta,
+            # maksimal 5, tanpa tumpang = tidak ada fakta disuntik
+            # (bukan semua memori masuk konteks tiap giliran).
+            words = {w for w in query.lower().split() if len(w) > 3}
+            if not words:
+                return rows[:5]
+            scored = [(sum(1 for w in words if w in row["text"].lower()), row) for row in rows]
+            return [row for score, row in sorted(scored, key=lambda x: -x[0]) if score > 0][:5]
         except Exception:
             return []
 
@@ -768,7 +776,11 @@ def create_app(
         return demo_backend.NO_KEY_REPLY
 
     def _build_model_messages(user_id, history: list[dict]) -> list[dict]:
-        facts = _memory_facts(user_id)
+        query = next(
+            (m.get("text", "") for m in reversed(history) if m.get("sender") == "users"),
+            "",
+        )
+        facts = _memory_facts(user_id, query=query)
         system = (
             "Kamu Puspa, asisten pribadi berbahasa Indonesia. Jawab lugas, "
             "jujur, dan hanya berdasarkan informasi yang kamu punya; bila "
