@@ -52,7 +52,6 @@ WEDGE_CONNECTOR_IDS = (
 )
 
 
-
 class LiveExecutionError(RuntimeError):
     """Live execution was requested but no live client exists."""
 
@@ -216,7 +215,6 @@ def curated_wedge_directory() -> CuratedDirectory:
     for definition in build_wedge_definitions():
         directory.register(definition)
     return directory
-
 
 
 def execute_live(connector_id: str, operation: str, request: dict, *, gate=None):

@@ -102,7 +102,6 @@ def _diagram_body():
     }
 
 
-
 def test_widget_routes_exist_on_create_app(make_user, test_dsn):
     user_id = make_user()["user_id"]
     app = create_app(test_user_id=user_id, dsn=test_dsn)

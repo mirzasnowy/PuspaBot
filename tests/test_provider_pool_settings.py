@@ -163,7 +163,13 @@ def test_resolve_oauth_credential_returns_a_valid_token(user_id, test_dsn, vault
     VaultTokenStore(dsn=test_dsn).save(user_id, "openrouter", tokens)
     pool = build_pool_for_user("openrouter", user_id, dsn=test_dsn)
     refresher = TokenRefresher(now_fn=lambda: BASE_TIME)
-    refresher.register(OAuthProviderConfig(provider="openrouter", token_url="https://api.openrouter.ai/oauth/token", client_id="test-client"))
+    refresher.register(
+        OAuthProviderConfig(
+            provider="openrouter",
+            token_url="https://api.openrouter.ai/oauth/token",
+            client_id="test-client",
+        )
+    )
     resolved = resolve_credential(
         pool.accounts[0], user_id=user_id, dsn=test_dsn, oauth_refresher=refresher
     )

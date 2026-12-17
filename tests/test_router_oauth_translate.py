@@ -397,7 +397,14 @@ def test_unregistered_provider_is_rejected_by_name():
 def test_refresh_without_token_url_or_client_id_names_the_gap():
     clock = FakeClock()
     refresher = TokenRefresher(now_fn=clock.now)
-    refresher.register(OAuthProviderConfig(provider="openai_codex", token_url=None, client_id=None, notes="token endpoint not verified"))
+    refresher.register(
+        OAuthProviderConfig(
+            provider="openai_codex",
+            token_url=None,
+            client_id=None,
+            notes="token endpoint not verified",
+        )
+    )
     refresher.store.put("openai_codex", token_set(clock, expires_in_seconds=60))
     with pytest.raises(TokenRefreshError) as excinfo:
         refresher.get_valid_token("openai_codex", FakeTokenEndpoint())
