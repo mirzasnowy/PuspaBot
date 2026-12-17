@@ -54,8 +54,12 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
   const { t, locale } = useLanguage();
   const [items, setItems] = useState<Item[]>(() =>
     (bootstrap.messages ?? []).map((message) => {
-      const payload = parseDemoPayload({ reply: message });
-      return payload.approval ? { message, payload } : { message };
+      // Kartu file/approval dari riwayat persisten tampil lagi
+      // sesudah reload, bukan hanya di respons kirim.
+      const payload = parseDemoPayload({ message, reply: message });
+      return payload.generatedFiles.length > 0 || payload.approval
+        ? { message, payload }
+        : { message };
     }),
   );
   const [sending, setSending] = useState(false);

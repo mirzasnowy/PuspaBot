@@ -97,6 +97,11 @@ _SCHEMA = (
         " ON pwa_chat_messages (user_id, created_at)"
     ),
     (
+        "CREATE TABLE IF NOT EXISTS pwa_generated_files ("
+        " id TEXT PRIMARY KEY, user_id TEXT NOT NULL, filename TEXT NOT NULL,"
+        " mime_type TEXT NOT NULL, content TEXT NOT NULL, created_at REAL NOT NULL)"
+    ),
+    (
         "CREATE TABLE IF NOT EXISTS pwa_demo_users ("
         " user_id TEXT PRIMARY KEY, created_at REAL NOT NULL)"
     ),
@@ -253,6 +258,56 @@ class ChatStore:
                 message.update(meta)
             messages.append(message)
         return messages
+
+
+class GeneratedFileStore:
+    """File hasil chat per user, tersimpan di DB yang sama dengan chat.
+
+    Bertahan refresh dan restart server (selama DB-nya sama). Unduhan
+    hanya untuk pemiliknya; user lain dapat None -> 404.
+    """
+
+    def __init__(self, dsn=None):
+        self.dsn = resolve_dsn(dsn)
+        self._ready = False
+
+    def _ensure(self):
+        if not self._ready:
+            ensure_demo_schema(self.dsn)
+            self._ready = True
+
+    def create(self, user_id, filename: str, mime_type: str, content: str) -> dict:
+        self._ensure()
+        file_id = uuid.uuid4().hex
+        with _connect(self.dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO pwa_generated_files"
+                    " (id, user_id, filename, mime_type, content, created_at)"
+                    " VALUES (%s, %s, %s, %s, %s, %s)",
+                    (file_id, str(user_id), filename, mime_type, content, time.time()),
+                )
+            conn.commit()
+        return {
+            "id": file_id,
+            "filename": filename,
+            "mime_type": mime_type,
+            "size_bytes": len(content.encode("utf-8")),
+            "download_url": f"/api/chat/generated-files/{file_id}",
+        }
+
+    def get(self, user_id, file_id: str) -> dict | None:
+        self._ensure()
+        with _connect(self.dsn) as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT filename, mime_type, content FROM pwa_generated_files"
+                " WHERE id = %s AND user_id = %s",
+                (str(file_id), str(user_id)),
+            )
+            row = cur.fetchone()
+        if row is None:
+            return None
+        return {"filename": row[0], "mime_type": row[1], "content": row[2]}
 
 
 def merge_messages(persisted: list[dict], in_memory: list[dict]) -> list[dict]:
