@@ -153,7 +153,6 @@ def decide(
                     " completed_at = now() WHERE id = %s AND status = 'pending_approval'",
                     (row["jalan_id"],),
                 )
-                row = cur.fetchone()
                 conn.commit()
                 raise ApprovalError("approval already expired (24h) - action cancelled")
             if current_action is not None and content_hash(current_action) != row["content_hash"]:
@@ -167,7 +166,6 @@ def decide(
                     " completed_at = now() WHERE id = %s AND status = 'pending_approval'",
                     (row["jalan_id"],),
                 )
-                row = cur.fetchone()
                 conn.commit()
                 raise ApprovalError(
                     "action content changed after being requested - approval void, request again"
