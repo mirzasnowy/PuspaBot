@@ -4,6 +4,8 @@ import { parseDemoPayload, sendChatWithPayload, type DemoPayload } from "../api/
 import { requiredAgentName, resolveSenderName } from "../state/names";
 import { localEcho } from "../state/chat";
 import { ChatCard } from "../components/ChatCard";
+import { ChatWidget } from "../components/ChatWidget";
+import { MarkdownText } from "../components/MarkdownText";
 import { DemoPayloadView } from "../components/DemoPayload";
 import { translate, useLanguage } from "../state/language";
 
@@ -57,7 +59,7 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
       // Kartu file/approval dari riwayat persisten tampil lagi
       // sesudah reload, bukan hanya di respons kirim.
       const payload = parseDemoPayload({ message, reply: message });
-      return payload.generatedFiles.length > 0 || payload.approval
+      return payload.generatedFiles.length > 0 || payload.approval || payload.card || payload.widget
         ? { message, payload }
         : { message };
     }),
@@ -186,10 +188,14 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
                 {!isUser ? (
                   <p className="bubble-name">{resolveSenderName(m.sender, { botName })}</p>
                 ) : null}
-                <p>{m.sender === "users" ? m.text : localizeServerLine(m.text)}</p>
+                {m.sender === "users" ? <p>{m.text}</p> : <MarkdownText text={localizeServerLine(m.text)} />}
                 {m.card ? (
                   <ChatCard card={m.card} onPickOption={(option) => void sendText(option.label)} />
                 ) : null}
+                {payload?.card ? (
+                  <ChatCard card={payload.card} onPickOption={(option) => void sendText(option.label)} />
+                ) : null}
+                {payload?.widget ? <ChatWidget widget={payload.widget} /> : null}
                 {payload ? (
                   <>
                     {payload.steps.length > 0 && locale === "id" ? (

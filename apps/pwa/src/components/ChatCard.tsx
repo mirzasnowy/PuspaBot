@@ -163,7 +163,7 @@ function ChartCardView({ card }: { card: Extract<ChatCard, { kind: "chart" }> })
                 fill="currentColor"
               />
               <text x={x + (barWidth - 4) / 2} y={CHART_HEIGHT - 6} textAnchor="middle" fontSize="9">
-                {point.label.slice(5)}
+                {/^\d{4}-\d{2}-\d{2}/.test(point.label) ? point.label.slice(5) : point.label}
               </text>
             </g>
           );

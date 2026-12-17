@@ -12,7 +12,7 @@
  * supaya UI tidak rapuh terhadap detail backend, tapi label
  * simulasi tidak pernah disembunyikan.
  */
-import { ApiError, type ApprovalRequest, type ChatMessage } from "./client";
+import { ApiError, type ApprovalRequest, type ChatCard, type ChatMessage, type ChatWidget } from "./client";
 import { currentLocale, translate } from "../state/language";
 
 /** Plain approval summary for a machine action, in the UI language. */
@@ -63,6 +63,8 @@ export interface DemoPayload {
   bills: BillItem[];
   approval: ApprovalRequest | null;
   generatedFiles: GeneratedFile[];
+  card: ChatCard | null;
+  widget: ChatWidget | null;
   costRp: number | null;
   latencyMs: number | null;
   auditNote: string | null;
@@ -200,6 +202,8 @@ export function parseDemoPayload(response: unknown): DemoPayload {
     bills,
     approval: parseApproval(merged.approval ?? payload.approval),
     generatedFiles,
+    card: (merged.card ?? reply.card ?? message.card ?? null) as ChatCard | null,
+    widget: (merged.widget ?? reply.widget ?? message.widget ?? null) as ChatWidget | null,
     costRp: num(merged.cost_rp) ?? num(merged.cost) ?? num(rec(merged.usage).cost_rp),
     latencyMs: num(merged.latency_ms) ?? num(merged.latency) ?? num(merged.duration_ms),
     auditNote: str(merged.audit_note) ?? str(merged.audit) ?? null,

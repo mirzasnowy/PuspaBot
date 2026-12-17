@@ -1642,6 +1642,9 @@ def create_app(
             content = clean_model_file_content(reply_text, file_request)
             if content.strip():
                 return _file_reply(content)
+        from puspa.pwa.chat_components import components_for
+
+        components = components_for(text, reply_text)
         latency_ms = int((time.time() - started) * 1000)
         usage = {
             "provider": result.get("provider"),
@@ -1661,6 +1664,7 @@ def create_app(
                 "usage": usage,
                 "approval": approval_cards[0] if approval_cards else None,
                 "approvals": approval_cards,
+                **components,
                 **usage,
             },
         )
@@ -1692,6 +1696,7 @@ def create_app(
             "latency_ms": latency_ms,
             "approval": approval_cards[0] if approval_cards else None,
             "approvals": approval_cards,
+            **components,
         }
 
     def _decide_demo_approval(
