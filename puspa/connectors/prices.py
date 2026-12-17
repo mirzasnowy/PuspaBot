@@ -522,7 +522,7 @@ def _chain(*fetchers):
                     return offers
                 errors.append("empty")
             except Exception as exc:
-                errors.append(type(exc).__name__)
+                errors.append(f"{type(exc).__name__}:{getattr(exc, 'code', '')}")
         raise RuntimeError(";".join(errors) or "unavailable")
 
     return run
@@ -558,7 +558,7 @@ def search_prices(query: str, environ=None) -> tuple[list[dict], dict]:
                 return source, offers, "direct"
             errors.append("direct:empty")
         except Exception as exc:
-            errors.append(f"direct:{type(exc).__name__}")
+            errors.append(f"direct:{exc}")
         return source, [], ";".join(errors) or "unavailable"
 
     with ThreadPoolExecutor(max_workers=5) as pool:
