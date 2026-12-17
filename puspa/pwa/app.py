@@ -836,10 +836,10 @@ def create_app(
             if not _capabilities(user_id).local_model_allowed:
                 return selection, False, "none"
             return selection, True, "local"
-        if selection.source == "hosted" and _capabilities(user_id).mode.value == "hosted":
-            # Hosted memakai key server; showcase/user demo tidak
-            # pernah boleh membakar key operator. Ready hanya bila
-            # operator memasang provider free + secret env.
+        if selection.source == "hosted":
+            # Chat publik memakai Groq/OpenRouter free dari server
+            # bila operator memasangnya. User tetap tidak bisa
+            # menyimpan key sendiri di halaman publik.
             from puspa.pwa.model_settings import hosted_model_configured
 
             return selection, hosted_model_configured(), "hosted"
@@ -1663,14 +1663,25 @@ def create_app(
                 {"error": f"Mode demo belum bisa dimulai: {type(exc).__name__}."},
                 status_code=503,
             )
+        from puspa.pwa.model_settings import hosted_model_configured
+
+        _live = hosted_model_configured()
         welcome = (
-            "Hi, I am Puspa. This public page has no real AI model yet. "
-            "Do not put a real key here. Use your own Puspa with a free key "
-            "or your own key. Price comparison and bill checking are not available yet."
+            (
+                "Hi, I am Puspa. Chat is live. Do not enter personal data."
+                if _live
+                else "Hi, I am Puspa. This public page has no real AI model yet. "
+                "Do not put a real key here. Use your own Puspa with a free key "
+                "or your own key. Price comparison and bill checking are not available yet."
+            )
             if guest_locale == "en"
-            else "Halo, saya Puspa. Halaman publik ini belum punya model AI asli. "
-            "Jangan pasang kunci asli di sini. Pakai Puspa punyamu dengan kunci "
-            "gratis atau kunci milikmu. Bandingkan harga dan cek tagihan belum tersedia."
+            else (
+                "Halo, saya Puspa. Chat sudah live. Jangan masukkan data pribadi."
+                if _live
+                else "Halo, saya Puspa. Halaman publik ini belum punya model AI asli. "
+                "Jangan pasang kunci asli di sini. Pakai Puspa punyamu dengan kunci "
+                "gratis atau kunci milikmu. Bandingkan harga dan cek tagihan belum tersedia."
+            )
         )
         _persist_message(
             user_id,
