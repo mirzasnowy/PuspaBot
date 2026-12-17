@@ -21,11 +21,7 @@ export function promptForIntent(intent: string | null): string {
   return chip ? chip.label : "";
 }
 function progressSteps() {
-  return [
-    translate("ui.chat.step1", "Membaca pesanmu…"),
-    translate("ui.chat.step2", "Menyiapkan jawaban…"),
-    translate("ui.chat.step3", "Menyiapkan bukti dan langkah…"),
-  ];
+  return [translate("ui.chat.step1", "Membaca pesan…")];
 }
 /** Server demo welcome/replay lines are stored in Indonesian;
  * render the known ones in the chosen language, plain and short. */
@@ -78,7 +74,7 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
     const intent = new URLSearchParams(window.location.search).get("intent");
     if (intent) setDraft(promptForIntent(intent));
   }, [locale, draftTouched, bootstrap.shared_text]);
-  const [progress, setProgress] = useState(0);
+  const [progressLabel, setProgressLabel] = useState<string | null>(null);
   const extra = bootstrap as Bootstrap & {
     demo?: { deployment_mode?: string; enabled?: boolean; is_demo_user?: boolean };
   };
@@ -110,13 +106,8 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
   }, [mode]);
 
   useEffect(() => {
-    if (!sending) return;
-    setProgress(0);
-    const timer = setInterval(
-      () => setProgress((p) => Math.min(p + 1, progressSteps().length - 1)),
-      900,
-    );
-    return () => clearInterval(timer);
+    if (sending) setProgressLabel(progressSteps()[0]);
+    else setProgressLabel(null);
   }, [sending]);
 
   useEffect(() => {
@@ -129,7 +120,7 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
     setSending(true);
     setError(null);
     try {
-      const { payload } = await sendChatWithPayload(text, intentId ?? new URLSearchParams(window.location.search).get("intent") ?? undefined);
+      const { payload } = await sendChatWithPayload(text, intentId ?? new URLSearchParams(window.location.search).get("intent") ?? undefined, setProgressLabel);
       const replyText = payload.replyText
         ? localizeServerLine(payload.replyText)
         : payload.prices.length > 0 || payload.bills.length > 0 || payload.approval
@@ -205,6 +196,15 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
                         ))}
                       </ol>
                     ) : null}
+                    {payload.brain ? (
+                      <p className="muted brain-route">
+                        {payload.brain.depth === "deep"
+                          ? t("ui.chat.brain_deep", "Proses deep: pecah masalah, semua sisi, kritik, perbaiki.")
+                          : payload.brain.depth === "long"
+                            ? t("ui.chat.brain_long", "Proses panjang: rencana, kerjakan, cek hasil.")
+                            : t("ui.chat.brain_short", "Proses pendek: jawab langsung.")}
+                      </p>
+                    ) : null}
                     <DemoPayloadView payload={payload} />
                   </>
                 ) : null}
@@ -214,7 +214,7 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
         )}
         {sending ? (
           <p className="progress-status" role="status">
-            <span className="progress-dot" aria-hidden="true" /> {progressSteps()[progress]}
+            <span className="progress-dot" aria-hidden="true" /> {progressLabel ?? progressSteps()[0]}
           </p>
         ) : null}
         <div ref={bottomRef} />

@@ -68,6 +68,7 @@ export interface DemoPayload {
   costRp: number | null;
   latencyMs: number | null;
   auditNote: string | null;
+  brain: { kind: string; depth: string; steps: string[] } | null;
 }
 
 type Rec = Record<string, unknown>;
@@ -221,6 +222,12 @@ export function parseDemoPayload(response: unknown): DemoPayload {
     costRp: num(merged.cost_rp) ?? num(merged.cost) ?? num(rec(merged.usage).cost_rp),
     latencyMs: num(merged.latency_ms) ?? num(merged.latency) ?? num(merged.duration_ms),
     auditNote: str(merged.audit_note) ?? str(merged.audit) ?? null,
+    brain: (() => {
+      const b = rec(merged.brain);
+      const depth = str(b.depth);
+      return depth ? { kind: str(b.kind) ?? depth, depth,
+        steps: arr(b.steps).filter((x): x is string => typeof x === "string") } : null;
+    })(),
   };
 }
 
@@ -229,8 +236,73 @@ export interface ChatSendResult {
   payload: DemoPayload;
 }
 
-/** Kirim chat dan baca balasan + payload demo-nya sekaligus. */
-export async function sendChatWithPayload(text: string, intentId?: string): Promise<ChatSendResult> {
+const STATUS_ID: Record<string, string> = {
+  diterima: "Membaca pesan…", mikir_pendek: "Menjawab langsung…",
+  mikir_panjang: "Membuat rencana…", mikir_deep: "Mikir mendalam…", kritik: "Mengkritik jawaban sendiri…", mengerjakan: "Mengerjakan…",
+  memanggil_model: "Mengerjakan…", memeriksa: "Mengecek data asli…",
+  cek_ulang: "Mengecek hasil…", menunggu_izin: "Menunggu izinmu",
+  selesai: "Selesai", gagal: "Gagal. Coba lagi.",
+};
+const STATUS_EN: Record<string, string> = {
+  diterima: "Reading your message…", mikir_pendek: "Answering directly…",
+  mikir_panjang: "Making a plan…", mikir_deep: "Thinking deeply…", kritik: "Critiquing my own answer…", mengerjakan: "Working on it…",
+  memanggil_model: "Working on it…", memeriksa: "Checking real data…",
+  cek_ulang: "Checking the result…", menunggu_izin: "Waiting for your permission",
+  selesai: "Done", gagal: "Failed. Try again.",
+};
+export function statusLabel(step: string): string {
+  return (currentLocale() === "en" ? STATUS_EN : STATUS_ID)[step] ?? step;
+}
+
+/** Kirim chat lewat stream: status mikir asli dari server, bukan timer. */
+export async function sendChatWithPayload(
+  text: string, intentId?: string, onStatus?: (label: string) => void,
+): Promise<ChatSendResult> {
+  let streamStarted = false;
+  try {
+    const http = await fetch("/api/chat/stream", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, intent: intentId ?? "", locale: currentLocale() }),
+      credentials: "same-origin",
+    });
+    if (http.ok && http.body) {
+      streamStarted = true;
+      const reader = http.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let final: Rec | null = null;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.startsWith("data: ")) continue;
+          const event = JSON.parse(line.slice(6)) as Rec;
+          if (event.type === "status" && typeof event.step === "string")
+            onStatus?.(statusLabel(event.step));
+          if (event.type === "final") final = event;
+          if (event.type === "error") throw new Error(str(event.error) ?? "Chat gagal.");
+        }
+      }
+      if (final) {
+        const message = rec(final.message);
+        return {
+          userMessage: str(message.text) && message.sender === "users"
+            ? (final.message as ChatMessage) : null,
+          payload: parseDemoPayload(final),
+        };
+      }
+    }
+  } catch (err) {
+    // Stream sudah mulai = pesan mungkin sudah tersimpan di server.
+    // Jangan kirim ulang lewat chat biasa, nanti pesan jadi ganda.
+    if (streamStarted) throw err;
+  }
+  if (streamStarted) throw new Error("Chat gagal. Coba lagi.");
+
   const http = await fetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },

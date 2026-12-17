@@ -1057,7 +1057,7 @@ def create_app(
             "expires_at": now + 24 * 3600,
         }
 
-    def _chat_turn(
+    def _chat_turn_run(
         user_id,
         text,
         attachments=None,
@@ -1095,6 +1095,10 @@ def create_app(
             {"text": text[:500], "demo": demo_user, "simulated": False},
         )
         status("diterima")
+        from puspa.pwa.brain_route import classify_input
+
+        brain = classify_input(text, intent_id, bool(attachments))
+        status("mikir_deep" if brain.depth == "deep" else "mikir_panjang" if brain.depth == "long" else "mikir_pendek")
         # Aksi sensitif dari chat selalu jadi card izin dulu.
         # Model tidak boleh menjalankannya diam-diam.
         lowered = text.strip().lower()
@@ -1384,6 +1388,25 @@ def create_app(
         status("memanggil_model")
         history = _chat_history(user_id)
         messages = _build_model_messages(user_id, history)
+        if brain.depth == "deep":
+            messages.insert(1, {"role": "system", "content": (
+                "Tugas ini deep. Mikir sedalam mungkin sebelum menjawab: "
+                "pecah masalahnya, sebut asumsi yang bisa salah, lihat dari "
+                "semua sisi termasuk sisi yang berlawanan, cari akar masalah, "
+                "timbang untung rugi tiap jalan, cari contoh tandingan, lalu "
+                "pilih jawaban paling kuat dan sebut batasnya jujur. Pakai "
+                "tool bila perlu. Jangan berhenti di jawaban pertama yang "
+                "kelihatan masuk akal. Jawaban akhir saja yang ditampilkan, "
+                "polos, jelas, tidak bertele-tele."
+            )})
+        if brain.depth == "long":
+            messages.insert(1, {"role": "system", "content": (
+                "Tugas ini panjang. Buat rencana singkat di kepala, kerjakan "
+                "langkahnya, pakai tool bila perlu, lalu cek hasilmu sendiri "
+                "sebelum menjawab. Jawaban akhir saja yang ditampilkan, "
+                "polos dan pendek. Bila ada bagian yang belum bisa, sebut "
+                "jujur bagian itu."
+            )})
         if file_request is not None:
             # Isi file saja dari model; kartu unduh dibuat server.
             for _msg in reversed(messages):
@@ -1697,6 +1720,37 @@ def create_app(
             content = clean_model_file_content(reply_text, file_request)
             if content.strip():
                 return _file_reply(content)
+        if brain.depth in ("long", "deep") and reply_text and not approval_cards and not options_card_payload:
+            passes = (
+                ("kritik", "Kritik jawabanmu sendiri sekeras mungkin: asumsi "
+                 "apa yang bisa salah, sisi apa yang belum dilihat, contoh "
+                 "tandingan apa yang meruntuhkannya, bagian mana yang lemah. "
+                 "Lalu tulis jawaban akhir yang sudah diperbaiki dari kritik "
+                 "itu. Jawaban akhir saja, polos dan jelas."),
+                ("cek_ulang", "Cek jawaban akhir ini terhadap permintaan awal. "
+                 "Perbaiki bagian yang kurang atau salah. Tulis jawaban akhir "
+                 "saja, polos dan jelas, tanpa menyebut proses cek."),
+            ) if brain.depth == "deep" else (
+                ("cek_ulang", "Cek jawabanmu terhadap permintaan awal. Perbaiki "
+                 "bagian yang kurang atau salah. Tulis jawaban akhir saja, "
+                 "polos dan pendek, tanpa menyebut proses cek."),
+            )
+            for step, instruction in passes:
+                status(step)
+                try:
+                    checked = call_model_once(
+                        _cap_model_messages([
+                            *messages,
+                            {"role": "assistant", "content": reply_text},
+                            {"role": "user", "content": instruction},
+                        ]),
+                        None,
+                    )
+                    checked_text = (checked.get("text") or "").strip()
+                    if checked_text:
+                        reply_text = checked_text
+                except Exception:
+                    break  # jawaban terakhir tetap dipakai, tidak dikarang
         from puspa.pwa.chat_components import components_for
 
         components = components_for(text, reply_text)
@@ -1755,6 +1809,20 @@ def create_app(
             "approvals": approval_cards,
             **components,
         }
+
+    def _chat_turn(user_id, text, attachments=None, on_status=None,
+                   on_token=None, streaming=False, intent_id=None, locale=None):
+        from puspa.pwa.brain_route import classify_input
+
+        brain = classify_input(text, intent_id, bool(attachments))
+        result = _chat_turn_run(
+            user_id, text, attachments, on_status=on_status,
+            on_token=on_token, streaming=streaming,
+            intent_id=intent_id, locale=locale,
+        )
+        if isinstance(result, dict):
+            result = {**result, "brain": brain.to_dict()}
+        return result
 
     def _decide_demo_approval(
         user_id, approval_id: str, approve: bool, expected_content_hash=None, locale=None
