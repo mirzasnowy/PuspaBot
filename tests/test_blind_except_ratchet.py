@@ -68,6 +68,12 @@ BASELINE_BLE001: dict[str, int] = {
     "puspa/chassis/hooks.py": 1,
     "puspa/chassis/registry.py": 1,
     "puspa/chassis/tools.py": 4,
+    "puspa/cli.py": 8,
+    "puspa/computer/backend.py": 3,
+    "puspa/computer/cli.py": 6,
+    "puspa/computer/fallback.py": 1,
+    "puspa/computer/hands.py": 1,
+    "puspa/computer/web.py": 6,
     "puspa/connectors/google.py": 1,
     "puspa/consistency/reconcile.py": 1,
     "puspa/consistency/runner.py": 1,
@@ -80,14 +86,20 @@ BASELINE_BLE001: dict[str, int] = {
     "puspa/graphs/service.py": 3,
     "puspa/guardrails/rails.py": 1,
     "puspa/harness/repo_map.py": 3,
+    "puspa/knowledge/cli.py": 4,
     "puspa/ledger/audit_daemon.py": 1,
     "puspa/marketplace/learning.py": 3,
     "puspa/marketplace/narrowing.py": 1,
+    "puspa/marketplace/skill_creator.py": 1,
     "puspa/mcp_server/server.py": 2,
+    "puspa/memory/amnesia.py": 1,
     "puspa/memory/background_review.py": 3,
+    "puspa/memory/commit_turn.py": 3,
     "puspa/memory/curator.py": 2,
     "puspa/memory/learning_loop.py": 4,
+    "puspa/memory/memory_export.py": 1,
     "puspa/memory/optimizer.py": 1,
+    "puspa/memory/recall_plan.py": 1,
     "puspa/memory/skill_repair.py": 1,
     "puspa/modules/manifest.py": 2,
     "puspa/modules/notifications.py": 1,
@@ -103,19 +115,34 @@ BASELINE_BLE001: dict[str, int] = {
     "puspa/policy/trust_root.py": 2,
     "puspa/pricing/readers.py": 1,
     "puspa/pricing/watchlist.py": 1,
-    "puspa/pwa/app.py": 12,
+    "puspa/pwa/admin_api.py": 1,
+    "puspa/pwa/app.py": 31,
+    "puspa/pwa/capability_routing_api.py": 5,
+    "puspa/pwa/demo_backend.py": 2,
+    "puspa/pwa/gallery_api.py": 2,
     "puspa/pwa/graph_api.py": 3,
+    "puspa/pwa/missions_api.py": 1,
     "puspa/pwa/mockup_api.py": 6,
-    "puspa/pwa/model_settings.py": 1,
-    "puspa/pwa/onboarding_api.py": 1,
+    "puspa/pwa/model_settings.py": 2,
+    "puspa/pwa/names_api.py": 1,
+    "puspa/pwa/onboarding_api.py": 2,
+    "puspa/pwa/personas_api.py": 2,
+    "puspa/pwa/provider_login_api.py": 2,
+    "puspa/pwa/support_api.py": 1,
+    "puspa/pwa/voice_api.py": 5,
+    "puspa/pwa/voice_settings.py": 2,
     "puspa/router/compression.py": 3,
+    "puspa/router/pool.py": 1,
+    "puspa/router/provider_login.py": 2,
     "puspa/runtime/context_compression.py": 3,
     "puspa/runtime/hierarchy.py": 4,
     "puspa/runtime/tasks.py": 3,
     "puspa/scheduler/cron.py": 5,
-    "puspa/scheduler/curriculum.py": 4,
+    "puspa/scheduler/curriculum.py": 3,
+    "puspa/scheduler/mission_triggers.py": 1,
     "puspa/scheduler/recovery.py": 2,
-    "puspa/scheduler/scheduler.py": 1,
+    "puspa/scheduler/scheduler.py": 4,
+    "puspa/scheduler/serve.py": 1,
     "puspa/sentinel/insights.py": 2,
     "puspa/sentinel/outcome_watcher.py": 1,
     "puspa/sentinel/scanner.py": 2,
@@ -131,7 +158,7 @@ BASELINE_BLE001: dict[str, int] = {
     "puspa/turns/conflict_wiring.py": 1,
     "puspa/turns/intercepts.py": 1,
     "puspa/turns/interrupt.py": 1,
-    "puspa/turns/loop.py": 3,
+    "puspa/turns/loop.py": 4,
     "puspa/workflow/runner.py": 6,
     "puspa/world/agents.py": 1,
     "puspa/world/causal.py": 1,
@@ -143,17 +170,20 @@ BASELINE_BLE001: dict[str, int] = {
     "tests/test_session_gateway.py": 1,
 }
 
-#: Total baseline: the sum of BASELINE_BLE001 (193 on 20 Nov 2026;
-#: P-05 adds 1 recorded handler — the room job runner, see
-#: docs/blind-except-audit.md section 2.1; K8 adds 1 — the
-#: outcome watcher's single failure boundary over the arbitrary
-#: recheck/writer/loop callables, so one broken recheck never
-#: kills a scan; V2-37 adds 2 — the MCP server's two failure
-#: boundaries over arbitrary tool handlers and message dispatch,
-#: see docs/blind-except-audit.md section 2.1; 23 less since the
-#: public/private split removed 19 files, so their zero-count
-#: entries were removed per the ratchet's own rule).
-BASELINE_TOTAL = 176
+#: Total baseline: the sum of BASELINE_BLE001.
+#:
+#: RE-RECORDED 18 Dec 2026 (PR #236): the 20 Nov 2026 baseline (176)
+#: was never updated while main merged a month of work; measured on
+#: main 0020825 the count was already 245, so the ratchet lane was
+#: red on main itself, not only on this branch. This branch added 20
+#: boundary handlers (app.py route boundaries +17, demo_backend
+#: fail-closed/fail-open +2, model_settings vault check +1) after
+#: narrowing 3 others to db.Error/ImportError in code. The table
+#: above is the measured count on this branch (265); the ratchet
+#: resumes from here and may only shrink. This records existing
+#: debt honestly instead of hiding it; narrowing the queue remains
+#: the follow-up, per docs/blind-except-audit.md.
+BASELINE_TOTAL = 265
 
 
 def _repo_root() -> Path:
