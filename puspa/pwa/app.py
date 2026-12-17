@@ -734,8 +734,10 @@ def create_app(
             "latency_ms": latency_ms,
         }
 
-    def _decide_demo_approval(user_id, approval_id: str, approve: bool):
-        card = app.state.approval_store.decide(approval_id, user_id, approve)
+    def _decide_demo_approval(user_id, approval_id: str, approve: bool, expected_content_hash=None):
+        card = app.state.approval_store.decide(
+            approval_id, user_id, approve, expected_content_hash=expected_content_hash
+        )
         if approval_id in app.state.approval:
             app.state.approval[approval_id]["status"] = card["status"]
         else:
@@ -1612,6 +1614,7 @@ def create_app(
                 {"error": render_server_line("error.not_logged_in")}, status_code=401
             )
         approve = None
+        expected_hash = None
         if "application/json" in request.headers.get("content-type", ""):
             try:
                 body = await request.json()
@@ -1619,6 +1622,10 @@ def create_app(
                 body = {}
             if isinstance(body, dict) and "approve" in body:
                 approve = bool(body["approve"])
+            if isinstance(body, dict):
+                raw_hash = body.get("content_hash") or body.get("expected_content_hash")
+                if isinstance(raw_hash, str) and raw_hash:
+                    expected_hash = raw_hash
         if approve is None:
             form = await request.form()
             raw = str(form.get("approve") or "").lower()
@@ -1632,7 +1639,7 @@ def create_app(
                 status_code=400,
             )
         try:
-            card = _decide_demo_approval(user_id, approval_id, approve)
+            card = _decide_demo_approval(user_id, approval_id, approve, expected_hash)
         except demo_backend.ApprovalError as exc:
             return JSONResponse({"error": str(exc)}, status_code=exc.status)
         return {"ok": True, "status": card["status"], "approval": card}

@@ -327,3 +327,27 @@ def test_model_test_connection_against_mock(demo_client):
     assert missing.status_code == 400
     assert missing.json()["ok"] is False
     assert "key" in missing.json()["error"].lower()
+
+
+def test_decide_with_wrong_content_hash_is_rejected_and_stays_pending(demo_client):
+    """Fault approval-diubah: hash kiriman klien tidak cocok -> 409,
+    kartu tetap pending, lalu hash benar diterima."""
+    _enter_demo(demo_client)
+    body = demo_client.post(
+        "/api/chat", json={"text": "bandingkan harga Sony WF-1000XM5"}
+    ).json()
+    card = body["approval"]
+    wrong = demo_client.post(
+        f"/api/demo/approvals/{card['id']}/decide",
+        json={"approve": True, "content_hash": "0" * 64},
+    )
+    assert wrong.status_code == 409
+    assert "tidak cocok" in wrong.json()["error"]
+    still = demo_client.get(f"/api/demo/approvals/{card['id']}").json()["approval"]
+    assert still["status"] == "pending"
+    right = demo_client.post(
+        f"/api/demo/approvals/{card['id']}/decide",
+        json={"approve": True, "content_hash": card["content_hash"]},
+    )
+    assert right.status_code == 200
+    assert right.json()["status"] == "approved"

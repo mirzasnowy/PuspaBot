@@ -302,9 +302,13 @@ class ApprovalStore:
             rows = cur.fetchall()
         return [_approval_row(row) for row in rows]
 
-    def decide(self, approval_id: str, user_id, approve: bool) -> dict:
+    def decide(
+        self, approval_id: str, user_id, approve: bool, expected_content_hash: str | None = None
+    ) -> dict:
         """Setujui/tolak sekali. Isi yang berubah setelah kartu dibuat
-        membatalkan approval (hash tidak cocok -> 409)."""
+        membatalkan approval (hash tidak cocok -> 409). Hash yang
+        dikirim klien (isi yang ia lihat/setujui) wajib cocok dengan
+        hash tersimpan; tidak cocok = ditolak, kartu tetap pending."""
         card = self.get(approval_id, user_id)
         if card is None:
             raise ApprovalError("Kartu persetujuan tidak ditemukan.", status=404)
@@ -317,6 +321,13 @@ class ApprovalStore:
             raise ApprovalError(
                 "Isi kartu berubah sejak dibuat, jadi persetujuan dibatalkan. "
                 "Minta kartu baru dengan isi yang benar.",
+                status=409,
+            )
+        if expected_content_hash is not None and expected_content_hash != card["content_hash"]:
+            raise ApprovalError(
+                "Hash isi yang dikirim tidak cocok dengan kartu ini, jadi "
+                "keputusan ditolak dan kartu tetap menunggu. Isi yang "
+                "disetujui harus persis isi kartu.",
                 status=409,
             )
         if approve:
