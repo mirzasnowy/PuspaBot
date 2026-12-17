@@ -16,6 +16,7 @@ inventing a total.
 
 from __future__ import annotations
 
+import html as _html
 import json
 import os
 import re
@@ -299,11 +300,145 @@ def fetch_blibli(query: str) -> list[dict]:
     return parse_blibli(_get_json(url, {"Referer": "https://www.blibli.com/"}, timeout=15), query)
 
 
+
+_CRAWLER_UA = "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"
+_RP_RE = re.compile(r"Rp\s?([0-9][0-9.]{4,})")
+
+
+def _get_text(url: str, headers: dict | None = None, timeout: int = 15) -> str:
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": _UA,
+            "Accept": "text/html,application/xhtml+xml",
+            "Accept-Language": "id-ID,id;q=0.9,en;q=0.8",
+            **(headers or {}),
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read(3_000_000).decode("utf-8", "replace")
+
+
+def parse_html_cards(source: str, page: str, query: str, base: str) -> list[dict]:
+    """Product cards from a server-rendered search page.
+
+    Only anchors whose visible text matches the query and that carry an
+    Rp price in the same card chunk become offers. Nothing is invented:
+    title, price, and link all come from the page itself.
+    """
+    offers = []
+    seen = set()
+    for match in re.finditer(r'<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>', page, re.S | re.I):
+        href, inner = match.group(1), match.group(2)
+        chunk = page[match.start() : match.start() + 4000]
+        title = _html.unescape(re.sub(r"<[^>]+>", " ", inner))
+        title = re.sub(r"\s+", " ", title).strip()
+        if len(title) < 8 or not _relevant(query, title):
+            continue
+        price_match = _RP_RE.search(chunk)
+        if not price_match:
+            continue
+        price = _price_int(price_match.group(1))
+        if not price or price < 1000:
+            continue
+        url = urllib.parse.urljoin(base, _html.unescape(href))
+        if url in seen:
+            continue
+        seen.add(url)
+        free = "gratis ongkir" in chunk.lower() or "free shipping" in chunk.lower()
+        offer = _offer(source, title, price, url, None, free)
+        if offer:
+            offers.append(offer)
+    return offers
+
+
+def fetch_shopee_page(query: str) -> list[dict]:
+    url = "https://shopee.co.id/search?" + urllib.parse.urlencode(
+        {"keyword": query, "sortBy": "price", "order": "asc"}
+    )
+    page = _get_text(url, {"User-Agent": _CRAWLER_UA}, timeout=15)
+    return parse_html_cards("Shopee", page, query, "https://shopee.co.id")
+
+
+def fetch_blibli_page(query: str) -> list[dict]:
+    url = "https://www.blibli.com/cari/" + urllib.parse.quote(query)
+    page = _get_text(url, {"Referer": "https://www.blibli.com/"}, timeout=15)
+    return parse_html_cards("Blibli", page, query, "https://www.blibli.com")
+
+
+def parse_lazada(body: dict, query: str) -> list[dict]:
+    items = (((body or {}).get("mods") or {}).get("listItems")) or []
+    offers = []
+    for item in items:
+        price = _price_int(item.get("priceShow") or item.get("price"))
+        url = item.get("itemUrl") or item.get("productUrl")
+        if url and url.startswith("//"):
+            url = "https:" + url
+        offer = _offer(
+            "Lazada",
+            item.get("name"),
+            price,
+            url,
+            item.get("sellerName"),
+            bool(item.get("freeShipping")),
+        )
+        if offer and _relevant(query, offer["title"]):
+            offers.append(offer)
+    return offers
+
+
+def fetch_lazada(query: str) -> list[dict]:
+    url = "https://www.lazada.co.id/catalog/?" + urllib.parse.urlencode(
+        {"ajax": "true", "q": query, "sort": "priceasc"}
+    )
+    return parse_lazada(_get_json(url, timeout=15), query)
+
+
+def parse_bukalapak(body: dict, query: str) -> list[dict]:
+    offers = []
+    for item in (body or {}).get("data") or []:
+        price = _price_int(item.get("price"))
+        url = item.get("url")
+        if url and url.startswith("/"):
+            url = "https://www.bukalapak.com" + url
+        store = item.get("store") if isinstance(item.get("store"), dict) else {}
+        offer = _offer("Bukalapak", item.get("name"), price, url, store.get("name"))
+        if offer and _relevant(query, offer["title"]):
+            offers.append(offer)
+    return offers
+
+
+def fetch_bukalapak(query: str) -> list[dict]:
+    url = "https://api.bukalapak.com/products?" + urllib.parse.urlencode(
+        {"keywords": query, "per_page": "20", "sort_by": "price:asc"}
+    )
+    return parse_bukalapak(_get_json(url, timeout=15), query)
+
+
+def _chain(*fetchers):
+    def run(query: str) -> list[dict]:
+        errors = []
+        for fetcher in fetchers:
+            try:
+                offers = fetcher(query)
+                if offers:
+                    return offers
+                errors.append("empty")
+            except Exception as exc:
+                errors.append(type(exc).__name__)
+        raise RuntimeError(";".join(errors) or "unavailable")
+
+    return run
+
+
 _DIRECT = {
     "Tokopedia": fetch_tokopedia,
-    "Shopee": fetch_shopee,
-    "Blibli": fetch_blibli,
+    "Shopee": _chain(fetch_shopee, fetch_shopee_page),
+    "Blibli": _chain(fetch_blibli, fetch_blibli_page),
+    "Lazada": fetch_lazada,
+    "Bukalapak": fetch_bukalapak,
 }
+_SOURCES = ["Tokopedia", "Shopee", "Blibli", "Lazada", "Bukalapak"]
 
 
 def search_prices(query: str, environ=None) -> tuple[list[dict], dict]:
@@ -329,8 +464,8 @@ def search_prices(query: str, environ=None) -> tuple[list[dict], dict]:
             errors.append(f"direct:{type(exc).__name__}")
         return source, [], ";".join(errors) or "unavailable"
 
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        results = list(pool.map(one, ["Tokopedia", "Shopee", "Blibli"]))
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        results = list(pool.map(one, _SOURCES))
     offers, status = [], {}
     for source, found, how in results:
         status[source] = how
@@ -352,11 +487,11 @@ def price_reply(text: str, locale: str | None = None, environ=None) -> dict:
     if not offers:
         reply = (
             f"I could not fetch a live price for {query} from Tokopedia, "
-            "Shopee, or Blibli just now. I will not invent one. "
+            "Shopee, Blibli, Lazada, or Bukalapak just now. I will not invent one. "
             "Try again in a moment."
             if en
             else f"Harga live {query} belum bisa diambil dari Tokopedia, "
-            "Shopee, atau Blibli saat ini. Saya tidak akan mengarang. "
+            "Shopee, Blibli, Lazada, atau Bukalapak saat ini. Saya tidak akan mengarang. "
             "Coba lagi sebentar."
         )
         return {

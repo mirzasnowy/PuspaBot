@@ -92,3 +92,37 @@ def test_parse_blibli_backend_shape():
     }
     offers = parse_blibli(body, "Sony WF-1000XM5")
     assert offers[0]["url"].startswith("https://www.blibli.com/p/")
+
+
+def test_parse_html_cards_shopee_page():
+    from puspa.connectors.prices import parse_html_cards
+
+    page = (
+        '<a href="/Sony-WF-1000XM5-i.1.2"><div>Sony WF-1000XM5 Wireless '
+        "Earbuds</div><span>Rp3.299.000</span><span>Gratis Ongkir</span></a>"
+        '<a href="/lain"><div>Produk lain</div><span>Rp10.000</span></a>'
+    )
+    offers = parse_html_cards("Shopee", page, "Sony WF-1000XM5", "https://shopee.co.id")
+    assert len(offers) == 1
+    assert offers[0]["price_rp"] == 3299000
+    assert offers[0]["total_rp"] == 3299000
+    assert offers[0]["url"].startswith("https://shopee.co.id/Sony")
+
+
+def test_parse_lazada_and_bukalapak():
+    from puspa.connectors.prices import parse_bukalapak, parse_lazada
+
+    laz = parse_lazada(
+        {"mods": {"listItems": [{"name": "Sony WF-1000XM5", "priceShow": "Rp3.499.000",
+        "itemUrl": "//www.lazada.co.id/products/x.html", "sellerName": "Sony"}]}},
+        "Sony WF-1000XM5",
+    )
+    assert laz[0]["price_rp"] == 3499000
+    assert laz[0]["url"].startswith("https://www.lazada.co.id/")
+    buk = parse_bukalapak(
+        {"data": [{"name": "Sony WF-1000XM5", "price": 3199000,
+        "url": "/p/sony-wf-1000xm5", "store": {"name": "Toko A"}}]},
+        "Sony WF-1000XM5",
+    )
+    assert buk[0]["price_rp"] == 3199000
+    assert buk[0]["total_rp"] is None
