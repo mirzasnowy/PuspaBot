@@ -5,7 +5,7 @@ import pytest
 from puspa.workflow.composer import card_step
 from puspa.workflow.metrics import workflow_metrics
 from puspa.workflow.panel import card_step_html, panel_workflow_html, result_run_html
-from puspa.workflow.runner import activate_workflow, dry_run, executor_fixture, run_workflow
+from puspa.workflow.runner import activate_workflow, dry_run, run_workflow
 from puspa.workflow.templates import create_from_template
 
 
@@ -33,13 +33,15 @@ def test_workflow_metric_counts_runs_without_mixing(make_user, test_dsn, permiss
         dry_run_result=dry,
         dsn=test_dsn,
     )
-    run_workflow(workflow["id"], user_id=user_id, context=executor_fixture(), dsn=test_dsn)
+    # Live rekap tagihan gagal jujur (provider belum terhubung).
+    live = run_workflow(workflow["id"], user_id=user_id, dsn=test_dsn)
+    assert live["status"] == "failed"
     m = workflow_metrics(dsn=test_dsn)
     assert m["users_with_active_workflow"] == 1
-    # 2 jalan tercatat: 1 uji kering + 1 jalan nyata — keduanya selesai.
+    # 2 jalan tercatat: 1 uji kering selesai + 1 live gagal jujur.
     assert m["total_runs"] == 2
-    assert m["completed_runs_without_intervention"] == 2
-    assert m["percent_runs_without_intervention"] == 100.0
+    assert m["completed_runs_without_intervention"] == 1
+    assert m["percent_runs_without_intervention"] == 50.0
     assert m["active_user_status"] == "pending"  # butuh 5 pengguna uji
 
 

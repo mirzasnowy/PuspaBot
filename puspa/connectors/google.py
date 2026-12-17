@@ -190,7 +190,7 @@ class GoogleConnector:
         return self._post(
             "https://www.googleapis.com/calendar/v3/calendars/primary/events",
             {
-                "summaries": summary,
+                "summary": summary,
                 "start": {"dateTime": start},
                 "end": {"dateTime": completed_at},
                 "attendees": [{"email": p} for p in (attendees or [])],

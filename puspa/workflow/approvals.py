@@ -147,6 +147,12 @@ def decide(
                     "UPDATE workflow_approvals SET status = 'expired' WHERE id = %s RETURNING *",
                     (approval_id,),
                 )
+                cur.execute(
+                    "UPDATE workflow_runs SET status = 'failed',"
+                    " reason = 'persetujuan kedaluwarsa; aksi dibatalkan',"
+                    " completed_at = now() WHERE id = %s AND status = 'pending_approval'",
+                    (row["jalan_id"],),
+                )
                 row = cur.fetchone()
                 conn.commit()
                 raise ApprovalError("approval already expired (24h) - action cancelled")
@@ -154,6 +160,12 @@ def decide(
                 cur.execute(
                     "UPDATE workflow_approvals SET status = 'cancelled' WHERE id = %s RETURNING *",
                     (approval_id,),
+                )
+                cur.execute(
+                    "UPDATE workflow_runs SET status = 'failed',"
+                    " reason = 'isi aksi berubah; persetujuan batal',"
+                    " completed_at = now() WHERE id = %s AND status = 'pending_approval'",
+                    (row["jalan_id"],),
                 )
                 row = cur.fetchone()
                 conn.commit()
@@ -166,6 +178,13 @@ def decide(
                 (status_new, approval_id),
             )
             row = cur.fetchone()
+            if not approved:
+                cur.execute(
+                    "UPDATE workflow_runs SET status = 'failed',"
+                    " reason = 'persetujuan ditolak user; aksi dibatalkan',"
+                    " completed_at = now() WHERE id = %s AND status = 'pending_approval'",
+                    (row["jalan_id"],),
+                )
         conn.commit()
     return _row_approval(row)
 

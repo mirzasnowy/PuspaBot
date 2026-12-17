@@ -537,11 +537,45 @@ def tick(
             )
             observability_metrics.get_metrics().record_queue_age(oldest_s)
     for trigger in due_triggers:
+        if (trigger.schedule or "").startswith("alur:"):
+            # Workflow triggers are claimed+run by tick_workflow below
+            # with a per-owner live executor; claiming them here would
+            # advance their schedule and the workflow would never run.
+            continue
         run = run_trigger(
             trigger, sink=sink, dsn=dsn, now=now, budget=budget, kill_switch=kill_switch
         )
         if run is not None:
             result.append(_execute_run(run, turn_loop=turn_loop, dsn=dsn, now=now))
+    try:
+        from puspa.workflow.runner import tick_workflow
+
+        for entry in tick_workflow(dsn=dsn, now=now):
+            result.append(
+                {
+                    "trigger_id": entry["trigger_id"],
+                    "workflow_id": entry["workflow_id"],
+                    "missed": entry["missed"],
+                    "job": {"job": "workflow", "status": entry["run"].get("status")},
+                    "run": entry["run"],
+                }
+            )
+    except Exception as exc:
+        # Workflow surface disabled is an honest no-op; a real
+        # failure must not kill the tick but stays visible.
+        if type(exc).__name__ == "FeatureDisabledError":
+            pass
+        else:
+            result.append(
+                {
+                    "trigger_id": None,
+                    "job": {
+                        "job": "workflow",
+                        "status": "failed",
+                        "error": f"{type(exc).__name__}: {exc}",
+                    },
+                }
+            )
     if curriculum is not None:
         try:
             from puspa.scheduler.curriculum import run_curriculum_tick

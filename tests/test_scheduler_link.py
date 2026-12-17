@@ -5,7 +5,7 @@ idempotensi."""
 
 from datetime import UTC, datetime
 
-from puspa.workflow.runner import activate_workflow, dry_run, executor_fixture, tick_workflow
+from puspa.workflow.runner import activate_workflow, dry_run, tick_workflow
 from puspa.workflow.templates import create_from_template
 from puspa.workflow.triggers import save_to_scheduler
 
@@ -38,14 +38,14 @@ def test_tick_runs_scheduled_workflow_and_shifts_to_next_month(
     make_user, test_dsn, permission_user_penuh
 ):
     _user_id, workflow, trigger = _workflow_bill_active(make_user, test_dsn, permission_user_penuh)
-    result = tick_workflow(
-        context=executor_fixture(), dsn=test_dsn, now=datetime(2026, 11, 25, 7, 5, tzinfo=UTC)
-    )
+    result = tick_workflow(dsn=test_dsn, now=datetime(2026, 11, 25, 7, 5, tzinfo=UTC))
     assert len(result) == 1
     assert result[0]["workflow_id"] == str(workflow["id"])
     assert result[0]["missed"] is False
-    # Jalan alur tercatat (berhenti di siapkan bayar -> menunggu persetujuan).
-    assert result[0]["run"]["status"] == "pending_approval"
+    # Jalan alur tercatat; live tagihan belum tersedia -> gagal jujur,
+    # bukan pending persetujuan dari angka fixture.
+    assert result[0]["run"]["status"] == "failed"
+    assert "belum tersedia" in result[0]["run"]["reason"]
     # Jadwal berikutnya = 25 Desember (bukan 26 November / +1 hari).
     from puspa.db import connect as _db_connect
 
@@ -60,8 +60,8 @@ def test_tick_idempotent_does_not_run_twice(make_user, test_dsn, permission_user
         make_user, test_dsn, permission_user_penuh
     )
     now = datetime(2026, 11, 25, 7, 5, tzinfo=UTC)
-    assert len(tick_workflow(context=executor_fixture(), dsn=test_dsn, now=now)) == 1
-    assert tick_workflow(context=executor_fixture(), dsn=test_dsn, now=now) == []
+    assert len(tick_workflow(dsn=test_dsn, now=now)) == 1
+    assert tick_workflow(dsn=test_dsn, now=now) == []
 
 
 def test_missed_tick_runs_once_and_is_reported(make_user, test_dsn, permission_user_penuh):
@@ -70,7 +70,6 @@ def test_missed_tick_runs_once_and_is_reported(make_user, test_dsn, permission_u
     )
     # Host "mati" 2 hari: bangun 27 Nov — pemicu 25 Nov terlewat.
     result = tick_workflow(
-        context=executor_fixture(),
         dsn=test_dsn,
         now=datetime(2026, 11, 27, 7, 5, tzinfo=UTC),
         missed=True,
@@ -80,7 +79,6 @@ def test_missed_tick_runs_once_and_is_reported(make_user, test_dsn, permission_u
     # Dijalankan sekali (bukan berkali-kali): tick terlewat kedua kosong.
     assert (
         tick_workflow(
-            context=executor_fixture(),
             dsn=test_dsn,
             now=datetime(2026, 11, 27, 7, 6, tzinfo=UTC),
             missed=True,

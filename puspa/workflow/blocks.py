@@ -235,14 +235,45 @@ def block_definition(name: str) -> dict:
     return BLOCKS[name]
 
 
+def _is_reference(value) -> bool:
+    return isinstance(value, str) and value.startswith("{") and value.endswith("}")
+
+
 def validate_inputs(name: str, inputs: dict) -> list[str]:
-    """Periksa masukan langkah terhadap skema blok. Kembalikan daftar
-    field yang hilang (kosong = lolos). Tipe nilai tidak dicek di sini
-    (nilai datang dari data alur, dicek lagi saat jalan)."""
+    """Periksa masukan langkah terhadap skema blok: field wajib ada,
+    tidak ada field asing, tipe literal cocok (referensi ``{blok.field}``
+    dari hasil langkah sebelumnya selalu boleh, dicek saat jalan).
+    Kembalikan daftar masalah (kosong = lolos)."""
     definition = block_definition(name)
     if not isinstance(inputs, dict):
         return ["masukan harus objek"]
-    return [f for f in definition["inputs"] if f not in inputs]
+    problems = [f for f in definition["inputs"] if f not in inputs]
+    problems += [
+        f"masukan asing {key!r} untuk blok {name}"
+        for key in inputs
+        if key not in definition["inputs"]
+    ]
+    for field_name, field_type in definition["inputs"].items():
+        if field_name not in inputs:
+            continue
+        value = inputs[field_name]
+        if _is_reference(value):
+            continue
+        ok = True
+        if field_type in ("text", "choice", "date"):
+            ok = isinstance(value, str)
+        elif field_type in ("money", "number"):
+            ok = isinstance(value, (int, float)) and not isinstance(value, bool)
+            if ok and field_type == "money" and value < 0:
+                problems.append(f"masukan {field_name!r} tidak boleh negatif")
+                continue
+        elif field_type == "boolean":
+            ok = isinstance(value, bool)
+        elif field_type == "items":
+            ok = isinstance(value, list)
+        if not ok:
+            problems.append(f"masukan {field_name!r} harus tipe {field_type}")
+    return problems
 
 
 def validate_step(step: dict) -> list[str]:
