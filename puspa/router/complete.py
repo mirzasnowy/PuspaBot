@@ -274,8 +274,8 @@ def proxy_for_url(url: str | None) -> str | None:
         if host in ("localhost", "127.0.0.1", "::1"):
             return None
         no_proxy = os.environ.get("NO_PROXY") or os.environ.get("no_proxy") or ""
-        for entry in no_proxy.split(","):
-            entry = entry.strip().lower().lstrip(".")
+        for raw_entry in no_proxy.split(","):
+            entry = raw_entry.strip().lower().lstrip(".")
             if not entry or entry.startswith("["):
                 continue
             if host == entry or host.endswith("." + entry):

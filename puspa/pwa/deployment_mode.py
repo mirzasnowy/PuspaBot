@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from enum import Enum
+from enum import StrEnum
 
 __all__ = [
     "Capabilities",
@@ -37,7 +37,7 @@ __all__ = [
 ]
 
 
-class DeploymentMode(str, Enum):
+class DeploymentMode(StrEnum):
     PRIVATE = "private"
     SHOWCASE = "showcase"
     HOSTED = "hosted"
@@ -107,9 +107,11 @@ def resolve_deployment_mode(
     if demo_mode is None:
         demo_mode = _env_flag(env, "PUSPA_DEMO_MODE")
     if serve_mode is None:
-        serve_mode = str(
-            (env if env is not None else os.environ).get("PUSPA_SERVE_MODE", "")
-        ).strip().lower()
+        serve_mode = (
+            str((env if env is not None else os.environ).get("PUSPA_SERVE_MODE", ""))
+            .strip()
+            .lower()
+        )
     if demo_mode or is_demo_user:
         return DeploymentMode.SHOWCASE
     if serve_mode == "hosted":
@@ -173,9 +175,7 @@ def startup_config_problems(
     environ = env if env is not None else os.environ
     mode = resolve_deployment_mode(demo_mode=demo_mode, serve_mode=serve_mode, env=env)
     problems: list[str] = []
-    if mode is DeploymentMode.SHOWCASE and _env_flag(
-        environ, "PUSPA_BYOK_ALLOW_LOCAL_BASE_URL"
-    ):
+    if mode is DeploymentMode.SHOWCASE and _env_flag(environ, "PUSPA_BYOK_ALLOW_LOCAL_BASE_URL"):
         problems.append(
             "FATAL: PUSPA_DEMO_MODE (showcase) bersama "
             "PUSPA_BYOK_ALLOW_LOCAL_BASE_URL=1 mematikan guard SSRF "

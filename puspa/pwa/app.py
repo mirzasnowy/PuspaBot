@@ -29,7 +29,13 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import (
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+    StreamingResponse,
+)
 from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader
 
@@ -165,8 +171,10 @@ def create_app(
     from puspa.pwa import demo_backend
 
     app.state.demo_mode = demo_backend.demo_mode_enabled()
-    app.state.demo_user_ids: set[str] = set()
-    app.state.non_demo_user_ids: set[str] = set()
+    demo_user_ids: set[str] = set()
+    app.state.demo_user_ids = demo_user_ids
+    non_demo_user_ids: set[str] = set()
+    app.state.non_demo_user_ids = non_demo_user_ids
     app.state.chat_store = demo_backend.ChatStore(app.state.dsn)
     app.state.approval_store = demo_backend.ApprovalStore(app.state.dsn)
     app.state.demo_rate_limiter = demo_backend.RateLimiter(
@@ -408,7 +416,7 @@ def create_app(
                 return False
             created = row[0]
             if isinstance(created, str):
-                created = datetime.fromisoformat(created.replace("Z", "+00:00"))
+                created = datetime.fromisoformat(created)
             if created.tzinfo is None:
                 created = created.replace(tzinfo=UTC)
             try:
@@ -606,8 +614,11 @@ def create_app(
     @app.middleware("http")
     async def _demo_guard_and_security_headers(request: Request, call_next):
         user_id = user(request)
-        if user_id and _is_demo(user_id) and not _capabilities(user_id).can_operator_admin and not _demo_path_allowed(
-            request.method, request.url.path
+        if (
+            user_id
+            and _is_demo(user_id)
+            and not _capabilities(user_id).can_operator_admin
+            and not _demo_path_allowed(request.method, request.url.path)
         ):
             response = JSONResponse(
                 {
@@ -1150,9 +1161,7 @@ def create_app(
                     # (shell lama dari cache SW) UI wajib menunggu
                     # /health + /api/demo/status, bukan menebak.
                     "deployment_mode": _capabilities(ctx.get("user_id")).mode.value,
-                    "byok_storage_enabled": _capabilities(
-                        ctx.get("user_id")
-                    ).can_store_byok_key,
+                    "byok_storage_enabled": _capabilities(ctx.get("user_id")).can_store_byok_key,
                 },
             }
             payload = (
@@ -1201,9 +1210,7 @@ def create_app(
     # -- demo entry: stranger masuk satu klik tanpa Google -------------
     def _demo_start(request: Request):
         if not app.state.demo_mode:
-            return JSONResponse(
-                {"error": "Mode demo tidak aktif di server ini."}, status_code=404
-            )
+            return JSONResponse({"error": "Mode demo tidak aktif di server ini."}, status_code=404)
         client_ip = _client_ip(request)
         if not app.state.demo_rate_limiter.allow(client_ip):
             return JSONResponse(
@@ -1265,7 +1272,7 @@ def create_app(
             {"demo": True, "simulated": True, "text": "Sesi demo dimulai."},
         )
         if "application/json" in request.headers.get("accept", ""):
-            response = JSONResponse({"ok": True, "redirect": "/chat", "demo": True})
+            response: Response = JSONResponse({"ok": True, "redirect": "/chat", "demo": True})
         else:
             response = RedirectResponse("/chat", status_code=303)
         response.set_cookie(
@@ -1289,20 +1296,18 @@ def create_app(
         membuat user/sesi demo. Tanpa JavaScript, tombol manual
         yang sama tetap bekerja."""
         if not app.state.demo_mode:
-            return JSONResponse(
-                {"error": "Mode demo tidak aktif di server ini."}, status_code=404
-            )
+            return JSONResponse({"error": "Mode demo tidak aktif di server ini."}, status_code=404)
         if user(request):
             return RedirectResponse("/chat", status_code=303)
         html = (
-            "<!doctype html><html lang=\"id\"><head><meta charset=\"utf-8\">"
-            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+            '<!doctype html><html lang="id"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
             "<title>Masuk Mode Demo — PuspaBot</title></head><body>"
             "<main><h1>Mode Demo — data simulasi</h1>"
             "<p>Kamu akan masuk sebagai tamu demo tanpa akun Google dan "
             "tanpa API key. Data demo diberi label simulasi yang jelas.</p>"
-            "<form id=\"demo-start\" method=\"post\" action=\"/demo/start\">"
-            "<button type=\"submit\">Masuk Mode Demo</button></form>"
+            '<form id="demo-start" method="post" action="/demo/start">'
+            '<button type="submit">Masuk Mode Demo</button></form>'
             "<script>document.getElementById('demo-start').submit();</script>"
             "</main></body></html>"
         )
@@ -1365,7 +1370,6 @@ def create_app(
             ],
             "schema_error": app.state.demo_schema_error,
         }
-
 
     # -- auth password instance privat ----------------------------------
     # Argon2id sudah ada di puspa.accounts.ports (create_user /
@@ -1452,9 +1456,7 @@ def create_app(
             from urllib.parse import urlparse
 
             if urlparse(origin).netloc != request.headers.get("host", ""):
-                return JSONResponse(
-                    {"ok": False, "error": "Origin tidak cocok."}, status_code=403
-                )
+                return JSONResponse({"ok": False, "error": "Origin tidak cocok."}, status_code=403)
         client_ip = _client_ip(request)
         if not app.state.auth_rate_limiter.allow(client_ip):
             return JSONResponse(
@@ -1463,9 +1465,7 @@ def create_app(
                     "error": "Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.",
                 },
                 status_code=429,
-                headers={
-                    "Retry-After": str(app.state.auth_rate_limiter.retry_after(client_ip))
-                },
+                headers={"Retry-After": str(app.state.auth_rate_limiter.retry_after(client_ip))},
             )
         return None
 
@@ -1529,9 +1529,7 @@ def create_app(
             )
         email, password = await _auth_credentials(request)
         if not _valid_email(email):
-            return JSONResponse(
-                {"ok": False, "error": "Email tidak valid."}, status_code=400
-            )
+            return JSONResponse({"ok": False, "error": "Email tidak valid."}, status_code=400)
         if not 10 <= len(password) <= 256:
             return JSONResponse(
                 {"ok": False, "error": "Password minimal 10 karakter."},
@@ -1604,9 +1602,7 @@ def create_app(
         from puspa.accounts.ports import AuthError, authenticate
 
         try:
-            user_id = await run_in_threadpool(
-                authenticate, email, password, dsn=app.state.dsn
-            )
+            user_id = await run_in_threadpool(authenticate, email, password, dsn=app.state.dsn)
         except AuthError:
             return JSONResponse(
                 {"ok": False, "error": "Email atau password salah."}, status_code=401
@@ -2167,7 +2163,9 @@ def create_app(
                 return JSONResponse({"error": str(exc)}, status_code=400)
             attachments.append(attachment.to_public_dict())
         if not text.strip() and not attachments:
-            return JSONResponse({"error": "Pesan kosong. Tulis pesan dulu, lalu kirim."}, status_code=400)
+            return JSONResponse(
+                {"error": "Pesan kosong. Tulis pesan dulu, lalu kirim."}, status_code=400
+            )
         from starlette.concurrency import run_in_threadpool
 
         return await run_in_threadpool(_chat_turn, user_id, text, attachments)
@@ -2197,7 +2195,9 @@ def create_app(
             form = await request.form()
             text = str(form.get("text") or "")
         if not text.strip():
-            return JSONResponse({"error": "Pesan kosong. Tulis pesan dulu, lalu kirim."}, status_code=400)
+            return JSONResponse(
+                {"error": "Pesan kosong. Tulis pesan dulu, lalu kirim."}, status_code=400
+            )
 
         import queue
         import threading
@@ -2469,8 +2469,7 @@ def create_app(
             return JSONResponse(
                 {
                     "error": (
-                        f"Kartu ini sudah diputuskan ({item.get('status')}) "
-                        "dan tidak bisa diubah."
+                        f"Kartu ini sudah diputuskan ({item.get('status')}) dan tidak bisa diubah."
                     )
                 },
                 status_code=409,

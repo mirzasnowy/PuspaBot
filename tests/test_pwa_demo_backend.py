@@ -14,9 +14,9 @@ from fastapi.testclient import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "demo"))
 
-from mock_provider_server import MockProviderServer  # noqa: E402
+from mock_provider_server import MockProviderServer
 
-from puspa.pwa.app import create_app  # noqa: E402
+from puspa.pwa.app import create_app
 
 
 @pytest.fixture
@@ -99,9 +99,7 @@ def test_chat_without_key_is_honest(demo_client):
 
 def test_demo_replay_price_approval_approve_changes_state(demo_client):
     _enter_demo(demo_client)
-    resp = demo_client.post(
-        "/api/chat", json={"text": "bandingkan harga Sony WF-1000XM5"}
-    )
+    resp = demo_client.post("/api/chat", json={"text": "bandingkan harga Sony WF-1000XM5"})
     body = resp.json()
     assert body["demo"] is True and body["simulated"] is True
     assert "Mode Demo — data simulasi" in body["reply"]["text"]
@@ -117,16 +115,12 @@ def test_demo_replay_price_approval_approve_changes_state(demo_client):
     assert card["amount_rp"] == 3_517_000
     assert len(card["content_hash"]) == 64
 
-    decided = demo_client.post(
-        f"/api/demo/approvals/{card['id']}/decide", json={"approve": True}
-    )
+    decided = demo_client.post(f"/api/demo/approvals/{card['id']}/decide", json={"approve": True})
     assert decided.status_code == 200
     assert decided.json()["status"] == "approved"
     assert decided.json()["approval"]["execution"]["money_moved"] is False
     # Keputusan final: tidak bisa diputuskan ulang.
-    again = demo_client.post(
-        f"/api/demo/approvals/{card['id']}/decide", json={"approve": False}
-    )
+    again = demo_client.post(f"/api/demo/approvals/{card['id']}/decide", json={"approve": False})
     assert again.status_code == 409
     # Tercatat di audit dan rantai utuh.
     verify = demo_client.get("/api/audit/verify").json()
@@ -145,9 +139,7 @@ def test_demo_replay_bills_approval_reject_changes_state(demo_client):
     assert bills["PDAM"]["change_percent"] == 34
     card = body["approval"]
     # Jalur approval lama (/api/persetujuan) juga memutuskan kartu demo.
-    decided = demo_client.post(
-        f"/api/persetujuan/{card['id']}", data={"approve": "tidak"}
-    )
+    decided = demo_client.post(f"/api/persetujuan/{card['id']}", data={"approve": "tidak"})
     assert decided.status_code == 200
     assert decided.json()["status"] == "rejected"
     fetched = demo_client.get(f"/api/demo/approvals/{card['id']}").json()["approval"]
@@ -345,9 +337,7 @@ def test_decide_with_wrong_content_hash_is_rejected_and_stays_pending(demo_clien
     """Fault approval-diubah: hash kiriman klien tidak cocok -> 409,
     kartu tetap pending, lalu hash benar diterima."""
     _enter_demo(demo_client)
-    body = demo_client.post(
-        "/api/chat", json={"text": "bandingkan harga Sony WF-1000XM5"}
-    ).json()
+    body = demo_client.post("/api/chat", json={"text": "bandingkan harga Sony WF-1000XM5"}).json()
     card = body["approval"]
     wrong = demo_client.post(
         f"/api/demo/approvals/{card['id']}/decide",

@@ -29,27 +29,21 @@
 #              are OS-sensitive (PEP 668 on Linux, the `py` launcher
 #              and `.cmd` shims on Windows), so a Linux-only run
 #              proves nothing about the other two.
-#   sandbox  — the live container + Chromium tests that can never run
-#              on the dev VM (its kernel rejects container namespaces):
-#              the 4 live tests in tests/test_sandbox.py, the Docker
-#              backend conformance tests in
-#              tests/test_computer_backends.py, and the Chromium reader
-#              test in tests/test_readers.py. Runs on ubuntu-24.04,
-#              whose runner image ships Docker (actions/runner-images);
-#              the lane builds infra/sandbox.Dockerfile first, because
-#              the runner's default image (puspa-sandbox:3.12-local)
-#              is built locally on the dev VM and is on no registry,
-#              and installs Chromium with `playwright install
-#              --with-deps chromium`. It also builds the deploy image
-#              (Dockerfile, E-05) and runs the image smoke test in
-#              tests/test_image_smoke.py, which runs that image and
-#              checks /app serves the React bundle. A final step
-#              parses the JUnit XML and fails the lane if any of those
-#              live tests skipped, so a broken image or browser can
-#              never silently turn the lane back into skips. Needs the
-#              same Postgres service as the test lane, because the
-#              shared tests/conftest.py fixture creates schemas for
-#              every test file in this directory.
+#   sandbox  — re-scoped for the public repo (split-public-private.md):
+#              the container sandbox, its tests
+#              (tests/test_sandbox.py, tests/test_computer_backends.py,
+#              tests/test_image_smoke.py) and infra/sandbox.Dockerfile
+#              are private and do not exist in this repo, so the public
+#              lane runs only the live Chromium reader test in
+#              tests/test_readers.py, installing Chromium with
+#              `playwright install --with-deps chromium`. A final step
+#              parses the JUnit XML and fails the lane if that live
+#              test skipped, so a broken browser can never silently
+#              turn the lane back into skips. Needs the same Postgres
+#              service as the test lane, because the shared
+#              tests/conftest.py fixture creates schemas for every
+#              test file in this directory. The job id stays `sandbox`
+#              so the aggregate gate below is unchanged.
 #   checks   — dependency-light checks that need no database: the
 #              file-size ratchet, the blind-except ratchet (E-20) and
 #              the bandit baseline ratchet (E-20), plus the docs-drift
@@ -81,9 +75,7 @@
 # construction — YAML validated, every referenced command checked
 # (including the checks lane, which installs the pytest and PyYAML it
 # actually runs) — and its first real run happens on GitHub. That
-# applies to the sandbox lane too: Docker on the ubuntu-24.04 runner
-# is verified against the runner image (actions/runner-images), but
-# the lane itself has never run on GitHub yet.
+# applies to the sandbox lane too: it has never run on GitHub yet.
 
 name: CI
 
@@ -319,7 +311,7 @@ jobs:
         run: python -m pytest tests/test_npm_wrapper.py -v
 
   sandbox:
-    name: Sandbox + Chromium (live containers)
+    name: Chromium reader (live, public re-scope)
     needs: changes
     if: needs.changes.outputs.python == 'true'
     runs-on: ubuntu-24.04
@@ -350,8 +342,7 @@ jobs:
 
       - name: Install dependencies
         # requirements.txt already pins playwright (the Chromium
-        # reader test drives it); nothing extra is needed for Docker,
-        # which ships in the ubuntu-24.04 runner image.
+        # reader test drives it).
         run: python -m pip install -r requirements.txt
 
       - name: Install psql client
@@ -363,37 +354,14 @@ jobs:
         run: |
           # The suite connects as role root over TCP; create that role
           # and the test database as the service superuser, then apply
-          # the schema with the migration runner (E-08: the old
-          # infra/schema_core.sql setup script is gone; the runner is
-          # the only schema path now).
+          # the schema with the migration runner (the only schema
+          # path now).
           psql "host=localhost user=postgres dbname=postgres" -c "CREATE ROLE root LOGIN SUPERUSER;" -c "CREATE DATABASE puspa_test OWNER root;"
           # Same as the test lane: the suite connects as role root
           # over TCP, so give that role the same throwaway password
           # as the service superuser.
           psql "host=localhost user=postgres dbname=postgres" -c "ALTER ROLE root WITH PASSWORD 'puspa-ci-test';"
           python -m puspa.migrations up
-
-      - name: Build the sandbox image
-        run: |
-          # The runner's default image (puspa-sandbox:3.12-local) is
-          # built locally on the dev VM with `docker import` and is on
-          # no registry, so without this step check_available() stays
-          # False and the live tests would skip here too.
-          # infra/sandbox.Dockerfile rebuilds the same image from the
-          # public python:3.12-slim base (stock CPython only).
-          docker build -f infra/sandbox.Dockerfile -t puspa-sandbox:3.12-local .
-          docker run --rm puspa-sandbox:3.12-local /usr/bin/python3.12 -c 'print("sandbox-image-ok")'
-
-      - name: Build the deploy image
-        env:
-          DOCKER_BUILDKIT: "1"
-        run: |
-          # E-05: the deploy image (Dockerfile) builds the React SPA
-          # in its Node stage and copies dist into the runtime stage.
-          # The image smoke test below runs this image and checks
-          # /app serves the React bundle. The build installs the full
-          # requirements.txt (torch included), so it takes minutes.
-          docker build -t puspa:local .
 
       - name: Install Chromium for Playwright
         run: |
@@ -402,35 +370,21 @@ jobs:
           # still skips honestly on a host without one.
           python -m playwright install --with-deps chromium
 
-      - name: Run the live container + Chromium tests
-        run: python -m pytest tests/test_sandbox.py tests/test_computer_backends.py tests/test_readers.py tests/test_image_smoke.py -v --junitxml=sandbox-tests.xml
+      - name: Run the live Chromium reader tests
+        run: python -m pytest tests/test_readers.py -v --junitxml=sandbox-tests.xml
 
       - name: Fail if a live test skipped
         run: |
           # A skip here means the lane is not doing its job (missing
-          # image, dead daemon, missing browser). The lane must fail
-          # loudly instead of going green on skips.
+          # browser). The lane must fail loudly instead of going
+          # green on skips.
           python - <<'EOF'
           import sys
           import xml.etree.ElementTree as ET
 
           LIVE_TESTS = [
-              "test_run_print_ok_in_container",
-              "test_failed_run_code_still_returns_result_not_unavailable",
-              "test_run_network_to_domain_outside_allowlist_rejected",
-              "test_run_cannot_write_to_host",
               "test_playwright_reader_reads_test_site_when_browser_exists",
-              "test_image_smoke_live",
           ]
-
-          # Two docker conformance tests skip by design even on a
-          # Docker host (the backend has no persistent filesystem,
-          # so sync is refused, not exercised); every other [docker]
-          # test must run.
-          DOCKER_SYNC_SKIPS = {
-              "test_sync_write_read_roundtrip[docker]",
-              "test_sync_write_outside_scope_is_refused[docker]",
-          }
 
           tree = ET.parse("sandbox-tests.xml")
           cases = {
@@ -444,18 +398,11 @@ jobs:
                   problems.append(f"missing (not collected): {name}")
               elif case.find("skipped") is not None:
                   problems.append(f"skipped: {name}")
-          for name, case in cases.items():
-              if (
-                  name.endswith("[docker]")
-                  and name not in DOCKER_SYNC_SKIPS
-                  and case.find("skipped") is not None
-              ):
-                  problems.append(f"skipped: docker backend conformance {name}")
           if problems:
               print("sandbox lane: the live tests must RUN, not skip:")
               print("\n".join(f"  - {item}" for item in problems))
               sys.exit(1)
-          print("sandbox lane: all live container + Chromium tests ran (none skipped)")
+          print("sandbox lane: the live Chromium reader test ran (not skipped)")
           EOF
 
   checks:
@@ -475,7 +422,8 @@ jobs:
         # test_docs_drift.py imports puspa.ledger, which needs psycopg
         # installed but opens no connection; the ledger import chain
         # also reaches puspa.vault, which needs cryptography, and the
-        # accounts ports, which need argon2. The ratchet tests need
+        # accounts ports, which need argon2, and puspa.policy,
+        # which needs httpx (pinned as in requirements.txt). The ratchet tests need
         # only the standard library plus the tools they shell out to: the blind-except ratchet runs the ruff
         # binary and the bandit baseline ratchet runs bandit (E-20,
         # plan section 9.5; both pinned to the versions in
@@ -484,7 +432,7 @@ jobs:
         # workflow file below. (Before 18 Nov 2026 this step installed
         # only psycopg, so the lane would have failed on GitHub with
         # "No module named pytest" / "No module named yaml".)
-        run: python -m pip install "pytest==9.2.0" "psycopg[binary]==3.3.9" "pyyaml==6.0.3" "ruff==0.17.5" "bandit==1.8.6" "cryptography==50.0.2" "argon2-cffi==25.1.0"
+        run: python -m pip install "pytest==9.2.0" "psycopg[binary]==3.3.9" "pyyaml==6.0.3" "ruff==0.17.5" "bandit==1.8.6" "cryptography==50.0.2" "argon2-cffi==25.1.0" "httpx==0.28.1"
 
       - name: Run the ratchet and drift tests
         run: python -m pytest tests/test_file_size_ratchet.py tests/test_blind_except_ratchet.py tests/test_bandit_baseline.py tests/test_docs_drift.py --noconftest -q

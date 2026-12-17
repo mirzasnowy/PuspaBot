@@ -54,8 +54,14 @@ SHOWCASE_NO_KEY_REPLY = (
 #: di payload; dipakai sebagai konteks dasar chat dan ditampilkan UI.
 DEMO_MEMORY_FACTS = [
     {"category": "Preferensi", "text": "Selalu utamakan official store saat belanja online."},
-    {"category": "Fakta", "text": "Batas belanja otomatis Rp0 — semua pembayaran butuh persetujuan."},
-    {"category": "Kebiasaan", "text": "Peringatkan bila tagihan naik lebih dari 20% dari bulan lalu."},
+    {
+        "category": "Fakta",
+        "text": "Batas belanja otomatis Rp0 — semua pembayaran butuh persetujuan.",
+    },
+    {
+        "category": "Kebiasaan",
+        "text": "Peringatkan bila tagihan naik lebih dari 20% dari bulan lalu.",
+    },
     {"category": "Konteks", "text": "Domisili Tangerang."},
 ]
 
@@ -96,19 +102,27 @@ class RateLimiter:
 # ---------------------------------------------------------------- schema
 
 _SCHEMA = (
-    "CREATE TABLE IF NOT EXISTS pwa_chat_messages ("
-    " id TEXT PRIMARY KEY, user_id TEXT NOT NULL, sender TEXT NOT NULL,"
-    " text TEXT NOT NULL, created_at REAL NOT NULL, meta_json TEXT NOT NULL DEFAULT '{}')",
-    "CREATE INDEX IF NOT EXISTS pwa_chat_messages_user_idx"
-    " ON pwa_chat_messages (user_id, created_at)",
-    "CREATE TABLE IF NOT EXISTS pwa_demo_users ("
-    " user_id TEXT PRIMARY KEY, created_at REAL NOT NULL)",
-    "CREATE TABLE IF NOT EXISTS pwa_demo_approvals ("
-    " id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL,"
-    " target TEXT NOT NULL, amount_rp INTEGER, content_json TEXT NOT NULL,"
-    " content_hash TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',"
-    " created_at REAL NOT NULL, decided_at REAL, execution_json TEXT,"
-    " simulated INTEGER NOT NULL DEFAULT 1, demo INTEGER NOT NULL DEFAULT 1)",
+    (
+        "CREATE TABLE IF NOT EXISTS pwa_chat_messages ("
+        " id TEXT PRIMARY KEY, user_id TEXT NOT NULL, sender TEXT NOT NULL,"
+        " text TEXT NOT NULL, created_at REAL NOT NULL, meta_json TEXT NOT NULL DEFAULT '{}')"
+    ),
+    (
+        "CREATE INDEX IF NOT EXISTS pwa_chat_messages_user_idx"
+        " ON pwa_chat_messages (user_id, created_at)"
+    ),
+    (
+        "CREATE TABLE IF NOT EXISTS pwa_demo_users ("
+        " user_id TEXT PRIMARY KEY, created_at REAL NOT NULL)"
+    ),
+    (
+        "CREATE TABLE IF NOT EXISTS pwa_demo_approvals ("
+        " id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL,"
+        " target TEXT NOT NULL, amount_rp INTEGER, content_json TEXT NOT NULL,"
+        " content_hash TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',"
+        " created_at REAL NOT NULL, decided_at REAL, execution_json TEXT,"
+        " simulated INTEGER NOT NULL DEFAULT 1, demo INTEGER NOT NULL DEFAULT 1)"
+    ),
 )
 
 
@@ -201,7 +215,9 @@ class ChatStore:
         }
         if meta:
             message.update(meta)
-        stored_meta = {k: v for k, v in message.items() if k not in ("id", "sender", "text", "created_at")}
+        stored_meta = {
+            k: v for k, v in message.items() if k not in ("id", "sender", "text", "created_at")
+        }
         with _connect(self.dsn) as conn:
             with conn.cursor() as cur:
                 cur.execute(
@@ -324,7 +340,10 @@ class ApprovalStore:
                     ),
                 )
             conn.commit()
-        return self.get(approval_id, user_id)
+        card = self.get(approval_id, user_id)
+        if card is None:  # baris baru saja ditulis; hilang = bug nyata
+            raise ApprovalError("Kartu persetujuan tidak ditemukan.", status=500)
+        return card
 
     def get(self, approval_id: str, user_id) -> dict | None:
         self._ensure()
@@ -438,7 +457,10 @@ class ApprovalStore:
             conn.commit()
         if not changed:
             raise ApprovalError("Kartu ini sudah diputuskan.", status=409)
-        return self.get(approval_id, user_id)
+        card = self.get(approval_id, user_id)
+        if card is None:  # baris baru saja ditulis; hilang = bug nyata
+            raise ApprovalError("Kartu persetujuan tidak ditemukan.", status=500)
+        return card
 
 
 def _approval_row(row) -> dict:
@@ -543,10 +565,10 @@ def price_replay() -> dict:
         f"[{DEMO_LABEL}] Perbandingan Sony WF-1000XM5 dari official store "
         f"(sesuai preferensimu):\n"
         f"• Tokopedia: {_rp(3_699_000)} (total {_rp(3_699_000)})\n"
-        f"• Shopee: {_rp(3_549_000)}, voucher −{_rp(32_000)}, total {_rp(3_517_000)} — termurah\n"
+        f"• Shopee: {_rp(3_549_000)}, voucher -{_rp(32_000)}, total {_rp(3_517_000)} — termurah\n"
         f"• Blibli: {_rp(3_899_000)} — di atas anggaran, dikeluarkan\n\n"
-        "Ini data simulasi, bukan harga live, jadi verdict-nya \"Perlu "
-        "pemeriksaan\", bukan \"terverifikasi\". Saya siapkan kartu persetujuan "
+        'Ini data simulasi, bukan harga live, jadi verdict-nya "Perlu '
+        'pemeriksaan", bukan "terverifikasi". Saya siapkan kartu persetujuan '
         f"untuk pembelian di Shopee senilai {_rp(3_517_000)}; tidak ada yang "
         "dibeli sebelum kamu menyetujui, dan persetujuan pun hanya simulasi "
         "(batas belanja otomatis Rp0)."
@@ -744,9 +766,14 @@ def audit_tamper_test(dsn, user_id) -> dict:
     events = ledger.events(task_id)
     if len(events) < 2:
         # Rantai butuh isi untuk diuji: catat dua entri demo berlabel.
-        audit_append(dsn, user_id, "user_message", {"demo": True, "simulated": True, "text": "uji audit"})
         audit_append(
-            dsn, user_id, "agent_message", {"demo": True, "simulated": True, "text": "rantai siap diuji"}
+            dsn, user_id, "user_message", {"demo": True, "simulated": True, "text": "uji audit"}
+        )
+        audit_append(
+            dsn,
+            user_id,
+            "agent_message",
+            {"demo": True, "simulated": True, "text": "rantai siap diuji"},
         )
         events = ledger.events(task_id)
     before_valid, _ = ledger.verify_chain(task_id)
@@ -806,16 +833,20 @@ def provider_error(status: int | None, provider: str = "") -> tuple[str, str]:
     if status in (401, 403):
         return (
             "invalid_key",
-            f"API key ditolak {name} (HTTP {status}). Periksa key di Pengaturan: "
-            "mungkin salah, kedaluwarsa, atau tidak punya akses ke model ini. "
-            "Tidak ada biaya yang terpotong.",
+            (
+                f"API key ditolak {name} (HTTP {status}). Periksa key di Pengaturan: "
+                "mungkin salah, kedaluwarsa, atau tidak punya akses ke model ini. "
+                "Tidak ada biaya yang terpotong."
+            ),
         )
     if status == 429:
         return (
             "rate_limited",
-            f"{name} membatasi laju permintaan (HTTP 429): kuota atau rate limit "
-            "key kamu sedang habis. Tunggu sebentar lalu coba lagi, atau periksa "
-            "kuota di dashboard provider.",
+            (
+                f"{name} membatasi laju permintaan (HTTP 429): kuota atau rate limit "
+                "key kamu sedang habis. Tunggu sebentar lalu coba lagi, atau periksa "
+                "kuota di dashboard provider."
+            ),
         )
     if status == 404:
         return (
@@ -825,17 +856,23 @@ def provider_error(status: int | None, provider: str = "") -> tuple[str, str]:
     if status is not None:
         return (
             "provider_error",
-            f"{name} menolak permintaan (HTTP {status}). Periksa pengaturan model "
-            "dan key, lalu coba lagi.",
+            (
+                f"{name} menolak permintaan (HTTP {status}). Periksa pengaturan model "
+                "dan key, lalu coba lagi."
+            ),
         )
     return (
         "network_error",
-        f"Tidak bisa menghubungi {name}. Periksa koneksi dan base URL di "
-        "Pengaturan, lalu coba lagi.",
+        (
+            f"Tidak bisa menghubungi {name}. Periksa koneksi dan base URL di "
+            "Pengaturan, lalu coba lagi."
+        ),
     )
 
 
-def stream_completion(kwargs: dict, messages: list[dict], *, on_token=None, timeout: float = 60.0) -> dict:
+def stream_completion(
+    kwargs: dict, messages: list[dict], *, on_token=None, timeout: float = 60.0
+) -> dict:
     """Streaming token asli dari endpoint OpenAI-compatible.
 
     ``kwargs`` dari ``resolve_completion_kwargs`` (base_url/api_key/model/
@@ -867,7 +904,10 @@ def stream_completion(kwargs: dict, messages: list[dict], *, on_token=None, time
         "stream": True,
         "stream_options": {"include_usage": True},
     }
-    headers = {"Authorization": f"Bearer {kwargs.get('api_key', '')}", "Content-Type": "application/json"}
+    headers = {
+        "Authorization": f"Bearer {kwargs.get('api_key', '')}",
+        "Content-Type": "application/json",
+    }
     text_parts: list[str] = []
     usage: dict = {}
     tool_calls: list[dict] = []
@@ -905,7 +945,9 @@ def stream_completion(kwargs: dict, messages: list[dict], *, on_token=None, time
                         on_token(message["content"])
                 for call in message.get("tool_calls") or []:
                     fn = call.get("function") or {}
-                    tool_calls.append({"name": fn.get("name", ""), "arguments": fn.get("arguments", "")})
+                    tool_calls.append(
+                        {"name": fn.get("name", ""), "arguments": fn.get("arguments", "")}
+                    )
                 usage = payload.get("usage") or {}
                 model = payload.get("model") or model
             else:

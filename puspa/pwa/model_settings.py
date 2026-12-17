@@ -54,8 +54,11 @@ __all__ = [
     "DEFAULT_LOCAL_MODEL",
     "KNOWN_BYOK_BASE_URLS",
     "LOCAL_DUMMY_KEY",
+    "LOCAL_PROVIDERS",
+    "SHOWCASE_BYOK_MESSAGE",
     "SOURCES",
     "ModelSelection",
+    "byok_strict_context",
     "complete_with_selection",
     "create_schema",
     "delete_byok_key",
@@ -64,12 +67,9 @@ __all__ = [
     "llm_complete_for_user",
     "pool_quota_bars",
     "resolve_completion_kwargs",
-    "LOCAL_PROVIDERS",
-    "SHOWCASE_BYOK_MESSAGE",
-    "byok_strict_context",
-    "showcase_byok_blocked",
     "save_byok_key",
     "save_selection",
+    "showcase_byok_blocked",
     "validate_base_url",
     "validate_provider_base_url",
     "vault_ready",
@@ -267,9 +267,7 @@ def validate_provider_base_url(
             return validate_base_url(raw)
         if name in KNOWN_BYOK_BASE_URLS:
             return KNOWN_BYOK_BASE_URLS[name]
-        raise ValueError(
-            "Base URL wajib diisi untuk provider custom atau yang tidak dikenal."
-        )
+        raise ValueError("Base URL wajib diisi untuk provider custom atau yang tidak dikenal.")
     if name in LOCAL_PROVIDERS:
         if not allow_local:
             raise ValueError(
@@ -312,9 +310,7 @@ def validate_provider_base_url(
         or hostname == "localhost"
         or hostname.endswith((".localhost", ".local", ".internal", ".home", ".lan"))
     ):
-        raise ValueError(
-            "Base URL provider custom tidak boleh menunjuk host lokal/internal."
-        )
+        raise ValueError("Base URL provider custom tidak boleh menunjuk host lokal/internal.")
     try:
         literal = ipaddress.ip_address(hostname)
     except ValueError:
@@ -439,9 +435,7 @@ def _normalize(selection: ModelSelection, *, strict: bool = False) -> ModelSelec
     if provider is None:
         raise ValueError("Pilihan BYOK butuh nama provider (mis. 'openrouter').")
     if provider in LOCAL_PROVIDERS and strict and not _allow_local_base_url_env():
-        raise ValueError(
-            "Provider model lokal (mis. Ollama) tidak tersedia di mode demo/hosted."
-        )
+        raise ValueError("Provider model lokal (mis. Ollama) tidak tersedia di mode demo/hosted.")
     if base_url is not None:
         base_url = (
             validate_provider_base_url(provider, base_url, allow_local=False)

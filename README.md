@@ -150,7 +150,9 @@ being reworked; treat these as a design snapshot, not the current demo UI.*
 The test suite lives in `tests/` (Python) and `apps/pwa` (vitest). Current
 numbers come from CI, not from this README:
 
-Measured 17 Dec 2026: frontend 330/330 tests, demo+security backend 74/74 tests, live showcase QA 27/27 checks.
+Measured 17–18 Dec 2026 on the public showcase commit `bd3e526`: frontend
+333/333 tests, backend 122 tests passing with 1 pre-existing failure,
+private-instance auth 8/8 tests, live showcase QA 27/27 checks.
 
 ## Repository layout
 

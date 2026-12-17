@@ -186,9 +186,7 @@ def test_private_non_demo_can_save_byok_key(monkeypatch, make_user, vault_master
         assert "sk-privat-milik-sendiri" not in repr(settings)
 
 
-def test_vault_not_ready_error_is_honest_without_internal_detail(
-    monkeypatch, make_user
-):
+def test_vault_not_ready_error_is_honest_without_internal_detail(monkeypatch, make_user):
     monkeypatch.delenv("PUSPA_DEMO_MODE", raising=False)
     monkeypatch.delenv("PUSPA_VAULT_MASTER_KEY", raising=False)
     monkeypatch.delenv("PUSPA_VAULT_MASTER_KEY_FILE", raising=False)
@@ -220,14 +218,8 @@ def test_vault_not_ready_error_is_honest_without_internal_detail(
 
 def test_ssrf_known_provider_requires_official_https_host(monkeypatch):
     monkeypatch.delenv("PUSPA_BYOK_ALLOW_LOCAL_BASE_URL", raising=False)
-    assert (
-        validate_provider_base_url("openrouter", "")
-        == "https://openrouter.ai/api/v1"
-    )
-    assert (
-        validate_provider_base_url("anthropic", "")
-        == "https://api.anthropic.com/v1"
-    )
+    assert validate_provider_base_url("openrouter", "") == "https://openrouter.ai/api/v1"
+    assert validate_provider_base_url("anthropic", "") == "https://api.anthropic.com/v1"
     assert (
         validate_provider_base_url("openrouter", "https://openrouter.ai/api/v1")
         == "https://openrouter.ai/api/v1"
@@ -352,9 +344,7 @@ def test_demo_cannot_save_local_model_selection(demo_client):
 
 
 def test_legacy_approval_owner_check(demo_client, demo_app):
-    body = demo_client.post(
-        "/api/chat", json={"text": "bandingkan harga Sony WF-1000XM5"}
-    ).json()
+    body = demo_client.post("/api/chat", json={"text": "bandingkan harga Sony WF-1000XM5"}).json()
     card = body["approval"]
     other = _second_demo_client(demo_app)
     resp = other.post(f"/api/persetujuan/{card['id']}", data={"approve": "ya"})
@@ -500,7 +490,9 @@ def test_startup_config_problems_by_mode():
     from puspa.pwa.deployment_mode import startup_config_problems
 
     # Showcase tanpa vault key boleh jalan (key ditolak di sana).
-    assert startup_config_problems(demo_mode=True, serve_mode="local", vault_ready=False, env={}) == []
+    assert (
+        startup_config_problems(demo_mode=True, serve_mode="local", vault_ready=False, env={}) == []
+    )
     # Private tanpa vault key: masalah jelas untuk operator.
     problems = startup_config_problems(
         demo_mode=False, serve_mode="local", vault_ready=False, env={}

@@ -268,7 +268,7 @@ def test_routing_key_round_trip_never_returned(user, test_dsn, vault_master_key)
 
 
 def test_empty_key_refused(user, test_dsn, vault_master_key):
-    with pytest.raises(ValueError, match="must be a non-empty string"):
+    with pytest.raises(ValueError, match="API key BYOK wajib diisi"):
         save_routing_key(user["user_id"], "groq", "   ", dsn=test_dsn)
 
 
