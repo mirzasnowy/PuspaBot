@@ -294,6 +294,7 @@ def test_auth_google_callback_desktop_flow_with_mocked_google(
     monkeypatch.setenv("PUSPA_GOOGLE_CLIENT_ID", client_id)
     monkeypatch.setenv("PUSPA_GOOGLE_CLIENT_SECRET", "secret-123")
     monkeypatch.delenv("PUSPA_GOOGLE_REDIRECT_URI", raising=False)
+    monkeypatch.setenv("PUSPA_GOOGLE_ALLOWED_EMAILS", email)
     fake_google = _FakeGoogleHttpClient(client_id, email)
     app = create_app(test_user_id=None, google_http_client=fake_google, dsn=test_dsn)
     with TestClient(app) as client:

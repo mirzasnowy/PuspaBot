@@ -138,3 +138,19 @@ def test_no_hold_callable_means_no_hold():
     loop = TurnLoop(model_call=lambda entry, wire, tools: _text_reply("Hello."))
     result = loop.run_turn([InternalMessage.user("Hello")], agent_id="agen-1")
     assert result.status == "completed"
+
+
+def test_hold_landing_after_model_reply_blocks_intercepted_write():
+    held = {"now": False}
+    calls = {"model": 0}
+
+    def model_call(entry, wire_messages, tools):
+        calls["model"] += 1
+        held["now"] = True
+        return _tool_reply("todo", {"action": "add", "text": "must not be stored"})
+
+    loop = TurnLoop(model_call=model_call, takeover_hold=lambda agent_id: held["now"])
+    result = loop.run_turn([InternalMessage.user("Add a todo.")], agent_id="agen-1")
+    assert result.status == "interrupted"
+    assert calls["model"] == 1
+    assert loop.intercepts.todo_store is None

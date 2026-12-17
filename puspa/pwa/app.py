@@ -722,7 +722,7 @@ def create_app(
             service = getattr(app.state, "memory_service", None) or MemoryReadService(
                 dsn=app.state.dsn
             )
-            facts = service.list_facts(user_id, limit=50)["facts"]
+            facts = service.list_facts(user_id, status="active", limit=50)["facts"]
             rows = [
                 {
                     "category": f.get("category") or f.get("key") or "Fakta",
@@ -764,7 +764,7 @@ def create_app(
             if not _capabilities(user_id).local_model_allowed:
                 return selection, False, "none"
             return selection, True, "local"
-        if selection.source == "hosted" and _capabilities(user_id).mode.value != "showcase":
+        if selection.source == "hosted" and _capabilities(user_id).mode.value == "hosted":
             # Hosted memakai key server; showcase/user demo tidak
             # pernah boleh membakar key operator.
             return selection, True, "hosted"
@@ -793,12 +793,54 @@ def create_app(
             system += "\nFakta memori user:\n" + "\n".join(
                 f"- [{fact['category']}] {fact['text']}" for fact in facts
             )
-        messages = [{"role": "system", "content": system}]
-        for message in history[-20:]:
+        # Hard context budget: system + newest history <= 24k chars.
+        # Individual messages are capped too, so one huge paste cannot
+        # evict the system/memory block or blow up provider cost.
+        system = system[:6000]
+        budget = 24000 - len(system)
+        selected: list[dict] = []
+        for message in reversed(history[-20:]):
+            text = str(message.get("text") or "")[:8000]
+            if not text:
+                continue
+            if len(text) > budget:
+                if selected:
+                    continue
+                text = text[-budget:]
             role = "user" if message.get("sender") == "users" else "assistant"
-            if message.get("text"):
-                messages.append({"role": role, "content": message["text"]})
-        return messages
+            selected.append({"role": role, "content": text})
+            budget -= len(text)
+            if budget <= 0:
+                break
+        return [{"role": "system", "content": system}, *reversed(selected)]
+
+    _MEMORY_RECALL_TOOL = {
+        "type": "function",
+        "function": {
+            "name": "memory_recall",
+            "description": "Recall the user's confirmed saved facts relevant to a query.",
+            "parameters": {
+                "type": "object",
+                "properties": {"query": {"type": "string", "minLength": 1, "maxLength": 500}},
+                "required": ["query"],
+                "additionalProperties": False,
+            },
+        },
+    }
+
+    def _execute_memory_recall(user_id, arguments) -> dict:
+        if isinstance(arguments, str):
+            try:
+                arguments = json.loads(arguments) if arguments.strip() else {}
+            except ValueError:
+                return {"ok": False, "error": "arguments must be valid JSON"}
+        if not isinstance(arguments, dict) or set(arguments) != {"query"}:
+            return {"ok": False, "error": "query is the only allowed argument"}
+        query = arguments["query"]
+        if not isinstance(query, str) or not 1 <= len(query.strip()) <= 500:
+            return {"ok": False, "error": "query must be 1-500 characters"}
+        facts = _memory_facts(user_id, query=query.strip())
+        return {"ok": True, "facts": facts}
 
     def _register_approval_card(card: dict, user_id=None) -> None:
         now = time.time()
@@ -948,33 +990,100 @@ def create_app(
         status("memanggil_model")
         history = _chat_history(user_id)
         messages = _build_model_messages(user_id, history)
-        try:
+
+        def call_model_once(current_messages, tools):
             if streaming and kind in ("byok", "local"):
                 from puspa.pwa.model_settings import resolve_completion_kwargs
 
                 kwargs = resolve_completion_kwargs(user_id, selection, dsn=app.state.dsn)
                 if not kwargs.get("model"):
-                    # Provider dikenal tanpa model pilihan: pakai model
-                    # katalog peran reader supaya stream tetap jalan.
                     from puspa.router.complete import _resolve_choice
 
                     kwargs["model"] = _resolve_choice("reader", None).model
-                result = demo_backend.stream_completion(kwargs, messages, on_token=on_token)
-            else:
-                from puspa.pwa.model_settings import complete_with_selection
-
-                completed = complete_with_selection(
-                    user_id=user_id, selection=selection, dsn=app.state.dsn, messages=messages
+                return demo_backend.stream_completion(
+                    kwargs, current_messages, on_token=on_token, tools=tools
                 )
-                result = {
-                    "text": completed.text,
-                    "provider": completed.provider,
-                    "model": completed.model,
-                    "input_tokens": completed.input_tokens,
-                    "output_tokens": completed.output_tokens,
-                    "cost_rp": completed.cost_rp,
-                    "tool_calls": completed.tool_calls,
-                }
+            from puspa.pwa.model_settings import complete_with_selection
+
+            completed = complete_with_selection(
+                user_id=user_id,
+                selection=selection,
+                dsn=app.state.dsn,
+                messages=current_messages,
+                tools=tools,
+                tool_choice="auto" if tools else None,
+            )
+            return {
+                "text": completed.text,
+                "provider": completed.provider,
+                "model": completed.model,
+                "input_tokens": completed.input_tokens,
+                "output_tokens": completed.output_tokens,
+                "cost_rp": completed.cost_rp,
+                "tool_calls": completed.tool_calls,
+            }
+
+        try:
+            # Real bounded tool loop: the only directly executable tool
+            # is read-only confirmed-memory recall. Any other model tool
+            # request falls through to an approval card below and is not
+            # executed from chat.
+            result = None
+            for _iteration in range(3):
+                result = call_model_once(messages, [_MEMORY_RECALL_TOOL])
+                calls = result.get("tool_calls") or []
+                if not calls or any(call.get("name") != "memory_recall" for call in calls):
+                    break
+                assistant_calls = []
+                tool_messages = []
+                for index, call in enumerate(calls[:3]):
+                    call_id = str(call.get("id") or f"memory-recall-{index}")
+                    arguments = call.get("arguments") or {}
+                    arguments_json = (
+                        arguments
+                        if isinstance(arguments, str)
+                        else json.dumps(arguments, ensure_ascii=False)
+                    )
+                    assistant_calls.append(
+                        {
+                            "id": call_id,
+                            "type": "function",
+                            "function": {
+                                "name": "memory_recall",
+                                "arguments": arguments_json,
+                            },
+                        }
+                    )
+                    tool_result = _execute_memory_recall(user_id, arguments)
+                    demo_backend.audit_append(
+                        app.state.dsn,
+                        user_id,
+                        "tool_executed",
+                        {
+                            "tool": "memory_recall",
+                            "ok": bool(tool_result.get("ok")),
+                            "facts": len(tool_result.get("facts") or []),
+                            "simulated": False,
+                        },
+                    )
+                    tool_messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": call_id,
+                            "content": json.dumps(tool_result, ensure_ascii=False),
+                        }
+                    )
+                messages = [
+                    *messages,
+                    {
+                        "role": "assistant",
+                        "content": result.get("text") or "",
+                        "tool_calls": assistant_calls,
+                    },
+                    *tool_messages,
+                ]
+            else:
+                result = call_model_once(messages, None)
         except KeyError:
             # Hosted tanpa key server: keadaan tanpa-key yang jujur.
             reply = _persist_message(
@@ -2117,6 +2226,7 @@ def create_app(
 
         if not _capabilities(user_id).can_operator_admin:
             return {
+                "mode": _capabilities(user_id).mode.value,
                 "operator_panels": False,
                 "pairing": None,
                 "gateway": None,

@@ -5,7 +5,7 @@ import pytest
 from puspa.workflow.composer import card_step
 from puspa.workflow.metrics import workflow_metrics
 from puspa.workflow.panel import card_step_html, panel_workflow_html, result_run_html
-from puspa.workflow.runner import activate_workflow, dry_run, run_workflow
+from puspa.workflow.runner import activate_workflow, dry_run, executor_fixture, run_workflow
 from puspa.workflow.templates import create_from_template
 
 
@@ -33,7 +33,7 @@ def test_workflow_metric_counts_runs_without_mixing(make_user, test_dsn, permiss
         dry_run_result=dry,
         dsn=test_dsn,
     )
-    run_workflow(workflow["id"], user_id=user_id, dsn=test_dsn)
+    run_workflow(workflow["id"], user_id=user_id, context=executor_fixture(), dsn=test_dsn)
     m = workflow_metrics(dsn=test_dsn)
     assert m["users_with_active_workflow"] == 1
     # 2 jalan tercatat: 1 uji kering + 1 jalan nyata — keduanya selesai.

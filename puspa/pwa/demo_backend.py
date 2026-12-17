@@ -889,7 +889,12 @@ def provider_error(status: int | None, provider: str = "") -> tuple[str, str]:
 
 
 def stream_completion(
-    kwargs: dict, messages: list[dict], *, on_token=None, timeout: float = 60.0
+    kwargs: dict,
+    messages: list[dict],
+    *,
+    on_token=None,
+    timeout: float = 60.0,
+    tools: list[dict] | None = None,
 ) -> dict:
     """Streaming token asli dari endpoint OpenAI-compatible.
 
@@ -922,6 +927,9 @@ def stream_completion(
         "stream": True,
         "stream_options": {"include_usage": True},
     }
+    if tools:
+        body["tools"] = tools
+        body["tool_choice"] = "auto"
     headers = {
         "Authorization": f"Bearer {kwargs.get('api_key', '')}",
         "Content-Type": "application/json",
@@ -964,7 +972,11 @@ def stream_completion(
                 for call in message.get("tool_calls") or []:
                     fn = call.get("function") or {}
                     tool_calls.append(
-                        {"name": fn.get("name", ""), "arguments": fn.get("arguments", "")}
+                        {
+                            "id": call.get("id") or "",
+                            "name": fn.get("name", ""),
+                            "arguments": fn.get("arguments", ""),
+                        }
                     )
                 usage = payload.get("usage") or {}
                 model = payload.get("model") or model
@@ -988,6 +1000,18 @@ def stream_completion(
                             text_parts.append(piece)
                             if on_token:
                                 on_token(piece)
+                        for raw_call in delta.get("tool_calls") or []:
+                            index = raw_call.get("index", len(tool_calls))
+                            while len(tool_calls) <= index:
+                                tool_calls.append({"id": "", "name": "", "arguments": ""})
+                            call = tool_calls[index]
+                            if raw_call.get("id"):
+                                call["id"] = raw_call["id"]
+                            fn = raw_call.get("function") or {}
+                            if fn.get("name"):
+                                call["name"] += fn["name"]
+                            if fn.get("arguments"):
+                                call["arguments"] += fn["arguments"]
     except CompletionError:
         raise
     except Exception as exc:  # transport/timeout/parse: satu bentuk error

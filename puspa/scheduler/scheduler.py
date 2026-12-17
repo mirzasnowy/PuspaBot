@@ -211,14 +211,15 @@ def run_trigger(
     task_id = f"tugas-{uuid.uuid4().hex[:12]}"
     with _connect(dsn) as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT 1 FROM trigger_runs WHERE idempotency_key = %s", (key,))
-            if cur.fetchone() is not None:
-                return None
             cur.execute(
                 "INSERT INTO trigger_runs (idempotency_key, trigger_id, task_id, terlewat)"
-                " VALUES (%s, %s, %s, %s)",
+                " VALUES (%s, %s, %s, %s)"
+                " ON CONFLICT (idempotency_key) DO NOTHING RETURNING idempotency_key",
                 (key, trigger.id, task_id, missed),
             )
+            if cur.fetchone() is None:
+                conn.rollback()
+                return None
             # Jadwal berikutnya: geser 1 hari (jadwal harian; jadwal
             # cron penuh adalah peningkatan Fase 4 — dicatat di STATUS).
             cur.execute(

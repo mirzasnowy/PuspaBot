@@ -63,6 +63,7 @@ DEFAULT_NAME = "Puspa"
 #: Files larger than this are treated as malformed: a persona file
 #: is prompt text, and an unbounded file would bloat every turn.
 MAX_FILE_BYTES = 64 * 1024
+PERSONA_BLOCK_CAP_CHARS = 10240
 
 #: The three user-editable files, in render order.
 PERSONA_FILES = ("SOUL.md", "IDENTITY.md", "USER.md")
@@ -248,7 +249,11 @@ def render_persona_block(persona: PersonaFiles) -> str:
         info = STYLES.get(persona.style)
         if info is not None:
             sections.append(f"# Reply style\n\n{info['name']}: {info['description']}")
-    return "\n\n".join(sections)
+    block = "\n\n".join(sections)
+    if len(block) > PERSONA_BLOCK_CAP_CHARS:
+        marker = "\n\n[Persona truncated to the prompt cap.]"
+        block = block[: PERSONA_BLOCK_CAP_CHARS - len(marker)].rstrip() + marker
+    return block
 
 
 def ensure_persona_files(home=None) -> list[Path]:

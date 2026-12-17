@@ -23,7 +23,7 @@ from puspa.eval.replay import record_run, replay_run
 from puspa.evidence.eval_harness import EVAL_WATCH_USER_ID, EvalHarness, EvalTask
 from puspa.sentinel.outcome_watcher import OutcomeWatcher
 
-NOW = datetime(2026, 11, 21, 12, 0, 0, tzinfo=UTC)
+NOW = datetime.now(UTC)
 
 
 class _FakeWriter:

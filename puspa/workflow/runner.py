@@ -38,6 +38,7 @@ from puspa.workflow.manifest import compute_manifest, subset_permission
 from puspa.workflow.triggers import validate_trigger
 
 DEFAULT_DSN = None
+MAX_EXPRESSION_CHARS = 500
 
 
 class WorkflowError(Exception):
@@ -388,6 +389,8 @@ def evaluate_expression(ungkapan: str, context: dict) -> bool:
     Field diambil dari hasil langkah sebelumnya (konteks). Operator:
     == != > < >= <=. Nilai: angka, atau teks tanpa spasi. Ungkapan
     yang tidak bisa diparse → WorkflowError (gagal terlihat)."""
+    if len(str(ungkapan)) > MAX_EXPRESSION_CHARS:
+        raise WorkflowError("ungkapan kondisi terlalu panjang")
     match = re.match(r"^\s*([\w.]+)\s*(==|!=|>=|<=|>|<)\s*(.+?)\s*$", str(ungkapan))
     if not match:
         raise WorkflowError(f"ungkapan kondisi tidak bisa diparse: {ungkapan!r}")
@@ -665,17 +668,36 @@ def run_workflow(
     )
     if status == "pending_approval" and isinstance(approval_id, dict):
         outbound_action = approval_id
-        created_at = approvals.request_approval(
-            run_id=run_id, workflow_id=workflow_id, user_id=user_id, action=outbound_action, dsn=dsn
-        )
-        approval_id = str(created_at["id"])
-        _record_ledger(
-            task_id,
-            workflow["agent_id"],
-            "approval_requested",
-            {"approval_id": approval_id, "action": outbound_action},
-            dsn,
-        )
+        try:
+            created_at = approvals.request_approval(
+                run_id=run_id,
+                workflow_id=workflow_id,
+                user_id=user_id,
+                action=outbound_action,
+                dsn=dsn,
+            )
+        except Exception as exc:
+            # No orphan pending run without an approval row.
+            status = "failed"
+            reason = f"persetujuan gagal dibuat: {exc}"
+            approval_id = None
+            with _connect(dsn) as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "UPDATE workflow_runs SET status = 'failed', reason = %s, "
+                        "completed_at = now() WHERE id = %s",
+                        (reason, run_id),
+                    )
+                conn.commit()
+        else:
+            approval_id = str(created_at["id"])
+            _record_ledger(
+                task_id,
+                workflow["agent_id"],
+                "approval_requested",
+                {"approval_id": approval_id, "action": outbound_action},
+                dsn,
+            )
 
     if status == "completed":
         _record_ledger(
@@ -804,9 +826,19 @@ def execute_approved_action(approval_id: str, *, user_id: str, context=None, dsn
     row = get_approval(approval_id, user_id=user_id, dsn=dsn)
     if row is None:
         raise WorkflowError("persetujuan tidak ditemukan")
-    if row["status"] != "granted":
+    if row["status"] != "granted" or row.get("executed_at") is not None:
         raise WorkflowError(f"persetujuan berstatus {row['status']!r} — tidak dieksekusi")
+    if row.get("expires_at") is not None:
+        expires_at = row["expires_at"]
+        if isinstance(expires_at, str):
+            expires_at = datetime.fromisoformat(expires_at)
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=UTC)
+        if expires_at <= datetime.now(UTC):
+            raise WorkflowError("persetujuan kedaluwarsa — tidak dieksekusi")
     action = row["action"]
+    if approvals.content_hash(action) != row.get("content_hash"):
+        raise WorkflowError("isi persetujuan berubah — tidak dieksekusi")
     name = action.get("block")
     inputs = action.get("inputs", {}) or {}
     if context is None:
@@ -815,7 +847,33 @@ def execute_approved_action(approval_id: str, *, user_id: str, context=None, dsn
     fn = executor.get(name)
     if fn is None:
         raise WorkflowError(f"eksekutor belum menyediakan blok {name!r}")
-    result = fn(**inputs)
+    # Atomically consume the approval before invoking user code.
+    # This is at-most-once: a crash/failure after this point requires
+    # a fresh approval instead of silently replaying an outbound act.
+    with _connect(dsn) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE workflow_approvals SET executed_at = now()"
+                " WHERE id = %s AND user_id = %s AND status = 'granted'"
+                " AND executed_at IS NULL RETURNING id",
+                (approval_id, user_id),
+            )
+            claimed = cur.fetchone()
+        conn.commit()
+    if claimed is None:
+        raise WorkflowError("persetujuan sudah dipakai — tidak dieksekusi ulang")
+    try:
+        result = fn(**inputs)
+    except Exception as exc:
+        with _connect(dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE workflow_runs SET status = 'failed', reason = %s,"
+                    " completed_at = now() WHERE id = %s",
+                    (f"aksi disetujui gagal: {type(exc).__name__}: {exc}", row["run_id"]),
+                )
+            conn.commit()
+        raise
     with _connect(dsn) as conn:
         with conn.cursor() as cur:
             cur.execute(
@@ -829,7 +887,9 @@ def execute_approved_action(approval_id: str, *, user_id: str, context=None, dsn
 # ---------------------------------------------------------------- tick penjadwal
 
 
-def tick_workflow(*, dsn=None, now: datetime | None = None, missed: bool = False) -> list[dict]:
+def tick_workflow(
+    *, dsn=None, now: datetime | None = None, missed: bool = False, context=None
+) -> list[dict]:
     """Satu putaran penjadwal untuk alur (§2.14): jalankan pemicu
     jadwal alur yang jatuh tempo (atau terlewat, bila `terlewat`).
 
@@ -912,7 +972,14 @@ def tick_workflow(*, dsn=None, now: datetime | None = None, missed: bool = False
                         (new_next_time, trigger_id),
                     )
                 conn.commit()
-        run = run_workflow(workflow_id, user_id=user_id, trigger_type="schedule", dsn=dsn)
+        try:
+            run = run_workflow(
+                workflow_id, user_id=user_id, trigger_type="schedule", context=context, dsn=dsn
+            )
+        except WorkflowError as exc:
+            # No real executor wired: occurrence is claimed once and
+            # reported failed, never fake-completed or retried forever.
+            run = {"success": False, "status": "failed", "reason": str(exc)}
         _record_ledger(
             trigger_run_result["task_id"],
             workflow["agent_id"],

@@ -230,6 +230,10 @@ def test_run_stops_at_approval_then_executes(make_user, test_dsn, permission_use
     )
     assert eksekusi["success"] is True
     assert eksekusi["result"]["payment_draft_id"] == "bayar-fixture"
+    with pytest.raises(WorkflowError, match="tidak dieksekusi"):
+        execute_approved_action(
+            result["approval_id"], user_id=user_id, context=executor_fixture(), dsn=test_dsn
+        )
 
 
 def test_approval_content_change_cancels(make_user, test_dsn, permission_user_penuh):

@@ -289,7 +289,13 @@ class PlaywrightWebBackend:
         executable = os.environ.get("PUSPA_CHROMIUM_EXECUTABLE")
         if executable:
             return os.path.exists(executable)
-        return True
+        try:
+            from playwright.sync_api import sync_playwright
+
+            with sync_playwright() as pw:
+                return os.path.exists(pw.chromium.executable_path)
+        except Exception:
+            return False
 
     def _ensure_page(self):
         if self._page is not None:

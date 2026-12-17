@@ -4,6 +4,7 @@ from puspa.workflow.blocks import validate_workflow
 from puspa.workflow.runner import (
     activate_workflow,
     dry_run,
+    executor_fixture,
     run_workflow,
 )
 from puspa.workflow.templates import (
@@ -54,7 +55,13 @@ def test_task_reference_8_reminder_bill_as_workflow(make_user, test_dsn, permiss
     user_id, workflow = _aktifkan(
         make_user, test_dsn, permission_user_penuh, "bill_monthly", trigger={"type": "manual"}
     )
-    result = run_workflow(workflow["id"], user_id=user_id, trigger_type="manual", dsn=test_dsn)
+    result = run_workflow(
+        workflow["id"],
+        user_id=user_id,
+        trigger_type="manual",
+        context=executor_fixture(),
+        dsn=test_dsn,
+    )
     # Berhenti di siapkan bayar (aksi keluar -> antrean persetujuan).
     assert result["status"] == "pending_approval"
     check = [
@@ -74,7 +81,13 @@ def test_task_reference_9_recap_weekly_as_workflow(make_user, test_dsn, permissi
     user_id, workflow = _aktifkan(
         make_user, test_dsn, permission_user_penuh, "rekap_bill_weekly", trigger={"type": "manual"}
     )
-    result = run_workflow(workflow["id"], user_id=user_id, trigger_type="manual", dsn=test_dsn)
+    result = run_workflow(
+        workflow["id"],
+        user_id=user_id,
+        trigger_type="manual",
+        context=executor_fixture(),
+        dsn=test_dsn,
+    )
     assert result["success"] is True, result
     check = [
         step_entry for step_entry in result["step_results"] if step_entry["block"] == "check_bill"

@@ -88,6 +88,24 @@ TURN_BUDGET_EXCEEDED = "budget_exceeded"
 TURN_FAILED = "failed"
 
 
+def _is_intercepted_read_only(name: str, arguments: dict) -> bool:
+    """Whether an intercepted call cannot mutate state.
+
+    Unknown/malformed actions are treated as writes so a takeover
+    hold fails closed before interception. ``check_before_buy`` can
+    persist evidence/ledger rows, so it is never read-only here.
+    """
+    if not isinstance(arguments, dict):
+        return False
+    if name == "session_search":
+        return True
+    if name == "todo":
+        return arguments.get("action", "list") == "list"
+    if name == "memory":
+        return arguments.get("action", "recall") in {"list", "recall"}
+    return False
+
+
 @dataclass
 class TurnResult:
     """What one turn produced, and what it cost."""
@@ -749,7 +767,12 @@ class TurnLoop:
                 )
             try:
                 history, turn_intent, turn_dial, turn_conflict = self._run_tool_calls(
-                    history, reply, agent_id=agent_id, task_id=task_id, tool_call=tool_call
+                    history,
+                    reply,
+                    agent_id=agent_id,
+                    task_id=task_id,
+                    tool_call=tool_call,
+                    offered_tools=tools,
                 )
             except TurnInterrupted as exc:
                 # A takeover hold landed mid-turn: no further tool
@@ -846,11 +869,12 @@ class TurnLoop:
         agent_id: str,
         task_id: str | None,
         tool_call=None,
+        offered_tools: list[dict] | None = None,
     ) -> tuple[list[InternalMessage], list, list, list]:
         """Dispatch the reply's tool calls; return (history, intent decisions, dial decisions, conflict decisions).
 
-        Intercepted tools run first, as before — they are internal
-        state operations, not user-facing actions, so the intent
+        Offered-tool and takeover gates run before dispatch.
+        Intercepted tools then run before the registry; the intent
         advisor, the autonomy dial, and the conflict gate never
         see them. For a registry tool, when an intent advisor is wired in, the
         advisor is consulted first with the last user message: on
@@ -877,6 +901,17 @@ class TurnLoop:
         Even at ``do_silently`` a conflicted action is surfaced.
         """
         registry = tool_call if tool_call is not None else self.tool_call
+        offered_names: set[str] | None = None
+        if offered_tools is not None:
+            offered_names = set()
+            for schema in offered_tools:
+                if not isinstance(schema, dict):
+                    continue
+                function = schema.get("function")
+                if isinstance(function, dict) and isinstance(function.get("name"), str):
+                    offered_names.add(function["name"])
+                elif isinstance(schema.get("name"), str):
+                    offered_names.add(schema["name"])
         intent_decisions: list = []
         dial_decisions: list = []
         conflict_decisions: list = []
@@ -884,6 +919,21 @@ class TurnLoop:
             name = call.get("name", "")
             arguments = call.get("arguments") or {}
             call_id = call.get("id") or ""
+            if offered_names is not None and name not in offered_names:
+                self._record(
+                    "tool_not_offered",
+                    {"agent_id": agent_id, "task_id": task_id, "tool": name},
+                )
+                history.append(
+                    InternalMessage.tool_result(
+                        call_id,
+                        f"tool {name!r} was not offered in this turn and was not run",
+                        is_error=True,
+                    )
+                )
+                continue
+            if not _is_intercepted_read_only(name, arguments):
+                self._check_takeover_hold(agent_id)
             intercepted = self.intercepts.try_intercept(name, arguments, task_id=task_id)
             if intercepted is not None:
                 self._record(
@@ -946,11 +996,8 @@ class TurnLoop:
                         )
                         continue
             if registry is not None:
-                # P-09: a takeover hold stops the turn before the
-                # next tool call runs — never after it started.
-                # (Intercepted tools above are internal state ops,
-                # not user-facing actions, so the hold does not
-                # block them, like the dial and the conflict gate.)
+                # Re-check immediately before registry dispatch in
+                # case a hold landed during advisor/dial checks.
                 self._check_takeover_hold(agent_id)
                 # The conflict gate (K13): last check before the call runs, after the dial.
                 if self.conflict_gate is not None:

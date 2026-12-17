@@ -396,6 +396,9 @@ def call_model(
     if not chain:
         raise ValueError("fallback chain is empty: no provider is configured for this turn")
     wire = to_chat_completions(messages)
+    image_drops = [drop for drop in wire.dropped if "image" in drop]
+    if image_drops:
+        raise ValueError(f"image could not be sent to the model: {image_drops[0]}")
     if wire.dropped:
         # A dropped field here means the wire format lost part of
         # the history. That is reported to the caller through the

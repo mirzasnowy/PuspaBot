@@ -348,3 +348,55 @@ def test_auth_rate_limit_and_trust_proxy_opt_out(private_app, monkeypatch):
         assert limited.status_code == 429
         assert "Retry-After" in limited.headers
     owner.close()
+
+
+def test_private_chat_executes_offered_memory_recall_and_returns_result(private_app, monkeypatch):
+    owner = _owner_client(private_app)
+    created = owner.post(
+        "/api/memory/facts",
+        json={"key": "domisili", "content": "Tinggal di Tangerang Selatan."},
+    )
+    assert created.status_code == 200, created.text
+    saved = owner.post(
+        "/api/model-settings",
+        json={"source": "local", "base_url": "http://127.0.0.1:11434/v1", "model": "mock"},
+    )
+    assert saved.status_code == 200, saved.text
+
+    calls = []
+
+    class Result:
+        provider = "mock"
+        model = "mock"
+        input_tokens = 1
+        output_tokens = 1
+        cost_rp = None
+
+        def __init__(self, text="", tool_calls=None):
+            self.text = text
+            self.tool_calls = tool_calls or []
+
+    def fake_complete(**kwargs):
+        calls.append(kwargs)
+        assert kwargs["tools"][0]["function"]["name"] == "memory_recall"
+        if len(calls) == 1:
+            return Result(
+                tool_calls=[
+                    {
+                        "id": "call-memory-1",
+                        "name": "memory_recall",
+                        "arguments": {"query": "Tangerang Selatan domisili"},
+                    }
+                ]
+            )
+        tool_messages = [m for m in kwargs["messages"] if m["role"] == "tool"]
+        assert len(tool_messages) == 1
+        assert "Tinggal di Tangerang Selatan." in tool_messages[0]["content"]
+        return Result(text="Kamu tinggal di Tangerang Selatan.")
+
+    monkeypatch.setattr("puspa.pwa.model_settings.complete_with_selection", fake_complete)
+    resp = owner.post("/api/chat", json={"text": "saya tinggal di mana?"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["reply"]["text"] == "Kamu tinggal di Tangerang Selatan."
+    assert len(calls) == 2
+    owner.close()
