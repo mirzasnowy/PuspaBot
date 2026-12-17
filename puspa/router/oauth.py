@@ -367,32 +367,6 @@ class TokenRefresher:
             self._provider_locks.setdefault(config.provider, threading.Lock())
         return config
 
-    def register_simulated(
-        self,
-        provider: str,
-        *,
-        token_url: str | None,
-        client_id: str | None,
-        scope=(),
-        notes: str = "",
-    ) -> OAuthProviderConfig:
-        """Register a provider with no live credentials behind it.
-
-        For tests and for named providers whose real registration
-        (client id / secret / token URL) is not wired yet. Refreshes
-        against it only make sense with a fake token endpoint.
-        """
-        return self.register(
-            OAuthProviderConfig(
-                provider=provider,
-                token_url=token_url,
-                client_id=client_id,
-                scope=tuple(scope),
-                simulated=True,
-                notes=notes,
-            )
-        )
-
     def config(self, provider: str) -> OAuthProviderConfig | None:
         with self._config_lock:
             return self._configs.get(provider)

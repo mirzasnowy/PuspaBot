@@ -46,7 +46,7 @@ function PriceCard({ item, simulated }: { item: PriceItem; simulated: boolean })
       ) : null}
       {item.note ? <p className="muted">{item.note}</p> : null}
       <p className="muted">
-        {simulated ? t("ui.payload.example_data", "Data contoh") : t("ui.payload.source", "Sumber")}
+        {simulated ? t("ui.payload.example_data", "Belum tersedia") : t("ui.payload.source", "Sumber")}
         {item.captured_at ? ` · ${t("ui.payload.captured", "diambil {date}", { date: item.captured_at })}` : ""}
         {item.url && !simulated ? (
           <>
@@ -93,8 +93,8 @@ setError(t("ui.payload.decide_failed2", "Keputusan belum tersimpan. Coba lagi.")
   return (
     <div className="demo-payload">
       {payload.simulated ? (
-        <p className="simulated-banner" role="note">
-{t("ui.payload.simulated", "Contoh saja. Data contoh. Uang tidak bergerak.")}
+        <p className="unavailable-banner" role="note">
+{t("ui.payload.simulated", "Belum tersedia. Uang tidak bergerak.")}
         </p>
       ) : null}
       {payload.prices.map((item, i) => (

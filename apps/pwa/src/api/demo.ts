@@ -4,8 +4,7 @@
  * Backend demo (PUSPA_DEMO_MODE=1):
  * - GET/POST /demo/start membuat sesi demo lalu ke /chat.
  * - POST /api/chat membalas model BYOK asli, atau balasan jujur
- *   tanpa key, plus payload berlabel `simulated=true` untuk
- *   demo replay (kartu harga/tagihan, approval, biaya/latensi).
+ *   tanpa key, plus payload nyata; harga/tagihan belum tersedia.
  * - Approval exact-content: POST /api/persetujuan/<id>.
  * - Audit: verifikasi rantai hash + uji tamper.
  *

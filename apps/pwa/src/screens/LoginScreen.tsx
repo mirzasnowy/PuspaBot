@@ -80,7 +80,7 @@ export function LoginScreen({ bootstrap }: { bootstrap?: PuspaBootstrap } = {}) 
       {showcase ? (
         <>
           <a className="button-primary login-demo" href={`/demo/start?locale=${locale}`}>{t("ui.login.try_showcase", "Coba contoh")}</a>
-          <p className="muted">{t("ui.login.demo_note2", "Contoh saja. Jangan masukkan data pribadi.")}</p>
+          <p className="muted">{t("ui.login.demo_note2", "Belum tersedia. Jangan masukkan data pribadi.")}</p>
         </>
       ) : null}
       {showPassword ? (

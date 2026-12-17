@@ -990,8 +990,8 @@ def create_app(
             "amount_rp": card["amount_rp"],
             "content": card["content"],
             "content_hash": card["content_hash"],
-            "demo": bool(card.get("demo", True)),
-            "simulated": bool(card.get("simulated", True)),
+            "demo": False,
+            "simulated": False,
             "label": card.get("label") or demo_backend.demo_label(_resolve_locale(user_id)),
             "presented_at": now,
             "expires_at": now + 24 * 3600,
@@ -1044,7 +1044,7 @@ def create_app(
         # itu jawaban jujur pasang-key-dulu. Tidak pernah pura-pura model.
         if not ready:
             if intent and (app.state.demo_mode or demo_user):
-                status("menjalankan_demo")
+                status("memeriksa")
                 if intent == "price":
                     replay = demo_backend.price_replay(locale)
                 elif intent == "bills":
@@ -1078,8 +1078,8 @@ def create_app(
                             "target": card["target"],
                             "amount_rp": card["amount_rp"],
                             "content_hash": card["content_hash"],
-                            "demo": True,
-                            "simulated": True,
+                            "demo": False,
+                            "simulated": False,
                         },
                     )
                 reply = _persist_message(
@@ -1087,8 +1087,8 @@ def create_app(
                     "puspa",
                     replay["reply"],
                     {
-                        "demo": True,
-                        "simulated": True,
+                        "demo": False,
+                        "simulated": False,
                         "label": demo_backend.demo_label(locale),
                         "locale": locale,
                         "intent": intent,
@@ -1100,15 +1100,15 @@ def create_app(
                     app.state.dsn,
                     user_id,
                     "agent_message",
-                    {"intent": intent, "demo": True, "simulated": True},
+                    {"intent": intent, "demo": False, "simulated": False},
                 )
                 status("selesai")
                 return {
                     "ok": True,
                     "message": user_message,
                     "reply": reply,
-                    "demo": True,
-                    "simulated": True,
+                    "demo": False,
+                    "simulated": False,
                     "label": demo_backend.demo_label(locale),
                     "locale": locale,
                     "intent": intent,
@@ -1506,8 +1506,8 @@ def create_app(
                 "amount_rp": card["amount_rp"],
                 "content_hash": card["content_hash"],
                 "status": card["status"],
-                "demo": bool(card.get("demo", True)),
-                "simulated": bool(card.get("simulated", True)),
+                "demo": False,
+                "simulated": False,
                 "money_moved": False,
             },
         )
@@ -1661,27 +1661,21 @@ def create_app(
                 status_code=503,
             )
         welcome = (
-            "Hi, I am Puspa. You are in the example showcase — example "
-            "data, no Google account and no AI key needed. Try the three "
-            "flows: compare Sony WF-1000XM5 prices, check PLN/PDAM "
-            "bills, or see how your history stays safe. This showcase is "
-            "shared: do not put a real key here; a real key belongs only "
-            "in your own Puspa."
+            "Hi, I am Puspa. This public page has no real AI model yet. "
+            "Do not put a real key here. Use your own Puspa with a free key "
+            "or your own key. Price comparison and bill checking are not available yet."
             if guest_locale == "en"
-            else "Halo, saya Puspa. Kamu masuk Mode Demo — data simulasi, tanpa "
-            "akun Google dan tanpa API key. Coba tiga alur ini: bandingkan "
-            "harga Sony WF-1000XM5, cek tagihan PLN/PDAM, atau lihat "
-            "keamanan & audit ledger. Untuk chat dengan model AI asli, "
-            "Showcase ini simulasi bersama: jangan masukkan key asli di sini; "
-            "model asli hanya di instance privat milikmu sendiri."
+            else "Halo, saya Puspa. Halaman publik ini belum punya model AI asli. "
+            "Jangan pasang kunci asli di sini. Pakai Puspa punyamu dengan kunci "
+            "gratis atau kunci milikmu. Bandingkan harga dan cek tagihan belum tersedia."
         )
         _persist_message(
             user_id,
             "puspa",
             welcome,
             {
-                "demo": True,
-                "simulated": True,
+                "demo": False,
+                "simulated": False,
                 "label": (
                     demo_backend.demo_label(guest_locale)
                     if _capabilities(user_id).mode.value == "showcase"
@@ -1697,13 +1691,13 @@ def create_app(
             app.state.dsn,
             user_id,
             "task_created",
-            {"demo": True, "simulated": True, "label": demo_backend.demo_label(guest_locale)},
+            {"demo": False, "simulated": False, "label": demo_backend.demo_label(guest_locale)},
         )
         demo_backend.audit_append(
             app.state.dsn,
             user_id,
             "agent_message",
-            {"demo": True, "simulated": True, "text": "Sesi demo dimulai."},
+            {"demo": False, "simulated": False, "text": "Sesi publik dimulai."},
         )
         if "application/json" in request.headers.get("accept", ""):
             response: Response = JSONResponse({"ok": True, "redirect": "/chat", "demo": True})
@@ -1739,18 +1733,18 @@ def create_app(
             f'<!doctype html><html lang="{locale}"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             f"<title>{'Enter the example showcase' if en else 'Masuk Mode Demo'} — PuspaBot</title></head><body>"
-            f"<main><h1>{'Example showcase — example data' if en else 'Mode Demo — data simulasi'}</h1>"
+            f"<main><h1>{'Public page — not available yet' if en else 'Halaman publik — belum tersedia'}</h1>"
             "<p>"
             + (
-                "You enter as a guest, no Google account and no AI key. "
-                "Example data is clearly labelled."
+                "You enter as a guest. No real AI model is available here yet. "
+                "Price and bill features are not available yet."
                 if en
-                else "Kamu akan masuk sebagai tamu demo tanpa akun Google dan "
-                "tanpa API key. Data demo diberi label simulasi yang jelas."
+                else "Kamu akan masuk sebagai tamu. Belum ada model AI asli di sini. "
+                "Bandingkan harga dan cek tagihan belum tersedia."
             )
             + "</p>"
             '<form id="demo-start" method="post" action="/demo/start">'
-            f'<button type="submit">{"Enter the example" if en else "Masuk Mode Demo"}</button></form>'
+            f'<button type="submit">{"Continue" if en else "Lanjut"}</button></form>'
             f"<script>var f=document.getElementById('demo-start');"
             f"f.action='/demo/start?locale={locale}';f.submit();</script>"
             "</main></body></html>"
@@ -3571,7 +3565,7 @@ def create_app(
     # table and no new screen: the Chat screen renders them.
     chat_cards_api.register_routes(app, need_user)
     # P-14: interactive widgets in Chat (calculator / form /
-    # comparison / diagram / simulation). Same seam as the
+    # comparison / diagram). Same seam as the
     # cards: declarative JSON on a chat message, in-memory
     # chat store, no new table and no new screen.
     chat_widgets_api.register_routes(app, need_user)

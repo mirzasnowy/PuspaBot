@@ -50,7 +50,7 @@ class Operation:
     (sending, paying, buying) that must pass the approval gate
     before they run. ``live`` marks operations that need live
     execution (network to the vendor); non-live operations may be
-    served by a fake provider for tests and demos.
+    unavailable until a real provider exists.
     """
 
     name: str

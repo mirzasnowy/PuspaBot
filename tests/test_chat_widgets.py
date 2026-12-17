@@ -1,21 +1,4 @@
-"""Tests for the P-14 interactive widgets in Chat (``puspa.pwa.chat_widgets``).
-
-Pure unit tests (``unit`` marker: no database, no network):
-the five widget builders and their validation, the safe
-formula evaluator, form submission validation, the cheapest
-row, the diagram cycle check, the simulation steps against
-the real deterministic simulator, and the in-memory chat seam.
-The HTTP layer lives in ``tests/test_chat_widgets_api.py``.
-
-The simulation prices asserted here are the simulator's own
-constants (Tokopedia falls Rp2,000/day from Rp5,250,000,
-Shopee rises Rp3,000/day from Rp5,100,000, Blibli never
-moves; one PLN bill of Rp150,000 due day 20): the widget is
-checked against the simulator, not against hand-typed
-numbers. The honest limit (no live browser in this VM to
-prove a tap or a slider drag on a real screen) is recorded
-in ``docs/chat-widgets.md``.
-"""
+"""Tests for real interactive widgets; simulation widgets are refused."""
 
 from __future__ import annotations
 
@@ -32,9 +15,6 @@ from puspa.pwa.chat_widgets import (
     evaluate_formula,
     form_widget,
     format_widget_value,
-    price_compare_widget,
-    simulate_step,
-    simulation_widget,
     validate_form_submission,
     validate_widget,
 )
@@ -316,75 +296,9 @@ def test_diagram_refuses_cycle_unknown_node_and_self_loop():
         diagram_widget(**_diagram(edges=[{"from": "pick", "to": "pick"}]))
 
 
-# -- simulation ----------------------------------------------------------
-
-
-def test_simulation_widget_uses_simulator_prices():
-    widget = simulation_widget()
-    assert widget["day"] == 15
-    assert widget["prices"] == {"Tokopedia": 5250000, "Shopee": 5100000, "Blibli": 5300000}
-    assert widget["bill"]["status"] == "not_due"
-    assert widget["bill"]["amount_due"] == 150000
-    assert widget["history"] == [
-        {"day": 15, "prices": {"Tokopedia": 5250000, "Shopee": 5100000, "Blibli": 5300000}}
-    ]
-
-
-def test_simulate_advance_day_moves_prices_by_the_drift():
-    widget = simulation_widget()
-    stepped, outcome = simulate_step(widget, {"type": "advance_day"})
-    assert outcome["day"] == 16
-    assert stepped["day"] == 16
-    assert stepped["prices"] == {"Tokopedia": 5248000, "Shopee": 5103000, "Blibli": 5300000}
-    assert len(stepped["history"]) == 2
-    assert stepped["history"][1]["day"] == 16
-    assert stepped["bill"]["status"] == "not_due"
-
-
-def test_simulate_pay_bill_then_refuses_second_payment():
-    widget = simulation_widget()
-    paid, outcome = simulate_step(widget, {"type": "pay_bill"})
-    assert outcome["success"] is True
-    assert paid["bill_paid"] is True
-    assert paid["bill"]["status"] == "paid"
-    assert paid["bill"]["amount_due"] == 0
-    with pytest.raises(ValueError, match="already paid"):
-        simulate_step(paid, {"type": "pay_bill"})
-
-
-def test_simulate_buy_uses_current_simulated_price():
-    widget = simulation_widget()
-    stepped, outcome = simulate_step(widget, {"type": "advance_day"})
-    same, outcome = simulate_step(stepped, {"type": "buy_from_store", "store": "Shopee"})
-    assert outcome["success"] is True
-    assert outcome["price"] == 5103000
-    assert same == stepped
-    with pytest.raises(ValueError, match="unknown store"):
-        simulate_step(stepped, {"type": "buy_from_store", "store": "Lazada"})
-
-
-def test_simulate_refuses_advance_past_day_30_and_bad_action():
-    widget = simulation_widget(day=30)
-    with pytest.raises(ValueError, match="past day 30"):
-        simulate_step(widget, {"type": "advance_day"})
-    with pytest.raises(ValueError, match="unknown simulation action"):
-        simulate_step(simulation_widget(), {"type": "teleport"})
-
-
-def test_validate_widget_refuses_forged_simulation_prices():
-    widget = simulation_widget()
-    widget["prices"]["Shopee"] = 1000
-    with pytest.raises(ValueError, match="do not match the simulator"):
-        validate_widget(widget)
-
-
-def test_price_compare_widget_comes_from_the_simulator():
-    widget = price_compare_widget()
-    assert widget["kind"] == "comparison"
-    assert best_row(widget, "price")["label"] == "Shopee"
-    assert best_row(widget, "price")["values"]["price"] == 5100000
-    stepped = price_compare_widget(day=17)
-    assert best_row(stepped, "price")["values"]["price"] == 5106000
+def test_simulation_widget_is_refused():
+    with pytest.raises(ValueError, match="unknown widget kind"):
+        validate_widget({"kind": "simulation"})
 
 
 # -- validation + chat seam ----------------------------------------------

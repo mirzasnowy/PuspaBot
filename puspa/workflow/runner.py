@@ -755,9 +755,9 @@ def _execute_state(workflow, run_id, task_id, state, *, executor, mode, user_id,
             action = {"block": name, "inputs": inputs, "step_seq": step_seq}
             if mode == "dry":
                 state["step_results"].append(
-                    {"block": name, "success": True, "simulated": True, "action": action}
+                    {"block": name, "success": None, "not_executed": True, "action": action}
                 )
-                state["context"][name] = {"simulated": True}
+                state["context"][name] = {"not_executed": True}
                 continue
             state["pending"] = {"kind": "approval", "block": name, "action": action}
             state["step_results"].append(

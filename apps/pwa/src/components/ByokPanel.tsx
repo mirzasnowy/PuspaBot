@@ -114,7 +114,7 @@ setMessage(t("ui.ai.save_failed", "Gagal menyimpan kunci."));
   return (
     <section className="card" id="byok" aria-label={t("ui.ai.title", "Kunci AI kamu")}>
       <h2>{t("ui.ai.title", "Kunci AI kamu")}</h2>
-<p className="muted">{gate === "private" ? t("ui.ai.note2", "Pakai kunci AI milikmu.") : t("ui.ai.example_note", "Contoh saja. Kunci AI hanya di Puspa punyamu.")}</p>
+<p className="muted">{gate === "private" ? t("ui.ai.note2", "Pakai kunci AI milikmu.") : t("ui.ai.example_note", "Belum tersedia. Kunci AI hanya di Puspa punyamu.")}</p>
       {gate === "unknown" ? (
         <p className="muted">{t("ui.settings.checking_mode", "Memeriksa…")}</p>
       ) : gate !== "private" ? null : (

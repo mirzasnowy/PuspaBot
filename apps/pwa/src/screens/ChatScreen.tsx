@@ -32,14 +32,14 @@ export function localizeServerLine(text: string): string {
     text.startsWith("Halo, saya Puspa. Kamu masuk Mode Demo") ||
     text.startsWith("Hi, I am Puspa. You are in the example showcase")
   )
-    return translate("ui.chat.welcome_demo", "Halo, saya Puspa. Ini contoh saja.");
+    return translate("ui.chat.welcome_demo", "Halo, saya Puspa. Fitur ini belum tersedia.");
   if (
     text.includes("alur simulasi") ||
     text.includes("data simulasi") ||
     text.includes("example data") ||
     text.includes("example flows")
   )
-    return translate("ui.chat.reply_demo", "Ini contoh saja. Lihat kartu di bawah. Uang tidak bergerak.");
+    return translate("ui.chat.reply_demo", "Fitur ini belum tersedia. Uang tidak bergerak.");
   return text;
 }
 
@@ -153,8 +153,8 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
       <h1>{t("ui.nav.home", "Beranda")}</h1>
       {mode === "demo" ? (
         <section className="demo-banner" aria-label={t("ui.chat.demo_mode", "Mode demo")}>
-          <strong>{t("ui.chat.showcase_title", "Contoh saja")}</strong>
-          <p>{t("ui.chat.banner_body", "Contoh saja. Jangan masukkan data pribadi.")}</p>
+          <strong>{t("ui.chat.showcase_title", "Belum tersedia")}</strong>
+          <p>{t("ui.chat.banner_body", "Belum tersedia. Jangan masukkan data pribadi.")}</p>
         </section>
       ) : null}
 

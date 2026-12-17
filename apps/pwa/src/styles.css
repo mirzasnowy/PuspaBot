@@ -406,7 +406,7 @@ details.card > summary {
 }
 
 /* Payload demo: harga/tagihan/approval */
-.simulated-banner {
+.unavailable-banner {
   background: var(--amber-bg);
   border: 2px dashed var(--amber);
   color: var(--amber);
@@ -415,7 +415,7 @@ details.card > summary {
   font-weight: 800;
   letter-spacing: 0.02em;
 }
-.simulated-label {
+.unavailable-label {
   color: var(--amber);
   font-weight: 700;
   font-size: 13px;

@@ -4,11 +4,10 @@ berlabel, approval exact-content, dan audit hash-chain per user.
 Modul ini adalah penutup tiga gap demo (spec 17 Des 2026):
 stranger masuk satu klik tanpa Google (``PUSPA_DEMO_MODE=1``),
 chat membalas lewat model BYOK user sendiri, dan tanpa key chat
-menjawab jujur + menjalankan replay simulasi yang berlabel jelas.
+menjawab jujur bahwa fitur belum tersedia.
 
-Kejujuran adalah kontraknya: setiap angka simulasi membawa
-``demo=True`` dan ``simulated=True`` di payload API, balasan tanpa
-key tidak pernah berpura-pura jadi model, dan approval demo tidak
+Kejujuran adalah kontraknya: tidak ada angka contoh, balasan tanpa
+key tidak pernah berpura-pura jadi model, dan approval tidak
 pernah menggerakkan uang (batas belanja otomatis Rp0).
 """
 
@@ -53,46 +52,25 @@ __all__ = [
 
 DEMO_MODE_ENV = "PUSPA_DEMO_MODE"
 NO_KEY_REPLY = (
-    "Saya belum bisa menjawab pakai model AI karena belum ada API key "
-    "yang terpasang. Pasang key dulu di Pengaturan (BYOK — key milikmu "
-    "sendiri, tersimpan terenkripsi di vault dan tidak pernah ditampilkan "
-    "lagi), lalu chat ini langsung memakai model pilihanmu.\n\n"
-    "Sambil menunggu, kamu bisa mencoba tiga alur demo berlabel simulasi: "
-    "bandingkan harga Sony WF-1000XM5, cek tagihan PLN/PDAM, atau lihat "
-    "keamanan & audit ledger. Angka di alur demo adalah data simulasi, "
-    "bukan harga atau tagihan live."
+    "Saya belum bisa menjawab pakai model AI karena belum ada kunci AI. "
+    "Pasang kunci gratis atau kunci milikmu di Pengaturan Puspa punyamu, "
+    "lalu chat memakai model asli. Bandingkan harga dan cek tagihan belum tersedia."
 )
-
-#: Balasan tanpa-key di showcase publik: key asli TIDAK dipasang di
-#: sini (simulasi bersama); model asli hanya di instance privat.
 SHOWCASE_NO_KEY_REPLY = (
-    "Di showcase demo ini saya menjawab dengan alur simulasi berlabel, "
-    "bukan model AI asli. Showcase ini simulasi bersama, jadi jangan "
-    "pasang key asli di sini; key asli hanya dipakai di instance "
-    "privat milikmu sendiri.\n\n"
-    "Coba tiga alur demo berlabel simulasi: bandingkan harga Sony "
-    "WF-1000XM5, cek tagihan PLN/PDAM, atau lihat keamanan & audit "
-    "ledger. Angka di alur demo adalah data simulasi, bukan harga "
-    "atau tagihan live."
+    "Di halaman publik ini belum ada model AI asli. Jangan pasang kunci asli di sini. "
+    "Pakai Puspa punyamu dengan kunci AI gratis atau kunci milikmu. "
+    "Bandingkan harga dan cek tagihan belum tersedia."
 )
-
 NO_KEY_REPLY_EN = (
     "I cannot answer with an AI model yet because no AI key is set up. "
-    "Add your own key in Settings, then this chat uses your model.\n\n"
-    "Meanwhile, try the three example flows: compare Sony WF-1000XM5 "
-    "prices, check PLN/PDAM bills, or see how your history stays safe. "
-    "The numbers there are example data, not live prices or bills."
+    "Add a free key or your own key in your own Puspa, then chat uses a real model. "
+    "Price comparison and bill checking are not available yet."
 )
-
 SHOWCASE_NO_KEY_REPLY_EN = (
-    "In this showcase I answer with labelled example flows, not a real "
-    "AI model. This showcase is shared, so do not put a real key here; "
-    "a real key belongs only in your own Puspa.\n\n"
-    "Try the three example flows: compare Sony WF-1000XM5 prices, check "
-    "PLN/PDAM bills, or see how your history stays safe. The numbers "
-    "there are example data, not live prices or bills."
+    "There is no real AI model on this public page. Do not put a real key here. "
+    "Use your own Puspa with a free key or your own key. "
+    "Price comparison and bill checking are not available yet."
 )
-
 
 def no_key_reply(showcase: bool, locale: str | None = None) -> str:
     """The honest no-model reply in the user's language."""
@@ -309,7 +287,7 @@ def content_hash(content: dict) -> str:
 
 class ApprovalStore:
     """Kartu approval exact-content: isi terikat hash, keputusan final,
-    eksekusi demo selalu simulasi dan tidak menggerakkan uang."""
+    keputusan tercatat dan tidak menggerakkan uang."""
 
     def __init__(self, dsn=None):
         self.dsn = resolve_dsn(dsn)
@@ -328,12 +306,10 @@ class ApprovalStore:
         target: str,
         amount_rp,
         content: dict,
-        simulated: bool = True,
+        simulated: bool = False,
         demo: bool | None = None,
     ) -> dict:
-        # Default lama (replay showcase) tetap simulated+demo. Kartu
-        # instance privat dari tool_call model memanggil dengan
-        # simulated=False, demo=False supaya labelnya jujur.
+        # Semua kartu nyata; tidak ada kartu contoh.
         if demo is None:
             demo = simulated
         self._ensure()
@@ -429,7 +405,7 @@ class ApprovalStore:
                 "disetujui harus persis isi kartu.",
                 status=409,
             )
-        if approve and not card["simulated"]:
+        if approve:
             # Kartu privat (mis. tool_call model): persetujuan tercatat
             # terikat isi persis, tapi chat ini tidak punya eksekutor
             # tool/pembayaran, jadi tidak ada yang dijalankan otomatis
@@ -450,26 +426,11 @@ class ApprovalStore:
                     "bergerak; persetujuan ini mengikat isi persis kartu."
                 ),
             }
-        elif approve:
-            status = "approved"
-            execution = {
-                "simulated": True,
-                "demo": True,
-                "prepared": True,
-                "money_moved": False,
-                "note": (
-                    "Approved. This is an example: no real payment ran and no money moved."
-                    if locale == "en"
-                    else "Disetujui. Ini simulasi: pembayaran nyata tidak dijalankan "
-                    "dan tidak ada uang bergerak. Batas belanja otomatis Rp0 "
-                    "tetap menolak pembayaran nyata tanpa jalur pembayaran resmi."
-                ),
-            }
         else:
             status = "rejected"
             execution = {
-                "simulated": card["simulated"],
-                "demo": card["demo"],
+                "simulated": False,
+                "demo": False,
                 "prepared": False,
                 "executed": False,
                 "money_moved": False,
@@ -525,9 +486,9 @@ def _approval_row(row) -> dict:
         "created_at": row[7],
         "decided_at": row[8],
         "execution": execution,
-        # Baris lama tanpa kolom (select lama) tetap demo/simulasi.
-        "demo": bool(row[11]) if len(row) > 11 and row[11] is not None else True,
-        "simulated": bool(row[10]) if len(row) > 10 and row[10] is not None else True,
+        # Legacy flags are ignored: no sample cards are served.
+        "demo": False,
+        "simulated": False,
         "label": DEMO_LABEL
         if (len(row) <= 11 or row[11] is None or bool(row[11]))
         else "Instance privat — butuh persetujuanmu",
@@ -643,17 +604,22 @@ def audit_tamper_test(dsn, user_id, locale: str | None = None) -> dict:
     task_id = audit_task_id(user_id)
     events = ledger.events(task_id)
     if len(events) < 2:
-        # Rantai butuh isi untuk diuji: catat dua entri demo berlabel.
-        audit_append(
-            dsn, user_id, "user_message", {"demo": True, "simulated": True, "text": "uji audit"}
-        )
-        audit_append(
-            dsn,
-            user_id,
-            "agent_message",
-            {"demo": True, "simulated": True, "text": "rantai siap diuji"},
-        )
-        events = ledger.events(task_id)
+        return {
+            "ok": False,
+            "available": False,
+            "demo": False,
+            "simulated": False,
+            "label": demo_label(locale),
+            "locale": "en" if locale == "en" else "id",
+            "message": (
+                "Not enough real history yet for this test."
+                if locale == "en"
+                else "Riwayat asli belum cukup untuk tes ini."
+            ),
+            "entries": len(events),
+            "original_untouched": True,
+            "original_valid": ledger.verify_chain(task_id)[0],
+        }
     before_valid, _ = ledger.verify_chain(task_id)
 
     copied = [dict(event, content=json.loads(json.dumps(event["content"]))) for event in events]
@@ -684,8 +650,8 @@ def audit_tamper_test(dsn, user_id, locale: str | None = None) -> dict:
     after_valid, after_broken = ledger.verify_chain(task_id)
     return {
         "ok": True,
-        "demo": True,
-        "simulated": True,
+        "demo": False,
+        "simulated": False,
         "label": demo_label(locale),
         "locale": "en" if locale == "en" else "id",
         "message": (

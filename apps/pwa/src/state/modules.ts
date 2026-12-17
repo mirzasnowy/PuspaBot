@@ -18,7 +18,7 @@ export const BUILTIN_MODULES: BuiltinModule[] = [
     id: "price_compare",
     name: "Bandingkan Harga",
     description:
-      "Contoh saja di demo. Belum tersedia di punya sendiri.",
+      "Belum tersedia.",
     status: "example_only",
     prompt: "Bandingkan harga TWS Sony WF-1000XM5",
   },
@@ -26,7 +26,7 @@ export const BUILTIN_MODULES: BuiltinModule[] = [
     id: "bill_autopilot",
     name: "Tagihan Otomatis",
     description:
-      "Contoh saja di demo. Belum tersedia di punya sendiri.",
+      "Belum tersedia.",
     status: "example_only",
     prompt: "Cek & siapkan bayar tagihan PLN/PDAM",
   },

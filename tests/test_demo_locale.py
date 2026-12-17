@@ -36,30 +36,23 @@ def demo_client(monkeypatch, vault_master_key):
         yield client
 
 
-def test_replays_english_have_no_indonesian_server_strings():
+def test_price_and_bills_are_unavailable_without_fake_data():
     price = price_replay("en")
     bills = bills_replay("en")
     audit = audit_replay({"valid": True, "entries": 2}, "en")
-    blob = repr((price, bills, audit))
-    for leak in _ID_LEAKS:
-        assert leak not in blob, leak
-    assert price["approval"]["summary"] == "Action: prepare the purchase"
-    assert bills["approval"]["summary"] == "Action: prepare the bill payment"
-    assert bills["approval"]["target"] == "PLN + PDAM (example)"
-    statuses = [bill["status"] for bill in bills["data"]["bills"]]
-    assert statuses == ["not paid yet", "not paid yet", "within your rules"]
-    assert bills["data"]["bills"][0]["due"] == "Dec 20"
-    assert "Up 34% from last month" in bills["data"]["bills"][1]["flag_reason"]
-    assert "Your history is safe. Nothing has changed." in audit["reply"]
+    for body in (price, bills):
+        assert body["data"] == {"available": False, "memory_facts": []}
+        assert body["approval"] is None
+        assert "not available yet" in body["reply"]
+    assert "Your real history is safe. Nothing has changed." in audit["reply"]
 
 
-def test_replays_indonesian_stay_indonesian_and_plain():
+def test_unavailable_and_audit_indonesian_stay_plain():
     bills = bills_replay("id")
     audit = audit_replay({"valid": True, "entries": 2}, "id")
-    assert bills["approval"]["summary"] == "Aksi: siapkan pembayaran tagihan"
-    assert bills["data"]["bills"][0]["status"] == "belum dibayar"
-    assert bills["data"]["bills"][0]["due"] == "20 Des"
-    assert "Riwayat aman. Tidak ada yang berubah." in audit["reply"]
+    assert "belum tersedia" in bills["reply"]
+    assert bills["approval"] is None
+    assert "Riwayat aslimu aman. Tidak ada yang berubah." in audit["reply"]
     assert "rantai hash" not in audit["reply"]
 
 
@@ -76,22 +69,20 @@ def test_guest_locale_reaches_replay_approval_and_history(demo_client):
         data={"text": "Check and prepare my PLN/PDAM bills", "intent": "bill_check"},
     ).json()
     assert body["locale"] == "en"
-    assert body["approval"]["summary"] == "Action: prepare the bill payment"
-    assert body["approval"]["target"] == "PLN + PDAM (example)"
+    assert body["approval"] is None
+    assert body["data"] == {"available": False, "memory_facts": []}
+    assert "not available yet" in body["reply"]["text"]
     for leak in _ID_LEAKS:
         assert leak not in repr(body), leak
 
-    # Kartu yang sama dibaca balik dalam bahasa lain ikut berubah.
     approvals = demo_client.get("/api/demo/approvals?locale=id").json()["approvals"]
-    assert approvals[0]["summary"] == "Aksi: siapkan pembayaran tagihan"
-    assert approvals[0]["target"] == "PLN + PDAM (simulasi)"
-    approvals_en = demo_client.get("/api/demo/approvals").json()["approvals"]
-    assert approvals_en[0]["summary"] == "Aksi: siapkan pembayaran tagihan"
+    assert approvals == []
 
     # Hasil cek + tes riwayat polos dalam bahasa request.
     verify = demo_client.get("/api/audit/verify?locale=en").json()
     assert verify["message"] == "Your history is safe. Nothing has changed."
     tamper = demo_client.post("/api/demo/audit/tamper-test?locale=en").json()
+    assert tamper["ok"] is True
     assert tamper["message"].startswith("Test passed.")
     assert "hash" not in tamper["message"]
     verify_id = demo_client.get("/api/audit/verify?locale=id").json()
@@ -108,7 +99,8 @@ def test_request_locale_wins_for_price_replay(demo_client):
             "locale": "en",
         },
     ).json()
-    assert body["approval"]["summary"] == "Action: prepare the purchase"
-    assert "cheapest" in body["reply"]["text"]
+    assert body["approval"] is None
+    assert body["data"] == {"available": False, "memory_facts": []}
+    assert "not available yet" in body["reply"]["text"]
     for leak in _ID_LEAKS:
         assert leak not in repr(body), leak

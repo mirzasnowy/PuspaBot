@@ -18,8 +18,7 @@ const MODULE_KEYS: Record<string, string> = {
   bill_autopilot: "ui.modules.bills_name2",
 };
 
-export function ModulesScreen({ bootstrap }: { bootstrap: Bootstrap & { demo?: { deployment_mode?: string } } }) {
-  const showcase = bootstrap.demo?.deployment_mode === "showcase";
+export function ModulesScreen({ bootstrap: _bootstrap }: { bootstrap: Bootstrap & { demo?: { deployment_mode?: string } } }) {
   const { t } = useLanguage();
   const [segment, setSegment] = useState<Segment>("modul");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -60,7 +59,7 @@ export function ModulesScreen({ bootstrap }: { bootstrap: Bootstrap & { demo?: {
                 aria-expanded={openId === m.id}
               >
                 <span>{t(MODULE_KEYS[m.id] ?? "", m.name)}</span>
-                <span className="badge">{showcase ? t("ui.modules.badge_example", "Contoh") : t("ui.common.not_available", "Belum tersedia.")}</span>
+                <span className="badge">{t("ui.common.not_available", "Belum tersedia.")}</span>
                 <span aria-hidden="true">›</span>
               </button>
             ))}
@@ -68,8 +67,7 @@ export function ModulesScreen({ bootstrap }: { bootstrap: Bootstrap & { demo?: {
           {open ? (
             <section className="card" aria-label={t(MODULE_KEYS[open.id] ?? "", open.name)}>
               <h2>{t(MODULE_KEYS[open.id] ?? "", open.name)}</h2>
-              <p>{showcase ? t("ui.modules.detail_example", "Contoh saja. Uang tidak bergerak.") : t("ui.modules.detail_private", "Belum tersedia di Puspa punyamu.")}</p>
-              <a className="button-primary" href={`/chat?intent=${open.id === "price_compare" ? "price_compare" : "bill_check"}`}>{showcase ? t("ui.modules.cta_example", "Lihat contoh di Beranda") : t("ui.modules.cta_private", "Tanya Puspa di Beranda")}</a>
+              <p>{t("ui.modules.detail_private", "Belum tersedia. Uang tidak bergerak.")}</p>
             </section>
           ) : null}
           <p className="muted">{t("ui.common.not_available", SKILLS_NOTE)}</p>
@@ -78,7 +76,7 @@ export function ModulesScreen({ bootstrap }: { bootstrap: Bootstrap & { demo?: {
 
       {segment === "alur" ? (
         <>
-          <p className="muted">{t("ui.modules.example_note", "Contoh saja. Belum tersedia.")}</p>
+          <p className="muted">{t("ui.modules.example_note", "Belum tersedia.")}</p>
           {workflows().map((flow) => (
             <section key={flow.name} className="card" aria-label={flow.name}>
               <h2>{flow.name}</h2>

@@ -3,7 +3,7 @@
 An aggregator broker forwards tool calls to hundreds of third-party
 apps through a single integration. Puspa has no real broker yet: no
 broker has been chosen and no credential exists. This module is the
-interface plus a deterministic fake broker for tests, with the
+interface, with the
 advertising path wired through the allowlist so the engine only ever
 sees allowed tools.
 
@@ -20,27 +20,11 @@ from abc import ABC, abstractmethod
 from .allowlist import ToolAllowlist
 
 __all__ = [
-    "FAKE_BROKER_SERVICES",
     "Broker",
     "BrokerError",
-    "FakeBroker",
     "ProjectSession",
 ]
 
-#: Services and tools the fake broker advertises (deterministic).
-FAKE_BROKER_SERVICES = {
-    "github": [
-        {"name": "list_issues", "description": "List open issues.", "service": "github"},
-        {"name": "create_issue", "description": "Create an issue.", "service": "github"},
-    ],
-    "notion": [
-        {"name": "search_pages", "description": "Search pages.", "service": "notion"},
-        {"name": "create_page", "description": "Create a page.", "service": "notion"},
-    ],
-    "slack": [
-        {"name": "send_message", "description": "Send a message.", "service": "slack"},
-    ],
-}
 
 
 class BrokerError(Exception):
@@ -71,43 +55,6 @@ class Broker(ABC):
     def call_tool(self, tool_name: str, arguments: dict) -> dict:
         """Perform one tool call; return the result dict."""
 
-
-class FakeBroker(Broker):
-    """Deterministic fake broker for tests and demos.
-
-    Serves the fixed service/tool table above and answers every
-    call with a deterministic ``{"tool", "arguments", "result"}``
-    dict. It never touches the network.
-    """
-
-    name = "fake"
-
-    def __init__(self, services=None):
-        self._services = dict(services or FAKE_BROKER_SERVICES)
-
-    def list_services(self) -> list[str]:
-        return sorted(self._services)
-
-    def list_tools(self, service_slug: str) -> list[dict]:
-        return [dict(tool) for tool in self._services.get(service_slug, [])]
-
-    def all_tools(self) -> list[dict]:
-        """Every tool of every service, in service order."""
-        tools: list[dict] = []
-        for slug in self.list_services():
-            tools.extend(self.list_tools(slug))
-        return tools
-
-    def call_tool(self, tool_name: str, arguments: dict) -> dict:
-        for tool in self.all_tools():
-            if tool["name"] == tool_name:
-                return {
-                    "tool": tool_name,
-                    "service": tool["service"],
-                    "arguments": dict(arguments or {}),
-                    "result": f"fake result of {tool_name}",
-                }
-        raise BrokerError(f"broker has no tool {tool_name!r}")
 
 
 class ProjectSession:

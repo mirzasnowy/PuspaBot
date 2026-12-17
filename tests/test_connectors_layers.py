@@ -17,8 +17,6 @@ from puspa.connectors.native import (
     Operation,
 )
 from puspa.connectors.wedges import (
-    FakeBillProvider,
-    FakeMarketplaceProvider,
     build_wedge_definitions,
     curated_wedge_directory,
 )
@@ -157,31 +155,8 @@ def test_account_choice_rejects_foreign_or_wrong_connector_accounts():
     assert selection.resolve("module-x", "user-1", "pln", store) is None
 
 
-def test_fake_marketplace_provider_is_deterministic():
-    provider = FakeMarketplaceProvider("tokopedia")
-    first = provider.check_price("earbuds", max_results=1)
-    second = provider.check_price("earbuds", max_results=1)
-    assert first == second
-    assert first["connector"] == "tokopedia"
-    assert first["results"][0]["price_idr"] == 299000
-    assert provider.check_price("earbuds")["results"][-1]["price_idr"] == 349000
-    with pytest.raises(ValueError):
-        provider.check_price("  ")
-    with pytest.raises(ValueError):
-        FakeMarketplaceProvider("pln")
+def test_no_fake_wedge_providers_are_exported():
+    from puspa.connectors import wedges
 
-
-def test_fake_bill_provider_needs_approval_to_pay():
-    provider = FakeBillProvider("pln")
-    bill = provider.check_bill("12345678901")
-    assert bill["amount_idr"] == 132500
-    assert bill["status"] == "unpaid"
-    with pytest.raises(Exception, match="approval"):
-        provider.pay_bill("12345678901", 132500, approved=False)
-    receipt = provider.pay_bill("12345678901", 132500, approved=True)
-    assert receipt["receipt_id"].startswith("fake-pln-")
-    assert (
-        FakeBillProvider("pulsa")
-        .top_up("081200000000", 50000, approved=True)["status"]
-        .startswith("topped up (fake)")
-    )
+    assert not hasattr(wedges, "FakeMarketplaceProvider")
+    assert not hasattr(wedges, "FakeBillProvider")

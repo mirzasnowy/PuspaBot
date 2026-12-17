@@ -42,7 +42,7 @@ export function ApprovalCard({ item, deciding, simulated, onDecide }: ApprovalCa
         </span>
       </div>
       {simulated ? (
-        <p className="simulated-label">{t("ui.approval.simulated", "Simulasi demo — tidak ada uang yang bergerak.")}</p>
+        <p className="unavailable-label">{t("ui.approval.simulated", "Belum tersedia. Uang tidak bergerak.")}</p>
       ) : null}
       {item.summary ? <p>{item.summary}</p> : null}
       <dl className="approval-facts">
