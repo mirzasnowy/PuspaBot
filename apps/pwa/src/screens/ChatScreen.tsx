@@ -28,9 +28,17 @@ function progressSteps() {
 /** Server demo welcome/replay lines are stored in Indonesian;
  * render the known ones in the chosen language, plain and short. */
 export function localizeServerLine(text: string): string {
-  if (text.startsWith("Halo, saya Puspa. Kamu masuk Mode Demo"))
+  if (
+    text.startsWith("Halo, saya Puspa. Kamu masuk Mode Demo") ||
+    text.startsWith("Hi, I am Puspa. You are in the example showcase")
+  )
     return translate("ui.chat.welcome_demo", "Halo, saya Puspa. Ini contoh saja.");
-  if (text.includes("alur simulasi") || text.includes("data simulasi"))
+  if (
+    text.includes("alur simulasi") ||
+    text.includes("data simulasi") ||
+    text.includes("example data") ||
+    text.includes("example flows")
+  )
     return translate("ui.chat.reply_demo", "Ini contoh saja. Lihat kartu di bawah. Uang tidak bergerak.");
   return text;
 }
@@ -49,7 +57,18 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
   );
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [draft, setDraft] = useState(() => bootstrap.shared_text ?? promptForIntent(new URLSearchParams(window.location.search).get("intent")) ?? new URLSearchParams(window.location.search).get("prompt") ?? "");
+  const [draft, setDraft] = useState(
+    () => bootstrap.shared_text ?? new URLSearchParams(window.location.search).get("prompt") ?? "",
+  );
+  const [draftTouched, setDraftTouched] = useState(false);
+  // Module CTA prefill (?intent=) in the chosen language: filled
+  // once that language's catalog has loaded, and follows a switch
+  // until the user edits the draft themselves.
+  useEffect(() => {
+    if (draftTouched || bootstrap.shared_text) return;
+    const intent = new URLSearchParams(window.location.search).get("intent");
+    if (intent) setDraft(promptForIntent(intent));
+  }, [locale, draftTouched, bootstrap.shared_text]);
   const [progress, setProgress] = useState(0);
   const extra = bootstrap as Bootstrap & {
     demo?: { deployment_mode?: string; enabled?: boolean; is_demo_user?: boolean };
@@ -198,7 +217,10 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
       <form onSubmit={onSend} className="composer">
         <input
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            setDraftTouched(true);
+            setDraft(e.target.value);
+          }}
           placeholder={t("ui.chat.input_placeholder", "Tulis pesan ke {bot}…", { bot: botName })}
           aria-label={t("ui.chat.message_label", "Pesan ke {bot}", { bot: botName })}
           disabled={sending}

@@ -14,6 +14,16 @@
  * simulasi tidak pernah disembunyikan.
  */
 import { ApiError, type ApprovalRequest, type ChatMessage } from "./client";
+import { currentLocale, translate } from "../state/language";
+
+/** Plain approval summary for a machine action, in the UI language. */
+export function approvalSummary(action: unknown): string | undefined {
+  if (action === "siapkan_pembelian")
+    return translate("ui.approval.action_purchase", "Aksi: siapkan pembelian");
+  if (action === "siapkan_pembayaran_tagihan")
+    return translate("ui.approval.action_bill_payment", "Aksi: siapkan pembayaran tagihan");
+  return undefined;
+}
 
 export interface PriceItem {
   source: string;
@@ -94,7 +104,7 @@ function parseBill(raw: unknown): BillItem | null {
     amount_rp: num(r.amount_rp) ?? num(r.amount) ?? num(r.nominal_rp) ?? num(r.total_rp),
     due: str(r.due) ?? str(r.due_date) ?? str(r.jatuh_tempo),
     note: str(r.note) ?? str(r.status),
-    anomaly: str(r.anomaly) ?? str(r.flag_reason) ?? str(r.warning) ?? (r.flagged === true ? "Perlu diperiksa" : undefined),
+    anomaly: str(r.anomaly) ?? str(r.flag_reason) ?? str(r.warning) ?? (r.flagged === true ? translate("ui.payload.check_needed", "Perlu diperiksa") : undefined),
   };
 }
 
@@ -108,11 +118,13 @@ function parseApproval(raw: unknown): ApprovalRequest | null {
     kind: str(r.kind) ?? str(r.type) ?? "Persetujuan",
     task_id: str(r.task_id),
     status: status === "approved" || status === "rejected" ? status : "pending",
+    // Known demo actions render in the UI language even when the
+    // stored card was created in the other one.
     summary:
+      approvalSummary(rec(r.content).action) ??
       str(r.summary) ??
       str(r.description) ??
-      str(r.payload_text) ??
-      (rec(r.content).action ? `Aksi: ${String(rec(r.content).action).replaceAll("_", " ")}` : undefined),
+      str(r.payload_text),
     amount_rp: num(r.amount_rp) ?? num(r.amount) ?? num(r.nominal_rp),
     target: str(r.target) ?? str(r.recipient) ?? str(r.destination),
     content_hash: str(r.content_hash) ?? str(r.hash) ?? str(r.payload_hash),
@@ -174,7 +186,11 @@ export async function sendChatWithPayload(text: string, intentId?: string): Prom
   const http = await fetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams(intentId ? { text, intent: intentId } : { text }),
+    body: new URLSearchParams(
+      intentId
+        ? { text, intent: intentId, locale: currentLocale() }
+        : { text, locale: currentLocale() },
+    ),
     credentials: "same-origin",
   });
   const response = (await http.json().catch(() => ({}))) as Rec;
@@ -297,26 +313,28 @@ export interface AuditResult {
   entries: number | null;
 }
 
-function auditMessage(data: Rec, fallback: string): AuditResult {
+function auditMessage(data: Rec): AuditResult {
   const valid = data.valid ?? data.ok ?? data.verified ?? data.chain_valid;
   const entries =
     num(data.entries) ?? num(data.count) ?? num(data.total) ?? num(data.ledger_entries);
+  // Plain result in the UI language; technical detail stays behind
+  // "See details", never in this line.
   return {
     ok: valid === true,
     entries,
     message:
-      str(data.message) ??
-      str(data.detail) ??
-      (valid === true
-        ? `Rantai audit utuh${entries !== null ? ` (${entries} entri terverifikasi)` : ""}.`
-        : fallback),
+      valid === true
+        ? translate("ui.audit.result_ok", "Riwayat aman. Tidak ada yang berubah.")
+        : translate("ui.audit.result_changed", "Riwayat berubah. Buka detail untuk memeriksa."),
   };
 }
 
 /** Verifikasi rantai hash audit di server. */
 export async function verifyAuditChain(): Promise<AuditResult> {
   try {
-    const response = await fetch("/api/audit/verify", { credentials: "same-origin" });
+    const response = await fetch(`/api/audit/verify?locale=${currentLocale()}`, {
+      credentials: "same-origin",
+    });
     const data = (await response.json().catch(() => ({}))) as Rec;
     if (!response.ok) {
       return {
@@ -324,16 +342,16 @@ export async function verifyAuditChain(): Promise<AuditResult> {
         entries: null,
         message:
           response.status === 404
-            ? "Endpoint verifikasi audit belum tersedia di server ini."
-            : `Verifikasi audit gagal (${response.status}). Coba lagi nanti.`,
+            ? translate("ui.audit.unavailable", "Cek ini belum tersedia di sini.")
+            : translate("ui.audit.result_failed", "Cek riwayat gagal. Coba lagi nanti."),
       };
     }
-    return auditMessage(data, "Rantai audit tidak terverifikasi. Periksa log server.");
+    return auditMessage(data);
   } catch {
     return {
       ok: false,
       entries: null,
-      message: "Tidak bisa menghubungi server untuk verifikasi audit. Periksa jaringanmu.",
+      message: translate("ui.audit.result_failed", "Cek riwayat gagal. Coba lagi nanti."),
     };
   }
 }
@@ -342,7 +360,7 @@ export async function verifyAuditChain(): Promise<AuditResult> {
 export async function runTamperTest(): Promise<AuditResult> {
   for (const path of ["/api/demo/audit/tamper-test", "/api/audit/tamper-test", "/api/audit/tamper"]) {
     try {
-      const data = await postJsonRaw(path, {}, 20000);
+      const data = await postJsonRaw(`${path}?locale=${currentLocale()}`, { locale: currentLocale() }, 20000);
       const detected =
         data.detected ??
         data.tamper_detected ??
@@ -355,24 +373,23 @@ export async function runTamperTest(): Promise<AuditResult> {
         ok: detected === true,
         entries: num(data.entries) ?? num(data.count),
         message:
-          str(data.message) ??
-          (detected === true
-            ? "Uji tamper lolos: perubahan pada salinan entri terdeteksi dan ditolak rantai hash."
-            : "Uji tamper tidak membuktikan deteksi. Periksa log server."),
+          detected === true
+            ? translate("ui.audit.test_ok", "Tes lolos. Perubahan pada salinan ketahuan. Riwayat aslimu aman.")
+            : translate("ui.audit.test_changed", "Tes belum membuktikan apa-apa. Coba lagi nanti."),
       };
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) continue;
       return {
         ok: false,
         entries: null,
-        message: "Uji tamper gagal dijalankan. Coba lagi nanti.",
+        message: translate("ui.audit.test_failed", "Tes gagal dijalankan. Coba lagi nanti."),
       };
     }
   }
   return {
     ok: false,
     entries: null,
-    message: "Endpoint uji tamper belum tersedia di server ini.",
+    message: translate("ui.audit.unavailable", "Cek ini belum tersedia di sini."),
   };
 }
 

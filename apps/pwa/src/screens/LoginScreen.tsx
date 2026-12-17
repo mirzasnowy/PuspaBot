@@ -79,7 +79,7 @@ export function LoginScreen({ bootstrap }: { bootstrap?: PuspaBootstrap } = {}) 
       {!facts ? <p className="muted">{t("ui.login.checking", "Memeriksa…")}</p> : null}
       {showcase ? (
         <>
-          <a className="button-primary login-demo" href="/demo/start">{t("ui.login.try_showcase", "Coba contoh")}</a>
+          <a className="button-primary login-demo" href={`/demo/start?locale=${locale}`}>{t("ui.login.try_showcase", "Coba contoh")}</a>
           <p className="muted">{t("ui.login.demo_note2", "Contoh saja. Jangan masukkan data pribadi.")}</p>
         </>
       ) : null}
@@ -110,7 +110,7 @@ export function LoginScreen({ bootstrap }: { bootstrap?: PuspaBootstrap } = {}) 
         <a className="button-secondary login-google" href="/auth/google">{t("ui.login.google", "Masuk dengan Google")}</a>
       ) : null}
       <label>
-        {t("ui.login.language", "Bahasa")} / Language{" "}
+        {t("ui.login.language", "Bahasa")}{" "}
         <select value={locale} onChange={(e) => { rememberLocale(e.target.value); void loadCatalog(e.target.value); }}>
           {LANGUAGE_OPTIONS.map((option) => (
             <option key={option.code} value={option.code}>{option.label}</option>

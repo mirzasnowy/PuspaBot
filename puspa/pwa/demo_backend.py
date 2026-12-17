@@ -26,9 +26,13 @@ from puspa.db import Error as _db_Error
 from puspa.pwa.demo_replays import (
     DEMO_LABEL,
     DEMO_MEMORY_FACTS,
+    approval_summary,
     audit_replay,
     bills_replay,
+    demo_label,
+    demo_memory_facts,
     detect_intent,
+    localize_approval_card,
     price_replay,
 )
 from puspa.pwa.rate_limiter import RateLimiter
@@ -37,9 +41,13 @@ __all__ = [
     "DEMO_LABEL",
     "DEMO_MEMORY_FACTS",
     "RateLimiter",
+    "approval_summary",
     "audit_replay",
     "bills_replay",
+    "demo_label",
+    "demo_memory_facts",
     "detect_intent",
+    "localize_approval_card",
     "price_replay",
 ]
 
@@ -67,6 +75,31 @@ SHOWCASE_NO_KEY_REPLY = (
     "ledger. Angka di alur demo adalah data simulasi, bukan harga "
     "atau tagihan live."
 )
+
+NO_KEY_REPLY_EN = (
+    "I cannot answer with an AI model yet because no AI key is set up. "
+    "Add your own key in Settings, then this chat uses your model.\n\n"
+    "Meanwhile, try the three example flows: compare Sony WF-1000XM5 "
+    "prices, check PLN/PDAM bills, or see how your history stays safe. "
+    "The numbers there are example data, not live prices or bills."
+)
+
+SHOWCASE_NO_KEY_REPLY_EN = (
+    "In this showcase I answer with labelled example flows, not a real "
+    "AI model. This showcase is shared, so do not put a real key here; "
+    "a real key belongs only in your own Puspa.\n\n"
+    "Try the three example flows: compare Sony WF-1000XM5 prices, check "
+    "PLN/PDAM bills, or see how your history stays safe. The numbers "
+    "there are example data, not live prices or bills."
+)
+
+
+def no_key_reply(showcase: bool, locale: str | None = None) -> str:
+    """The honest no-model reply in the user's language."""
+    en = isinstance(locale, str) and locale.strip().lower() == "en"
+    if showcase:
+        return SHOWCASE_NO_KEY_REPLY_EN if en else SHOWCASE_NO_KEY_REPLY
+    return NO_KEY_REPLY_EN if en else NO_KEY_REPLY
 
 
 def demo_mode_enabled(env=None) -> bool:
@@ -359,7 +392,12 @@ class ApprovalStore:
         return [_approval_row(row) for row in rows]
 
     def decide(
-        self, approval_id: str, user_id, approve: bool, expected_content_hash: str | None = None
+        self,
+        approval_id: str,
+        user_id,
+        approve: bool,
+        expected_content_hash: str | None = None,
+        locale: str | None = None,
     ) -> dict:
         """Setujui/tolak sekali. Isi yang berubah setelah kartu dibuat
         membatalkan approval (hash tidak cocok -> 409). Hash yang
@@ -405,7 +443,9 @@ class ApprovalStore:
                 "executed": False,
                 "money_moved": False,
                 "note": (
-                    "Disetujui dan tercatat. Aksi pada kartu ini belum "
+                    "Approved and recorded. Nothing was run automatically and no money moved."
+                    if locale == "en"
+                    else "Disetujui dan tercatat. Aksi pada kartu ini belum "
                     "dijalankan otomatis dari chat dan tidak ada uang "
                     "bergerak; persetujuan ini mengikat isi persis kartu."
                 ),
@@ -418,7 +458,9 @@ class ApprovalStore:
                 "prepared": True,
                 "money_moved": False,
                 "note": (
-                    "Disetujui. Ini simulasi: pembayaran nyata tidak dijalankan "
+                    "Approved. This is an example: no real payment ran and no money moved."
+                    if locale == "en"
+                    else "Disetujui. Ini simulasi: pembayaran nyata tidak dijalankan "
                     "dan tidak ada uang bergerak. Batas belanja otomatis Rp0 "
                     "tetap menolak pembayaran nyata tanpa jalur pembayaran resmi."
                 ),
@@ -431,7 +473,11 @@ class ApprovalStore:
                 "prepared": False,
                 "executed": False,
                 "money_moved": False,
-                "note": "Ditolak. Tidak ada aksi yang dijalankan.",
+                "note": (
+                    "Rejected. Nothing was run."
+                    if locale == "en"
+                    else "Ditolak. Tidak ada aksi yang dijalankan."
+                ),
             }
         with _connect(self.dsn) as conn:
             with conn.cursor() as cur:
@@ -562,11 +608,12 @@ def audit_entries(dsn, user_id, limit: int = 100) -> list[dict]:
     ]
 
 
-def audit_verify(dsn, user_id) -> dict:
+def audit_verify(dsn, user_id, locale: str | None = None) -> dict:
     ledger = _ledger(dsn)
     task_id = audit_task_id(user_id)
     valid, broken = ledger.verify_chain(task_id)
     entries = ledger.events(task_id)
+    en = locale == "en"
     return {
         "ok": valid,
         "valid": valid,
@@ -574,10 +621,20 @@ def audit_verify(dsn, user_id) -> dict:
         "broken": broken,
         "task_id": task_id,
         "head_hash": entries[-1]["hash"] if entries else None,
+        "locale": "en" if en else "id",
+        "message": (
+            "Your history is safe. Nothing has changed."
+            if valid and en
+            else "Riwayat aman. Tidak ada yang berubah."
+            if valid
+            else "Your history has changed. Open the details to check."
+            if en
+            else "Riwayat berubah. Buka detail untuk memeriksa."
+        ),
     }
 
 
-def audit_tamper_test(dsn, user_id) -> dict:
+def audit_tamper_test(dsn, user_id, locale: str | None = None) -> dict:
     """Ubah 1 byte pada salinan entri dan buktikan rantai putus di sana.
     Data asli tidak disentuh; verifikasi ulang data asli disertakan."""
     from puspa.ledger import GENESIS, compute_event_hash
@@ -629,7 +686,13 @@ def audit_tamper_test(dsn, user_id) -> dict:
         "ok": True,
         "demo": True,
         "simulated": True,
-        "label": DEMO_LABEL,
+        "label": demo_label(locale),
+        "locale": "en" if locale == "en" else "id",
+        "message": (
+            "Test passed. The change to the copy was caught. Your real history is safe."
+            if locale == "en"
+            else "Tes lolos. Perubahan pada salinan ketahuan. Riwayat aslimu aman."
+        ),
         "entries": len(events),
         "valid_before": before_valid,
         "valid_after_tamper_on_copy": not broken,
@@ -639,7 +702,10 @@ def audit_tamper_test(dsn, user_id) -> dict:
         "original_untouched": after_valid and not after_broken,
         "original_valid": after_valid,
         "note": (
-            "Satu byte diubah pada salinan data; rantai salinan putus tepat di "
+            "One byte was changed on a copy; the copy no longer checks "
+            "out at that entry. Your real history was not touched."
+            if locale == "en"
+            else "Satu byte diubah pada salinan data; rantai salinan putus tepat di "
             "entri yang diubah. Data asli tidak disentuh dan tetap utuh."
         ),
     }

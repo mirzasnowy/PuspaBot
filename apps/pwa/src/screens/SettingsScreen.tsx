@@ -632,11 +632,9 @@ setPushStatus(t("ui.settings.notif_unconfigured", "Notifikasi belum tersedia di 
             "Bahasa tampilan Puspa.",
           )}
         </p>
-        <label htmlFor="language-select">
-          {t("ui.settings.language.title", "Bahasa")}
-        </label>
         <select
           id="language-select"
+          aria-label={t("ui.settings.language.title", "Bahasa")}
           value={locale}
           disabled={languageBusy}
           onChange={(event) => void saveLanguageChoice(event.target.value)}

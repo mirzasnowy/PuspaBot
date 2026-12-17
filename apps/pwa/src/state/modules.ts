@@ -3,6 +3,8 @@
  * modul, jadi status aktif/jeda tidak dikarang: modul bawaan
  * selalu tersedia lewat Beranda.
  */
+import { translate } from "./language";
+
 export interface BuiltinModule {
   id: string;
   name: string;
@@ -31,3 +33,11 @@ export const BUILTIN_MODULES: BuiltinModule[] = [
 ];
 
 export const SKILLS_NOTE = "Belum tersedia.";
+
+/** CTA prefill prompt for a module, in the chosen language. */
+export function modulePrompt(module: BuiltinModule): string {
+  if (module.id === "price_compare") return translate("ui.chat.chip_price_full", module.prompt);
+  if (module.id === "bill_autopilot")
+    return translate("ui.chat.chip_bills_full", "Cek dan siapkan bayar tagihan PLN/PDAM");
+  return module.prompt;
+}

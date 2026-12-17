@@ -518,6 +518,43 @@ def create_app(
         except Exception:
             return render_server_line(key)
 
+    def _resolve_locale(user_id=None, explicit=None, request=None) -> str:
+        """Locale for one response: explicit request choice wins, then
+        the user's stored choice, then Indonesian.
+
+        A guest picks a language on the login screen before any
+        account exists, so the client sends that choice with the
+        request; persisting it here (best effort) means later reads
+        (approval list, history) answer in the same language even
+        when they carry no explicit locale.
+        """
+        candidates = [explicit]
+        if request is not None:
+            candidates += [
+                request.query_params.get("locale"),
+                request.headers.get("x-puspa-locale"),
+            ]
+        for candidate in candidates:
+            if isinstance(candidate, str) and candidate.strip().lower() in ("id", "en"):
+                code = candidate.strip().lower()
+                if user_id is not None:
+                    try:
+                        from puspa.pwa.language import get_language, save_language
+
+                        if get_language(user_id, dsn=app.state.dsn) != code:
+                            save_language(user_id, code, dsn=app.state.dsn)
+                    except Exception:
+                        pass
+                return code
+        if user_id is not None:
+            try:
+                from puspa.pwa.language import get_language
+
+                return get_language(user_id, dsn=app.state.dsn)
+            except Exception:
+                pass
+        return "id"
+
     # -- demo/chat helpers ------------------------------------------------
     def _is_demo(user_id) -> bool:
         if not user_id:
@@ -748,9 +785,9 @@ def create_app(
         app.state.chat[user_id].append(message)
         return message
 
-    def _memory_facts(user_id, query: str = "") -> list[dict]:
+    def _memory_facts(user_id, query: str = "", locale: str | None = None) -> list[dict]:
         if _is_demo(user_id):
-            return list(demo_backend.DEMO_MEMORY_FACTS)
+            return demo_backend.demo_memory_facts(locale or _resolve_locale(user_id))
         try:
             from puspa.pwa.memory_api import MemoryReadService
 
@@ -805,10 +842,8 @@ def create_app(
             return selection, True, "hosted"
         return selection, False, "none"
 
-    def _no_key_reply(demo_user: bool) -> str:
-        if app.state.demo_mode or demo_user:
-            return demo_backend.SHOWCASE_NO_KEY_REPLY
-        return demo_backend.NO_KEY_REPLY
+    def _no_key_reply(demo_user: bool, locale: str | None = None) -> str:
+        return demo_backend.no_key_reply(app.state.demo_mode or demo_user, locale)
 
     def _build_model_messages(user_id, history: list[dict]) -> list[dict]:
         query = next(
@@ -957,7 +992,7 @@ def create_app(
             "content_hash": card["content_hash"],
             "demo": bool(card.get("demo", True)),
             "simulated": bool(card.get("simulated", True)),
-            "label": card.get("label") or demo_backend.DEMO_LABEL,
+            "label": card.get("label") or demo_backend.demo_label(_resolve_locale(user_id)),
             "presented_at": now,
             "expires_at": now + 24 * 3600,
         }
@@ -970,11 +1005,13 @@ def create_app(
         on_token=None,
         streaming=False,
         intent_id=None,
+        locale=None,
     ):
         """Satu giliran chat penuh: simpan, balas (model/replay/jujur),
         catat audit. Sinkron; pemanggil async menjalankannya di thread."""
         started = time.time()
         demo_user = _is_demo(user_id)
+        locale = _resolve_locale(user_id, explicit=locale)
 
         def status(step):
             if on_status:
@@ -1009,12 +1046,13 @@ def create_app(
             if intent and (app.state.demo_mode or demo_user):
                 status("menjalankan_demo")
                 if intent == "price":
-                    replay = demo_backend.price_replay()
+                    replay = demo_backend.price_replay(locale)
                 elif intent == "bills":
-                    replay = demo_backend.bills_replay()
+                    replay = demo_backend.bills_replay(locale)
                 else:
                     replay = demo_backend.audit_replay(
-                        demo_backend.audit_verify(app.state.dsn, user_id)
+                        demo_backend.audit_verify(app.state.dsn, user_id, locale),
+                        locale,
                     )
                 card = None
                 if replay.get("approval"):
@@ -1026,6 +1064,9 @@ def create_app(
                         amount_rp=spec["amount_rp"],
                         content=spec["content"],
                     )
+                    card = demo_backend.localize_approval_card(card, locale)
+                    if spec.get("summary"):
+                        card["summary"] = spec["summary"]
                     _register_approval_card(card, user_id)
                     demo_backend.audit_append(
                         app.state.dsn,
@@ -1048,7 +1089,8 @@ def create_app(
                     {
                         "demo": True,
                         "simulated": True,
-                        "label": demo_backend.DEMO_LABEL,
+                        "label": demo_backend.demo_label(locale),
+                        "locale": locale,
                         "intent": intent,
                         "data": replay["data"],
                         "approval": card,
@@ -1067,7 +1109,8 @@ def create_app(
                     "reply": reply,
                     "demo": True,
                     "simulated": True,
-                    "label": demo_backend.DEMO_LABEL,
+                    "label": demo_backend.demo_label(locale),
+                    "locale": locale,
                     "intent": intent,
                     "data": replay["data"],
                     "approval": card,
@@ -1076,7 +1119,7 @@ def create_app(
             reply = _persist_message(
                 user_id,
                 "puspa",
-                _no_key_reply(demo_user),
+                _no_key_reply(demo_user, locale),
                 {"demo": app.state.demo_mode, "simulated": False, "needs_key": True},
             )
             demo_backend.audit_append(
@@ -1264,7 +1307,7 @@ def create_app(
             reply = _persist_message(
                 user_id,
                 "puspa",
-                _no_key_reply(demo_user),
+                _no_key_reply(demo_user, locale),
                 {"demo": app.state.demo_mode, "simulated": False, "needs_key": True},
             )
             status("selesai")
@@ -1435,10 +1478,18 @@ def create_app(
             "approvals": approval_cards,
         }
 
-    def _decide_demo_approval(user_id, approval_id: str, approve: bool, expected_content_hash=None):
+    def _decide_demo_approval(
+        user_id, approval_id: str, approve: bool, expected_content_hash=None, locale=None
+    ):
+        locale = _resolve_locale(user_id, explicit=locale)
         card = app.state.approval_store.decide(
-            approval_id, user_id, approve, expected_content_hash=expected_content_hash
+            approval_id,
+            user_id,
+            approve,
+            expected_content_hash=expected_content_hash,
+            locale=locale,
         )
+        card = demo_backend.localize_approval_card(card, locale)
         if approval_id in app.state.approval:
             app.state.approval[approval_id]["status"] = card["status"]
         else:
@@ -1508,7 +1559,7 @@ def create_app(
                     "enabled": app.state.demo_mode,
                     "is_demo_user": _is_demo(ctx.get("user_id")),
                     "label": (
-                        demo_backend.DEMO_LABEL
+                        demo_backend.demo_label(_resolve_locale(ctx.get("user_id")))
                         if _capabilities(ctx.get("user_id")).mode.value == "showcase"
                         else "Instance Privat — data milikmu sendiri"
                         if _capabilities(ctx.get("user_id")).mode.value == "private"
@@ -1581,8 +1632,10 @@ def create_app(
                 status_code=429,
                 headers={"Retry-After": str(app.state.demo_rate_limiter.retry_after(client_ip))},
             )
+        guest_locale = _resolve_locale(None, request=request)
         existing = user(request)
         if existing:
+            _resolve_locale(existing, explicit=guest_locale)
             # Sudah masuk (demo atau akun asli): pakai sesi yang ada,
             # jangan buat user baru dan jangan menimpa sesi operator.
             if "application/json" in request.headers.get("accept", ""):
@@ -1593,6 +1646,10 @@ def create_app(
 
             user_id = demo_backend.create_demo_user(dsn=app.state.dsn)
             app.state.demo_user_ids.add(str(user_id))
+            # Pilihan bahasa tamu dari layar masuk ikut tersimpan di
+            # akun demo ini, supaya replay/approval/riwayat menjawab
+            # dalam bahasa yang sama.
+            _resolve_locale(user_id, explicit=guest_locale)
             with contextlib.suppress(Exception):
                 from puspa.runtime.agents import ensure_puspa_agent
 
@@ -1604,7 +1661,14 @@ def create_app(
                 status_code=503,
             )
         welcome = (
-            "Halo, saya Puspa. Kamu masuk Mode Demo — data simulasi, tanpa "
+            "Hi, I am Puspa. You are in the example showcase — example "
+            "data, no Google account and no AI key needed. Try the three "
+            "flows: compare Sony WF-1000XM5 prices, check PLN/PDAM "
+            "bills, or see how your history stays safe. This showcase is "
+            "shared: do not put a real key here; a real key belongs only "
+            "in your own Puspa."
+            if guest_locale == "en"
+            else "Halo, saya Puspa. Kamu masuk Mode Demo — data simulasi, tanpa "
             "akun Google dan tanpa API key. Coba tiga alur ini: bandingkan "
             "harga Sony WF-1000XM5, cek tagihan PLN/PDAM, atau lihat "
             "keamanan & audit ledger. Untuk chat dengan model AI asli, "
@@ -1619,20 +1683,21 @@ def create_app(
                 "demo": True,
                 "simulated": True,
                 "label": (
-                    demo_backend.DEMO_LABEL
+                    demo_backend.demo_label(guest_locale)
                     if _capabilities(user_id).mode.value == "showcase"
                     else "Instance Privat — data milikmu sendiri"
                     if _capabilities(user_id).mode.value == "private"
                     else "Hosted — akun milikmu sendiri"
                 ),
-                "memory_facts": demo_backend.DEMO_MEMORY_FACTS,
+                "locale": guest_locale,
+                "memory_facts": demo_backend.demo_memory_facts(guest_locale),
             },
         )
         demo_backend.audit_append(
             app.state.dsn,
             user_id,
             "task_created",
-            {"demo": True, "simulated": True, "label": demo_backend.DEMO_LABEL},
+            {"demo": True, "simulated": True, "label": demo_backend.demo_label(guest_locale)},
         )
         demo_backend.audit_append(
             app.state.dsn,
@@ -1668,15 +1733,24 @@ def create_app(
             return JSONResponse({"error": "Mode demo tidak aktif di server ini."}, status_code=404)
         if user(request):
             return RedirectResponse("/chat", status_code=303)
+        locale = _resolve_locale(None, request=request)
+        en = locale == "en"
         html = (
-            '<!doctype html><html lang="id"><head><meta charset="utf-8">'
+            f'<!doctype html><html lang="{locale}"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            "<title>Masuk Mode Demo — PuspaBot</title></head><body>"
-            "<main><h1>Mode Demo — data simulasi</h1>"
-            "<p>Kamu akan masuk sebagai tamu demo tanpa akun Google dan "
-            "tanpa API key. Data demo diberi label simulasi yang jelas.</p>"
-            '<form id="demo-start" method="post" action="/demo/start">'
-            '<button type="submit">Masuk Mode Demo</button></form>'
+            f"<title>{'Enter the example showcase' if en else 'Masuk Mode Demo'} — PuspaBot</title></head><body>"
+            f"<main><h1>{'Example showcase — example data' if en else 'Mode Demo — data simulasi'}</h1>"
+            "<p>"
+            + (
+                "You enter as a guest, no Google account and no AI key. "
+                "Example data is clearly labelled."
+                if en
+                else "Kamu akan masuk sebagai tamu demo tanpa akun Google dan "
+                "tanpa API key. Data demo diberi label simulasi yang jelas."
+            )
+            + "</p>"
+            f'<form id="demo-start" method="post" action="/demo/start?locale={locale}">'
+            f'<button type="submit">{"Enter the example" if en else "Masuk Mode Demo"}</button></form>'
             "<script>document.getElementById('demo-start').submit();</script>"
             "</main></body></html>"
         )
@@ -1718,13 +1792,14 @@ def create_app(
     @app.get("/api/demo/status")
     def demo_status(request: Request):
         user_id = user(request)
+        locale = _resolve_locale(user_id, request=request)
         selection, ready, _kind = _model_state(user_id) if user_id else (None, False, "none")
         return {
             "demo_mode": app.state.demo_mode,
             "authenticated": bool(user_id),
             "is_demo_user": _is_demo(user_id),
             "label": (
-                demo_backend.DEMO_LABEL
+                demo_backend.demo_label(locale)
                 if _capabilities(user_id).mode.value == "showcase"
                 else "Instance Privat — data milikmu sendiri"
                 if _capabilities(user_id).mode.value == "private"
@@ -1737,11 +1812,27 @@ def create_app(
             "deployment_mode": _capabilities(user_id).mode.value,
             "password_auth_enabled": _capabilities(None).mode.value == "private",
             "registration_open": _registration_open(),
-            "memory_facts": demo_backend.DEMO_MEMORY_FACTS if _is_demo(user_id) else [],
+            "locale": locale,
+            "memory_facts": demo_backend.demo_memory_facts(locale) if _is_demo(user_id) else [],
             "intents": [
-                {"id": "price", "label": "Bandingkan harga Sony WF-1000XM5"},
-                {"id": "bills", "label": "Cek & siapkan bayar PLN/PDAM"},
-                {"id": "audit", "label": "Lihat keamanan & audit ledger"},
+                {
+                    "id": "price",
+                    "label": "Compare prices for Sony WF-1000XM5 earbuds"
+                    if locale == "en"
+                    else "Bandingkan harga Sony WF-1000XM5",
+                },
+                {
+                    "id": "bills",
+                    "label": "Check and prepare my PLN/PDAM bills"
+                    if locale == "en"
+                    else "Cek & siapkan bayar PLN/PDAM",
+                },
+                {
+                    "id": "audit",
+                    "label": "See how Puspa keeps you safe"
+                    if locale == "en"
+                    else "Lihat keamanan & audit ledger",
+                },
             ],
             "schema_error": app.state.demo_schema_error,
         }
@@ -2457,6 +2548,7 @@ def create_app(
         request: Request,
         text: str = Form(""),
         intent: str = Form(""),
+        locale: str = Form(""),
         files: Annotated[list[UploadFile] | None, File()] = None,
     ):
         user_id = need_user(request)
@@ -2475,6 +2567,8 @@ def create_app(
                 body = {}
             if isinstance(body, dict):
                 text = str(body.get("text") or text or "")
+                locale = str(body.get("locale") or locale or "")
+                intent = str(body.get("intent") or intent or "")
         # COW-19: a message may carry files (photo, recording,
         # document) as well as text. Each file is validated and
         # stored as an attachment on the message; a refused file
@@ -2518,7 +2612,10 @@ def create_app(
             )
         from starlette.concurrency import run_in_threadpool
 
-        return await run_in_threadpool(_chat_turn, user_id, text, attachments, intent_id=intent)
+        resolved = _resolve_locale(user_id, explicit=locale, request=request)
+        return await run_in_threadpool(
+            _chat_turn, user_id, text, attachments, intent_id=intent, locale=resolved
+        )
 
     @app.post("/api/chat/stream")
     async def stream_chat(request: Request):
@@ -2534,6 +2631,8 @@ def create_app(
         if limited is not None:
             return limited
         text = ""
+        stream_locale = ""
+        stream_intent = ""
         if "application/json" in request.headers.get("content-type", ""):
             try:
                 body = await request.json()
@@ -2541,6 +2640,8 @@ def create_app(
                 body = {}
             if isinstance(body, dict):
                 text = str(body.get("text") or "")
+                stream_locale = str(body.get("locale") or "")
+                stream_intent = str(body.get("intent") or "")
         else:
             form = await request.form()
             # Jalur stream teks-saja: berkas/gambar tidak boleh drop
@@ -2556,6 +2657,8 @@ def create_app(
                     status_code=400,
                 )
             text = str(form.get("text") or "")
+            stream_locale = str(form.get("locale") or "")
+            stream_intent = str(form.get("intent") or "")
         if not text.strip():
             return JSONResponse(
                 {"error": "Pesan kosong. Tulis pesan dulu, lalu kirim."}, status_code=400
@@ -2571,6 +2674,8 @@ def create_app(
                 payload = _chat_turn(
                     user_id,
                     text,
+                    intent_id=stream_intent or None,
+                    locale=_resolve_locale(user_id, explicit=stream_locale, request=request),
                     on_status=lambda step: events.put(("status", {"step": step})),
                     on_token=lambda piece: events.put(("token", {"text": piece})),
                     streaming=True,
@@ -2621,7 +2726,14 @@ def create_app(
             return JSONResponse(
                 {"error": render_server_line("error.not_logged_in")}, status_code=401
             )
-        return {"approvals": app.state.approval_store.list(user_id)}
+        locale = _resolve_locale(user_id, request=request)
+        return {
+            "approvals": [
+                demo_backend.localize_approval_card(card, locale)
+                for card in app.state.approval_store.list(user_id)
+            ],
+            "locale": locale,
+        }
 
     @app.get("/api/demo/approvals/{approval_id}")
     def get_demo_approval(request: Request, approval_id: str):
@@ -2633,7 +2745,8 @@ def create_app(
         card = app.state.approval_store.get(approval_id, user_id)
         if card is None:
             return JSONResponse({"error": "Kartu persetujuan tidak ditemukan."}, status_code=404)
-        return {"approval": card}
+        locale = _resolve_locale(user_id, request=request)
+        return {"approval": demo_backend.localize_approval_card(card, locale), "locale": locale}
 
     @app.post("/api/demo/approvals/{approval_id}/decide")
     async def decide_demo_approval(request: Request, approval_id: str):
@@ -2668,7 +2781,13 @@ def create_app(
                 status_code=400,
             )
         try:
-            card = _decide_demo_approval(user_id, approval_id, approve, expected_hash)
+            card = _decide_demo_approval(
+                user_id,
+                approval_id,
+                approve,
+                expected_hash,
+                locale=_resolve_locale(user_id, request=request),
+            )
         except demo_backend.ApprovalError as exc:
             return JSONResponse({"error": str(exc)}, status_code=exc.status)
         return {"ok": True, "status": card["status"], "approval": card}
@@ -2680,7 +2799,9 @@ def create_app(
             return JSONResponse(
                 {"error": render_server_line("error.not_logged_in")}, status_code=401
             )
-        return demo_backend.audit_verify(app.state.dsn, user_id)
+        return demo_backend.audit_verify(
+            app.state.dsn, user_id, _resolve_locale(user_id, request=request)
+        )
 
     @app.get("/api/audit/entries")
     def audit_entries_endpoint(request: Request):
@@ -2702,7 +2823,9 @@ def create_app(
             return JSONResponse(
                 {"error": render_server_line("error.not_logged_in")}, status_code=401
             )
-        return demo_backend.audit_tamper_test(app.state.dsn, user_id)
+        return demo_backend.audit_tamper_test(
+            app.state.dsn, user_id, _resolve_locale(user_id, request=request)
+        )
 
     @app.post("/api/agen")
     async def api_create_agent(
@@ -2795,6 +2918,7 @@ def create_app(
                     request_id,
                     approve.lower() in ("ya", "true", "1", "setujui"),
                     content_hash or None,
+                    locale=_resolve_locale(user_id, request=request),
                 )
             except demo_backend.ApprovalError as exc:
                 return JSONResponse({"error": str(exc)}, status_code=exc.status)

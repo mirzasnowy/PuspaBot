@@ -44,3 +44,90 @@ describe("parseDemoPayload", () => {
     expect(payload.replyText).toBeNull();
   });
 });
+
+import { afterEach, vi } from "vitest";
+import { runTamperTest, verifyAuditChain } from "./demo";
+import { loadCatalog, resetCatalogForTests } from "../state/language";
+import { promptForIntent } from "../screens/ChatScreen";
+import { BUILTIN_MODULES, modulePrompt } from "../state/modules";
+
+const EN_STRINGS = {
+  "ui.approval.action_purchase": "Action: prepare the purchase",
+  "ui.approval.action_bill_payment": "Action: prepare the bill payment",
+  "ui.audit.result_ok": "Your history is safe. Nothing has changed.",
+  "ui.audit.test_ok":
+    "Test passed. The change to the copy was caught. Your real history is safe.",
+  "ui.chat.chip_price_full": "Compare prices for Sony WF-1000XM5 earbuds",
+  "ui.chat.chip_bills_full": "Check and prepare my PLN/PDAM bills",
+};
+
+async function loadEnglish() {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ locale: "en", strings: EN_STRINGS }),
+    } as Response),
+  );
+  await loadCatalog("en");
+}
+
+afterEach(() => {
+  resetCatalogForTests();
+  vi.unstubAllGlobals();
+});
+
+describe("English server strings (visual QA 18 Dec 2026)", () => {
+  it("renders approval summaries in English, not the stored Indonesian", async () => {
+    await loadEnglish();
+    const payload = parseDemoPayload({
+      approval: {
+        request_id: "req-1",
+        summary: "Aksi: siapkan pembayaran tagihan",
+        content: { action: "siapkan_pembayaran_tagihan" },
+        status: "pending",
+      },
+    });
+    expect(payload.approval?.summary).toBe("Action: prepare the bill payment");
+  });
+
+  it("prefills module CTA prompts in English", async () => {
+    await loadEnglish();
+    expect(promptForIntent("price_compare")).toBe(
+      "Compare prices for Sony WF-1000XM5 earbuds",
+    );
+    expect(promptForIntent("bill_check")).toBe("Check and prepare my PLN/PDAM bills");
+    expect(modulePrompt(BUILTIN_MODULES[0])).toBe(
+      "Compare prices for Sony WF-1000XM5 earbuds",
+    );
+    expect(modulePrompt(BUILTIN_MODULES[1])).toBe(
+      "Check and prepare my PLN/PDAM bills",
+    );
+  });
+
+  it("history check/test results are plain English and send the locale", async () => {
+    await loadEnglish();
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ valid: true, entries: 2, message: "Rantai audit utuh" }),
+      } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({ detected: true, message: "Uji tamper lolos" }),
+      } as Response);
+    vi.stubGlobal("fetch", fetchMock);
+    const verify = await verifyAuditChain();
+    expect(verify.message).toBe("Your history is safe. Nothing has changed.");
+    expect(String(fetchMock.mock.calls[0][0])).toContain("locale=en");
+    const tamper = await runTamperTest();
+    expect(tamper.message).toBe(
+      "Test passed. The change to the copy was caught. Your real history is safe.",
+    );
+    expect(String(fetchMock.mock.calls[1][0])).toContain("locale=en");
+  });
+});

@@ -115,13 +115,9 @@ setMessage(t("ui.ai.save_failed", "Gagal menyimpan kunci."));
     <section className="card" id="byok" aria-label={t("ui.ai.title", "Kunci AI kamu")}>
       <h2>{t("ui.ai.title", "Kunci AI kamu")}</h2>
 <p className="muted">{gate === "private" ? t("ui.ai.note2", "Pakai kunci AI milikmu.") : t("ui.ai.example_note", "Contoh saja. Kunci AI hanya di Puspa punyamu.")}</p>
-      {gate !== "private" ? (
-        <p className="muted">
-          {gate === "blocked"
-            ? t("ui.ai.example_note", "Contoh saja. Kunci AI hanya di Puspa punyamu.")
-            : t("ui.settings.checking_mode", "Memeriksa…")}
-        </p>
-      ) : (
+      {gate === "unknown" ? (
+        <p className="muted">{t("ui.settings.checking_mode", "Memeriksa…")}</p>
+      ) : gate !== "private" ? null : (
       <>
       <div className="provider-grid" role="radiogroup" aria-label={t("ui.ai.service_label", "Layanan AI")}>
         {PROVIDERS.map((p) => (
