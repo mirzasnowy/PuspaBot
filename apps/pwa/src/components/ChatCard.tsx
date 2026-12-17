@@ -173,7 +173,8 @@ function ChartCardView({ card }: { card: Extract<ChatCard, { kind: "chart" }> })
     <article className="card chat-card chat-card-chart" data-testid="chat-card-chart">
       <strong>{card.title}</strong>
       <svg
-        width={CHART_WIDTH}
+        viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
+        width="100%"
         height={CHART_HEIGHT}
         role="img"
         aria-label={`${card.title}: ${card.points.map((p) => `${p.label} ${formatChartValue(card.metric, p.value)}`).join(", ")}`}
@@ -194,6 +195,9 @@ function ChartCardView({ card }: { card: Extract<ChatCard, { kind: "chart" }> })
                 height={height}
                 fill="currentColor"
               />
+              <text x={x + (barWidth - 4) / 2} y={Math.max(10, CHART_HEIGHT - 24 - height)} textAnchor="middle" fontSize="10" fontWeight="700">
+                {formatChartValue(card.metric, point.value)}
+              </text>
               <text x={x + (barWidth - 4) / 2} y={CHART_HEIGHT - 6} textAnchor="middle" fontSize="9">
                 {/^\d{4}-\d{2}-\d{2}/.test(point.label) ? point.label.slice(5) : point.label}
               </text>

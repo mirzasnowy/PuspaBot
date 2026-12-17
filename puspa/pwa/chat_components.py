@@ -20,8 +20,8 @@ from .chat_widgets import comparison_widget, diagram_widget
 
 _TABLE_SEP = re.compile(r"^\s*\|?[\s:|-]+\|?\s*$")
 _ARROW = re.compile(r"\s*(?:->|→|=>)\s*")
-_PAIR = re.compile(r"^[-*]?\s*([^:=\n]{1,40})[:=]\s*(?:Rp)?\s*([\d][\d.,]*)\s*$")
-_CHART_WORDS = ("grafik", "chart", "diagram batang", "bar chart")
+_PAIR = re.compile(r"^[-*]?\s*\*{0,2}([^:=*\n]{1,40}?)\*{0,2}\s*[:=]\s*\*{0,2}(?:Rp)?\s*([\d][\d.,]*)\s*(?:ribu|rb|jt|juta|%)?\*{0,2}\s*$", re.I)
+_CHART_WORDS = ("grafik", "chart", "diagram batang", "bar chart", "visualkan", "visualisasi", "tampilkan data")
 _DIAGRAM_WORDS = ("diagram", "alur", "flow", "flowchart", "prosesnya")
 
 
@@ -36,11 +36,11 @@ def _num(raw: str):
 
 
 def _table_widget(text: str):
-    lines = [ln.strip() for ln in text.splitlines() if ln.strip().startswith("|")]
+    lines = [ln.strip() for ln in text.splitlines() if "|" in ln]
     if len(lines) < 3:
         return None
     def cells(line):
-        return [c.strip().strip("*") for c in line.strip("|").split("|")]
+        return [c.strip().strip("*`") for c in line.strip().strip("|").split("|")]
     header = cells(lines[0])
     if not _TABLE_SEP.match(lines[1]) or len(header) < 2:
         return None
@@ -64,6 +64,22 @@ def _table_widget(text: str):
 
 
 def _diagram_widget(text: str):
+    # Mermaid: A[Masuk] --> B[Dibaca] --> C[Balas]
+    for line in text.splitlines():
+        if "-->" in line:
+            parts = []
+            for raw in re.split(r"\s*-->\s*(?:\|[^|]*\|\s*)?", line):
+                m = re.search(r"[\[({](.+?)[\])}]", raw)
+                label = (m.group(1) if m else raw).strip().strip("*`# \"")
+                if label and len(label) <= 60:
+                    parts.append(label)
+            if len(parts) >= 2:
+                nodes = [{"id": f"n{i}", "label": x, "detail": x} for i, x in enumerate(parts[:20])]
+                edges = [{"from": f"n{i}", "to": f"n{i+1}"} for i in range(len(nodes) - 1)]
+                try:
+                    return diagram_widget(title="Alur", nodes=nodes, edges=edges)
+                except ValueError:
+                    return None
     for line in text.splitlines():
         if line.count("->") + line.count("→") + line.count("=>") < 1:
             continue
@@ -103,7 +119,7 @@ def components_for(user_text: str, reply_text: str) -> dict:
     widget = _table_widget(reply_text or "")
     if widget:
         return {"widget": widget}
-    if any(w in user_low for w in _DIAGRAM_WORDS) or "->" in (reply_text or ""):
+    if any(w in user_low for w in _DIAGRAM_WORDS) or "->" in (reply_text or "") or "-->" in (reply_text or ""):
         widget = _diagram_widget(reply_text or "") or _diagram_widget(user_text or "")
         if widget:
             return {"widget": widget}

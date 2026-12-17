@@ -81,8 +81,46 @@ function isBlockStart(line: string): boolean {
     UL_RE.test(line) ||
     OL_RE.test(line) ||
     QUOTE_RE.test(line) ||
-    HR_RE.test(line)
+    HR_RE.test(line) ||
+    line.includes("|")
   );
+}
+
+/** Split one markdown table row, honoring escaped pipes. */
+function tableCells(line: string): string[] {
+  const trimmed = line.trim().replace(/^\||\|$/g, "");
+  return trimmed.split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, "|"));
+}
+
+function tableAlignments(line: string): ("left" | "center" | "right")[] | null {
+  if (!line.includes("-")) return null;
+  const cells = tableCells(line);
+  if (cells.length < 1 || !cells.every((c) => /^:?-{1,}:?$/.test(c))) return null;
+  return cells.map((c) =>
+    c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : "left",
+  );
+}
+
+/** Mermaid flowchart lines -> simple flow boxes, no raw code shown. */
+function mermaidSteps(code: string[]): string[] | null {
+  const label = (raw: string) =>
+    raw
+      .trim()
+      .replace(/^[A-Za-z0-9_]+\s*[\[({>]+/, "")
+      .replace(/[\])}]+$/, "")
+      .replace(/^"|"$/g, "")
+      .trim();
+  for (const line of code) {
+    const clean = line.trim().replace(/;$/, "");
+    if (!/(-->|->|=>)/.test(clean)) continue;
+    const parts = clean.split(/\s*(?:-->|->|=>)\s*(?:\|[^|]*\|\s*)?/).map(label).filter(Boolean);
+    if (parts.length >= 2 && parts.every((p) => p.length <= 80)) return parts.slice(0, 20);
+  }
+  // Node definitions only: A[Label] lines in order.
+  const nodes = code
+    .map((l) => /^\s*[A-Za-z0-9_]+\s*[[({](.+?)[\])}]\s*;?$/.exec(l)?.[1]?.trim())
+    .filter((v): v is string => Boolean(v));
+  return nodes.length >= 2 ? nodes.slice(0, 20) : null;
 }
 
 export function MarkdownText({ text }: { text: string }) {
@@ -106,11 +144,25 @@ export function MarkdownText({ text }: { text: string }) {
         i += 1;
       }
       i += 1; // closing fence, if present
-      blocks.push(
-        <pre key={`b${blocks.length}`} data-language={fence[1] || undefined}>
-          <code>{code.join("\n")}</code>
-        </pre>,
-      );
+      const steps = fence[1]?.toLowerCase() === "mermaid" ? mermaidSteps(code) : null;
+      if (steps) {
+        blocks.push(
+          <div key={`b${blocks.length}`} className="md-diagram" data-testid="md-diagram" role="img" aria-label={steps.join(" lalu ")}>
+            {steps.map((step, stepIndex) => (
+              <span key={stepIndex} className="md-diagram-step">
+                {stepIndex > 0 ? <span className="md-diagram-arrow" aria-hidden="true">↓</span> : null}
+                <span className="md-diagram-box">{renderInline(step, `d${i}-${stepIndex}`)}</span>
+              </span>
+            ))}
+          </div>,
+        );
+      } else {
+        blocks.push(
+          <pre key={`b${blocks.length}`} data-language={fence[1] || undefined}>
+            <code>{code.join("\n")}</code>
+          </pre>,
+        );
+      }
       continue;
     }
 
@@ -180,6 +232,48 @@ export function MarkdownText({ text }: { text: string }) {
         </ListTag>,
       );
       continue;
+    }
+
+    // Markdown table: header row + separator row + body rows.
+    if (line.includes("|") && i + 1 < lines.length) {
+      const aligns = tableAlignments(lines[i + 1]);
+      const header = tableCells(line);
+      if (aligns && header.length >= 2 && aligns.length === header.length) {
+        const rows: string[][] = [];
+        i += 2;
+        while (i < lines.length && lines[i].includes("|") && lines[i].trim()) {
+          const cells = tableCells(lines[i]);
+          if (cells.length === header.length) rows.push(cells);
+          i += 1;
+        }
+        blocks.push(
+          <div key={`b${blocks.length}`} className="md-table-wrap">
+            <table className="md-table">
+              <thead>
+                <tr>
+                  {header.map((cell, cellIndex) => (
+                    <th key={cellIndex} style={{ textAlign: aligns[cellIndex] }}>
+                      {renderInline(cell, `th${i}-${cellIndex}`)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row, rowIndex) => (
+                  <tr key={rowIndex}>
+                    {row.map((cell, cellIndex) => (
+                      <td key={cellIndex} style={{ textAlign: aligns[cellIndex] }}>
+                        {renderInline(cell, `td${i}-${rowIndex}-${cellIndex}`)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>,
+        );
+        continue;
+      }
     }
 
     const paragraph: string[] = [line];

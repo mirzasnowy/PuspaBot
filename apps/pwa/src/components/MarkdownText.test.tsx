@@ -53,3 +53,27 @@ describe("MarkdownText", () => {
     expect(container.querySelectorAll("br").length).toBeGreaterThan(0);
   });
 });
+
+describe("MarkdownText table and diagram", () => {
+  it("renders a markdown table as a real table, not raw pipes", () => {
+    const { container } = render(
+      <MarkdownText text={"| Barang | Harga |\n|---|---:|\n| **A** | Rp10.000 |\n| B | Rp20.000 |"} />,
+    );
+    expect(container.querySelector("table")).toBeTruthy();
+    expect(screen.getByText("Barang").tagName).toBe("TH");
+    expect(screen.getByText("A").tagName).toBe("STRONG");
+    expect(container.textContent).not.toContain("|");
+    expect(container.textContent).not.toContain("---");
+  });
+
+  it("renders mermaid as flow boxes, not raw code", () => {
+    const { container } = render(
+      <MarkdownText text={"```mermaid\nflowchart TD\nA[Masuk] --> B[Dibaca] --> C[Balas]\n```"} />,
+    );
+    expect(screen.getByTestId("md-diagram")).toBeTruthy();
+    expect(screen.getByText("Masuk")).toBeTruthy();
+    expect(screen.getByText("Balas")).toBeTruthy();
+    expect(container.querySelector("pre")).toBeNull();
+    expect(container.textContent).not.toContain("-->");
+  });
+});

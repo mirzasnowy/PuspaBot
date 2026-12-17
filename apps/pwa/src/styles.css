@@ -435,6 +435,83 @@ details.card > summary {
   border-top: 1px solid var(--border);
   margin: 10px 0;
 }
+.md-table-wrap,
+.chat-widget-comparison .table-wrap {
+  overflow-x: auto;
+  margin: 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #fff;
+}
+.md-table,
+.chat-widget-comparison table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 14px;
+}
+.md-table th,
+.md-table td,
+.chat-widget-comparison th,
+.chat-widget-comparison td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.md-table thead th,
+.chat-widget-comparison thead th {
+  background: color-mix(in srgb, var(--petal) 14%, white);
+  font-weight: 700;
+}
+.md-table tbody tr:last-child td,
+.chat-widget-comparison tbody tr:last-child td,
+.chat-widget-comparison tbody tr:last-child th {
+  border-bottom: 0;
+}
+.md-diagram,
+.chat-widget-diagram .diagram-flow {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  margin: 8px 0;
+}
+.md-diagram-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+.md-diagram-arrow {
+  color: var(--red);
+  font-weight: 700;
+  line-height: 1;
+}
+.md-diagram-box,
+.chat-widget-diagram .diagram-node {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  text-align: center;
+  padding: 9px 12px;
+  border: 1.5px solid var(--petal);
+  border-radius: 12px;
+  background: #fff;
+  font-weight: 600;
+}
+.chat-card-chart svg {
+  width: 100%;
+  height: auto;
+  color: var(--red);
+}
+.chat-card-chart text {
+  fill: #5f575e;
+}
+.file-card a.button-primary {
+  display: inline-block;
+  text-decoration: none;
+}
 .composer {
   display: flex;
   gap: 8px;

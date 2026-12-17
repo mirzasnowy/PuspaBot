@@ -105,7 +105,13 @@ setError(t("ui.payload.decide_failed2", "Keputusan belum tersimpan. Coba lagi.")
           <div className="price-head">
             <strong>{file.filename}</strong>
             {file.size_bytes !== null ? (
-              <span className="badge badge-gray tabular">{file.size_bytes} byte</span>
+              <span className="badge badge-gray tabular">
+                {file.size_bytes < 1024
+                  ? `${file.size_bytes} byte`
+                  : file.size_bytes < 1024 * 1024
+                    ? `${(file.size_bytes / 1024).toFixed(1)} KB`
+                    : `${(file.size_bytes / (1024 * 1024)).toFixed(1)} MB`}
+              </span>
             ) : null}
           </div>
           <p>
