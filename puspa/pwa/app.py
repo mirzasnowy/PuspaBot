@@ -962,7 +962,15 @@ def create_app(
             "expires_at": now + 24 * 3600,
         }
 
-    def _chat_turn(user_id, text, attachments=None, on_status=None, on_token=None, streaming=False, intent_id=None):
+    def _chat_turn(
+        user_id,
+        text,
+        attachments=None,
+        on_status=None,
+        on_token=None,
+        streaming=False,
+        intent_id=None,
+    ):
         """Satu giliran chat penuh: simpan, balas (model/replay/jujur),
         catat audit. Sinkron; pemanggil async menjalankannya di thread."""
         started = time.time()
@@ -991,7 +999,9 @@ def create_app(
         )
         status("diterima")
         selection, ready, kind = _model_state(user_id)
-        intent = {"price_compare": "price", "bill_check": "bills", "safe_history": "audit"}.get(intent_id or "") or demo_backend.detect_intent(text)
+        intent = {"price_compare": "price", "bill_check": "bills", "safe_history": "audit"}.get(
+            intent_id or ""
+        ) or demo_backend.detect_intent(text)
 
         # Tanpa model siap: replay berlabel untuk 3 intent demo, selain
         # itu jawaban jujur pasang-key-dulu. Tidak pernah pura-pura model.
@@ -1511,7 +1521,8 @@ def create_app(
                     # /health + /api/demo/status, bukan menebak.
                     "deployment_mode": _capabilities(ctx.get("user_id")).mode.value,
                     "byok_storage_enabled": _capabilities(ctx.get("user_id")).can_store_byok_key,
-                    "google_login_enabled": _capabilities(None).mode.value != "showcase" and bool(os.environ.get("PUSPA_GOOGLE_CLIENT_ID", "")),
+                    "google_login_enabled": _capabilities(None).mode.value != "showcase"
+                    and bool(os.environ.get("PUSPA_GOOGLE_CLIENT_ID", "")),
                     "password_auth_enabled": _capabilities(None).mode.value == "private",
                     "registration_open": _registration_open(),
                 },
