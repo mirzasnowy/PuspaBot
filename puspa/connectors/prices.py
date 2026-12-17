@@ -23,6 +23,7 @@ import re
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
 from datetime import UTC, datetime
 
 ZAPI_KEY_ENV = "PUSPA_ZAPI_API_KEY"
@@ -100,11 +101,21 @@ def _price_int(value) -> int | None:
 
 
 def _relevant(query: str, title: str) -> bool:
-    tokens = [t.lower() for t in re.findall(r"[a-z0-9]+", query) if len(t) > 1]
+    tokens = [t for t in re.findall(r"[a-z0-9]+", query.lower()) if len(t) > 1]
     hay = title.lower()
+    compact = re.sub(r"[^a-z0-9]", "", hay)
     model = [t for t in tokens if any(ch.isdigit() for ch in t)]
     if model:
-        return all(t in hay.replace("-", "").replace(" ", "") or t in hay for t in model)
+        # Split model codes so WF-1000XM5 matches "wf1000 xm5" but
+        # WH-1000XM5 (different product) does not: the alpha prefix
+        # token before the model code must also be present.
+        parts = []
+        for token in tokens:
+            if any(ch.isdigit() for ch in token):
+                parts.extend(re.findall(r"[a-z]+|[0-9]+", token))
+            elif len(token) <= 3:
+                parts.append(token)
+        return all(part in compact for part in parts)
     return any(t in hay for t in tokens)
 
 
@@ -217,7 +228,7 @@ def fetch_tokopedia(query: str) -> list[dict]:
         "https://gql.tokopedia.com/graphql/SearchProductV5Query",
         [{"operationName": "SearchProductV5Query", "variables": {"params": params}, "query": gql}],
         {"x-source": "tokopedia-lite", "x-tkpd-lite-service": "zeus", "x-device": "desktop-0.0"},
-        timeout=15,
+        timeout=8,
     )
     return parse_tokopedia(body, query)
 
@@ -257,7 +268,7 @@ def fetch_shopee(query: str) -> list[dict]:
             "version": "2",
         }
     )
-    return parse_shopee(_get_json(url, timeout=15), query)
+    return parse_shopee(_get_json(url, timeout=8), query)
 
 
 def parse_blibli(body: dict, query: str) -> list[dict]:
@@ -297,7 +308,7 @@ def fetch_blibli(query: str) -> list[dict]:
             "sort": "3",
         }
     )
-    return parse_blibli(_get_json(url, {"Referer": "https://www.blibli.com/"}, timeout=15), query)
+    return parse_blibli(_get_json(url, {"Referer": "https://www.blibli.com/"}, timeout=8), query)
 
 
 
@@ -356,13 +367,13 @@ def fetch_shopee_page(query: str) -> list[dict]:
     url = "https://shopee.co.id/search?" + urllib.parse.urlencode(
         {"keyword": query, "sortBy": "price", "order": "asc"}
     )
-    page = _get_text(url, {"User-Agent": _CRAWLER_UA}, timeout=15)
+    page = _get_text(url, {"User-Agent": _CRAWLER_UA}, timeout=8)
     return parse_html_cards("Shopee", page, query, "https://shopee.co.id")
 
 
 def fetch_blibli_page(query: str) -> list[dict]:
     url = "https://www.blibli.com/cari/" + urllib.parse.quote(query)
-    page = _get_text(url, {"Referer": "https://www.blibli.com/"}, timeout=15)
+    page = _get_text(url, {"Referer": "https://www.blibli.com/"}, timeout=8)
     return parse_html_cards("Blibli", page, query, "https://www.blibli.com")
 
 
@@ -391,7 +402,7 @@ def fetch_lazada(query: str) -> list[dict]:
     url = "https://www.lazada.co.id/catalog/?" + urllib.parse.urlencode(
         {"ajax": "true", "q": query, "sort": "priceasc"}
     )
-    return parse_lazada(_get_json(url, timeout=15), query)
+    return parse_lazada(_get_json(url, timeout=8), query)
 
 
 def parse_bukalapak(body: dict, query: str) -> list[dict]:
@@ -412,7 +423,93 @@ def fetch_bukalapak(query: str) -> list[dict]:
     url = "https://api.bukalapak.com/products?" + urllib.parse.urlencode(
         {"keywords": query, "per_page": "20", "sort_by": "price:asc"}
     )
-    return parse_bukalapak(_get_json(url, timeout=15), query)
+    return parse_bukalapak(_get_json(url, timeout=8), query)
+
+
+_BRAVE_DOMAINS = {
+    "Tokopedia": "tokopedia.com",
+    "Shopee": "shopee.co.id",
+    "Blibli": "blibli.com",
+    "Lazada": "lazada.co.id",
+    "Bukalapak": "bukalapak.com",
+}
+
+
+def parse_brave(source: str, page: str, query: str) -> list[dict]:
+    """Offers from Brave search snippets for one marketplace.
+
+    Title, price, and link all come from the search result itself.
+    The snippet price can lag the marketplace page, so the card
+    note says to open the link for the final price; nothing here
+    claims the snippet is the checkout total.
+    """
+    domain = _BRAVE_DOMAINS[source]
+    offers = []
+    seen = set()
+    anchor = re.compile(
+        r'<a\b[^>]*href="(https://(?:www\.)?' + re.escape(domain) + r'/[^"]+)"[^>]*>(.*?)</a>',
+        re.S | re.I,
+    )
+    for match in anchor.finditer(page):
+        url = _html.unescape(match.group(1))
+        if url in seen or "/discovery/" in url:
+            continue
+        chunk = page[match.end() : match.end() + 3500]
+        text = _html.unescape(re.sub(r"<[^>]+>", " ", match.group(2) + " " + chunk))
+        text = re.sub(r"\s+", " ", text).strip()
+        price_match = re.search(r"(?:Rp|IDR)\s?([0-9][0-9.,]{4,})", text)
+        if not price_match or not _relevant(query, text):
+            continue
+        price = _price_int(price_match.group(1))
+        if not price or price < 1000:
+            continue
+        title = text[: price_match.start()].strip(" ·-")
+        title = re.sub(r"^.*?Jual\s+", "", title)
+        if len(title) < 8:
+            title = query
+        seen.add(url)
+        offer = _offer(source, title[:180], price, url)
+        if offer:
+            offer["verdict"] = "check"
+            offer["note"] = (
+                "Harga dari hasil pencarian Brave; buka link untuk harga terakhir. "
+                "Ongkir belum diketahui."
+            )
+            offers.append(offer)
+    return offers
+
+
+_BRAVE_CACHE: dict[str, str] = {}
+_BRAVE_LOCK = Lock()
+
+
+def _brave_page(query: str) -> str:
+    """One Brave search per query, shared by all marketplaces.
+
+    Five parallel searches get rate-limited (429); one generic
+    search returns Tokopedia/Blibli/Shopee results together.
+    """
+    with _BRAVE_LOCK:
+        if query not in _BRAVE_CACHE:
+            pages = []
+            for q in (f"{query} tokopedia", f"{query} harga shopee blibli"):
+                url = "https://search.brave.com/search?" + urllib.parse.urlencode({"q": q})
+                try:
+                    pages.append(_get_text(url, timeout=15))
+                except Exception:
+                    if not pages:
+                        raise
+            _BRAVE_CACHE[query] = "\n".join(pages)
+            if len(_BRAVE_CACHE) > 8:
+                _BRAVE_CACHE.pop(next(iter(_BRAVE_CACHE)))
+        return _BRAVE_CACHE[query]
+
+
+def fetch_brave(source: str):
+    def run(query: str) -> list[dict]:
+        return parse_brave(source, _brave_page(query), query)
+
+    return run
 
 
 def _chain(*fetchers):
@@ -432,11 +529,11 @@ def _chain(*fetchers):
 
 
 _DIRECT = {
-    "Tokopedia": fetch_tokopedia,
-    "Shopee": _chain(fetch_shopee, fetch_shopee_page),
-    "Blibli": _chain(fetch_blibli, fetch_blibli_page),
-    "Lazada": fetch_lazada,
-    "Bukalapak": fetch_bukalapak,
+    "Tokopedia": _chain(fetch_tokopedia, fetch_brave("Tokopedia")),
+    "Shopee": _chain(fetch_shopee, fetch_shopee_page, fetch_brave("Shopee")),
+    "Blibli": _chain(fetch_blibli, fetch_blibli_page, fetch_brave("Blibli")),
+    "Lazada": _chain(fetch_lazada, fetch_brave("Lazada")),
+    "Bukalapak": _chain(fetch_bukalapak, fetch_brave("Bukalapak")),
 }
 _SOURCES = ["Tokopedia", "Shopee", "Blibli", "Lazada", "Bukalapak"]
 

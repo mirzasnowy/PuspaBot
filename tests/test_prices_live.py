@@ -126,3 +126,21 @@ def test_parse_lazada_and_bukalapak():
     )
     assert buk[0]["price_rp"] == 3199000
     assert buk[0]["total_rp"] is None
+
+
+def test_parse_brave_blibli_and_tokopedia():
+    from puspa.connectors.prices import parse_brave
+
+    page = (
+        '<a href="https://www.blibli.com/jual/sony-wf1000-xm5">'
+        "<div>SONY WF-1000XM5 Headphone</div><span>IDR 3,499,000</span></a>"
+        '<a href="https://www.tokopedia.com/find/sony-wf1000xm5">'
+        "Jual Sony Wf1000xm5</a><div>Sony WF-1000XM5 Earbuds Rp2.799.000</div>"
+        '<a href="https://www.blibli.com/jual/sony-wh1000-xm5">'
+        "<div>SONY WH-1000XM5 Headphone</div><span>IDR 3,647,000</span></a>"
+    )
+    blibli = parse_brave("Blibli", page, "Sony WF-1000XM5")
+    assert [o["price_rp"] for o in blibli] == [3499000]
+    assert blibli[0]["total_rp"] is None
+    tokopedia = parse_brave("Tokopedia", page, "Sony WF-1000XM5")
+    assert tokopedia[0]["price_rp"] == 2799000
