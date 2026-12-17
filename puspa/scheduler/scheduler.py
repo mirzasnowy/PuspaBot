@@ -581,7 +581,7 @@ def tick(
             from puspa.scheduler.curriculum import run_curriculum_tick
 
             run_curriculum_tick(runner=curriculum, sink=sink, now=now)
-        except Exception:
+        except (ImportError, OSError, RuntimeError, ValueError):
             pass
     return result
 

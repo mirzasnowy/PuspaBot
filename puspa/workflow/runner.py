@@ -1332,7 +1332,7 @@ def tick_workflow(
                 continue  # sudah pernah jalan (idempotensi)
         try:
             new_next_time = compute_next_trigger(workflow["trigger"], now)
-        except Exception:
+        except (KeyError, TypeError, ValueError):
             new_next_time = None
         if new_next_time is not None:
             with _connect(dsn) as conn:

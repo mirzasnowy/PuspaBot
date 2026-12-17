@@ -39,7 +39,6 @@ smuggled into the stored URL.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
@@ -527,11 +526,12 @@ def save_byok_key(user_id, provider: str, key: str, dsn=None) -> None:
 
 def has_byok_key(user_id, provider: str, dsn=None) -> bool:
     """Whether a BYOK key for ``provider`` exists in the vault."""
+    from puspa.accounts.vault import VaultError
     from puspa.accounts.vault import get as vault_get
 
     try:
         vault_get(user_id, _byok_vault_name(provider), dsn=dsn)
-    except (KeyError, Exception):
+    except (KeyError, VaultError):
         return False
     return True
 

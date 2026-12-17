@@ -554,7 +554,7 @@ def build_live_executor(
             from puspa.pwa.deployment_mode import resolve_deployment_mode
 
             deployment_mode = str(resolve_deployment_mode().value)
-        except Exception:
+        except (ImportError, OSError, RuntimeError, ValueError):
             deployment_mode = "private"
     return LiveWorkflowExecutor(
         user_id=user_id,

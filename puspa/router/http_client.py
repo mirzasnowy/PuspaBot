@@ -69,10 +69,11 @@ def _build_client(*, transport=None, timeout: float, url: str | None = None) -> 
     egress proxy's CA lives there, not in httpx's certifi bundle).
     """
     if transport is not None:
-        return httpx.Client(transport=transport, timeout=timeout)
+        return httpx.Client(transport=transport, timeout=timeout, follow_redirects=False)
     return httpx.Client(
         proxy=proxy_for_url(url),
         trust_env=False,
         verify=ssl.create_default_context(),
         timeout=timeout,
+        follow_redirects=False,
     )
