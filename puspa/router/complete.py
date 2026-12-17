@@ -426,6 +426,9 @@ def complete_messages(
     tools: list[dict] | None = None,
     tool_choice=None,
     provider: str | None = None,
+    api_format: str = "openai_chat",
+    auth_header: str | None = None,
+    auth_scheme: str | None = None,
 ) -> CompletionResult:
     """Complete a full message list through the router's model.
 
@@ -451,11 +454,15 @@ def complete_messages(
         raise ValueError("max_tokens must be at least 1")
     if timeout <= 0:
         raise ValueError("timeout must be positive")
+    if api_format not in ("openai_chat", "anthropic_messages"):
+        raise ValueError("api_format is not available yet")
+    if auth_scheme not in (None, "bearer", "raw", "none"):
+        raise ValueError("auth_scheme is not available yet")
     choice = _resolve_choice(role, model, provider)
     key = resolve_api_key(
         choice.provider, api_key=api_key, user_id=user_id, dsn=dsn, key_resolver=key_resolver
     )
-    url = (base_url or OPENROUTER_API_BASE).rstrip("/") + "/chat/completions"
+    base = (base_url or OPENROUTER_API_BASE).rstrip("/")
     body: dict = {
         "model": choice.model,
         "messages": messages,
@@ -466,6 +473,24 @@ def complete_messages(
         body["tools"] = tools
     if tool_choice is not None:
         body["tool_choice"] = tool_choice
+    if api_format == "anthropic_messages":
+        from .translate import translate_request
+
+        url = base if base.endswith("/messages") else base + "/messages"
+        body = translate_request(body, source="openai", target="anthropic").payload
+    elif base.endswith("/chat/completions"):
+        url = base
+    else:
+        url = base + "/chat/completions"
+    headers = {"Content-Type": "application/json"}
+    if api_format == "anthropic_messages":
+        headers["anthropic-version"] = "2023-06-01"
+    scheme = auth_scheme or ("raw" if api_format == "anthropic_messages" else "bearer")
+    if scheme != "none":
+        header = auth_header or (
+            "x-api-key" if api_format == "anthropic_messages" else "Authorization"
+        )
+        headers[header] = f"Bearer {key}" if scheme == "bearer" else key
     own_client = client is None
     http = (
         client
@@ -477,7 +502,7 @@ def complete_messages(
             response = http.post(
                 url,
                 json=body,
-                headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+                headers=headers,
                 timeout=timeout,
             )
         except httpx.TimeoutException as exc:
@@ -507,6 +532,10 @@ def complete_messages(
             raise CompletionError(
                 f"{choice.provider}/{choice.model} returned a reply that is not valid JSON"
             ) from exc
+        if api_format == "anthropic_messages":
+            from .translate import translate_response
+
+            payload = translate_response(payload, source="anthropic", target="openai").payload
         text, input_tokens, output_tokens, tool_calls, finish_reason = _parse_reply(
             payload, provider=choice.provider, model=choice.model
         )
@@ -547,6 +576,9 @@ def complete_detailed(
     client: httpx.Client | None = None,
     key_resolver=None,
     provider: str | None = None,
+    api_format: str = "openai_chat",
+    auth_header: str | None = None,
+    auth_scheme: str | None = None,
 ) -> CompletionResult:
     """Complete one prompt through the router's cheapest model.
 
@@ -581,6 +613,9 @@ def complete_detailed(
         client=client,
         key_resolver=key_resolver,
         provider=provider,
+        api_format=api_format,
+        auth_header=auth_header,
+        auth_scheme=auth_scheme,
     )
 
 

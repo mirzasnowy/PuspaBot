@@ -710,6 +710,52 @@ export function SettingsScreen({ bootstrap }: { bootstrap?: PuspaBootstrap } = {
                 }
               />
             </label>
+            <label>
+              {t("ui.settings.model.api_format", "Format API")}{" "}
+              <select
+                value={modelSettings.api_format ?? "openai_chat"}
+                onChange={(event) =>
+                  setModelSettings({
+                    ...modelSettings,
+                    api_format: event.target.value as ModelSettings["api_format"],
+                  })
+                }
+              >
+                <option value="openai_chat">OpenAI Chat</option>
+                <option value="anthropic_messages">Anthropic Messages</option>
+              </select>
+            </label>
+            <p className="muted">
+              {t("ui.settings.model.api_format_note", "Format lain belum tersedia.")}
+            </p>
+            <label>
+              {t("ui.settings.model.auth_header", "Nama header kunci (opsional)")}{" "}
+              <input
+                type="text"
+                value={modelSettings.auth_header ?? ""}
+                placeholder="Authorization / x-api-key"
+                onChange={(event) =>
+                  setModelSettings({ ...modelSettings, auth_header: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              {t("ui.settings.model.auth_scheme", "Cara kirim kunci")}{" "}
+              <select
+                value={modelSettings.auth_scheme ?? ""}
+                onChange={(event) =>
+                  setModelSettings({
+                    ...modelSettings,
+                    auth_scheme: (event.target.value || null) as ModelSettings["auth_scheme"],
+                  })
+                }
+              >
+                <option value="">Auto</option>
+                <option value="bearer">{t("ui.settings.model.auth_bearer", "Bearer")}</option>
+                <option value="raw">{t("ui.settings.model.auth_raw", "Kunci langsung")}</option>
+                <option value="none">{t("ui.settings.model.auth_none", "Tanpa kunci")}</option>
+              </select>
+            </label>
             <p className="muted">
               {modelSettings.has_byok_key
                 ? "Kunci BYOK sudah tersimpan di vault."

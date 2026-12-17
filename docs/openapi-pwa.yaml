@@ -1978,6 +1978,18 @@ components:
           nullable: true
           description: BYOK provider name; its key lives in the vault under `byok:<provider>`.
           example: openrouter
+        api_format:
+          type: string
+          enum: [openai_chat, anthropic_messages]
+          description: Proven wire format. Other formats are not available yet.
+        auth_header:
+          type: string
+          nullable: true
+          description: Optional safe header name for the vault key.
+        auth_scheme:
+          type: string
+          nullable: true
+          enum: [bearer, raw, none]
         has_byok_key:
           type: boolean
           description: Whether a BYOK key for `provider` exists in the vault.

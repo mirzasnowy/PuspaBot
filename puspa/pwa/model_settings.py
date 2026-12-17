@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 import socket
 from dataclasses import dataclass
 from urllib.parse import urlparse
@@ -49,6 +50,7 @@ from puspa.accounts.ports import _connect, resolve_dsn
 from puspa.migrations import apply_migrations
 
 __all__ = [
+    "API_FORMATS",
     "BYOK_KEY_PREFIX",
     "DEFAULT_LOCAL_BASE_URL",
     "DEFAULT_LOCAL_MODEL",
@@ -77,6 +79,21 @@ __all__ = [
 
 #: The three model sources the Settings picker offers.
 SOURCES = ("hosted", "byok", "local")
+
+#: Wire formats with a real adapter + mock E2E. Other formats are
+#: deliberately not selectable until their adapter is proven.
+API_FORMATS = ("openai_chat", "anthropic_messages")
+AUTH_SCHEMES = ("bearer", "raw", "none")
+_FORBIDDEN_AUTH_HEADERS = {
+    "host",
+    "content-length",
+    "content-type",
+    "cookie",
+    "set-cookie",
+    "connection",
+    "transfer-encoding",
+    "proxy-authorization",
+}
 
 #: Default base URL for a local model (Ollama's OpenAI-compatible endpoint).
 DEFAULT_LOCAL_BASE_URL = "http://localhost:11434/v1"
@@ -142,6 +159,9 @@ class ModelSelection:
     base_url: str | None = None
     model: str | None = None
     provider: str | None = None
+    api_format: str = "openai_chat"
+    auth_header: str | None = None
+    auth_scheme: str | None = None
     has_byok_key: bool = False
 
     def to_public_dict(self) -> dict:
@@ -155,6 +175,9 @@ class ModelSelection:
             "base_url": self.base_url,
             "model": self.model,
             "provider": self.provider,
+            "api_format": self.api_format,
+            "auth_header": self.auth_header,
+            "auth_scheme": self.auth_scheme,
             "has_byok_key": self.has_byok_key,
         }
 
@@ -388,7 +411,7 @@ def create_schema(dsn=None) -> None:
 
     One row per user; the row holds the choice only, never a key.
     """
-    apply_migrations(resolve_dsn(dsn), target="0016")
+    apply_migrations(resolve_dsn(dsn), target="0047")
 
 
 def _byok_vault_name(provider: str) -> str:
@@ -424,6 +447,9 @@ def save_selection(user_id, selection: ModelSelection | dict, dsn=None) -> Model
             base_url=selection.get("base_url"),
             model=selection.get("model"),
             provider=selection.get("provider"),
+            api_format=str(selection.get("api_format") or "openai_chat"),
+            auth_header=selection.get("auth_header"),
+            auth_scheme=selection.get("auth_scheme"),
         )
     elif isinstance(selection, ModelSelection):
         resolved = selection
@@ -435,18 +461,23 @@ def save_selection(user_id, selection: ModelSelection | dict, dsn=None) -> Model
     with _connect(dsn) as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "INSERT INTO model_settings (user_id, source, base_url, model, provider)"
-                " VALUES (%s, %s, %s, %s, %s)"
+                "INSERT INTO model_settings"
+                " (user_id, source, base_url, model, provider, api_format, auth_header, auth_scheme)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s)"
                 " ON CONFLICT (user_id) DO UPDATE SET"
                 " source = EXCLUDED.source, base_url = EXCLUDED.base_url,"
                 " model = EXCLUDED.model, provider = EXCLUDED.provider,"
-                " updated_at = now()",
+                " api_format = EXCLUDED.api_format, auth_header = EXCLUDED.auth_header,"
+                " auth_scheme = EXCLUDED.auth_scheme, updated_at = now()",
                 (
                     user_id,
                     resolved.source,
                     resolved.base_url,
                     resolved.model,
                     resolved.provider,
+                    resolved.api_format,
+                    resolved.auth_header,
+                    resolved.auth_scheme,
                 ),
             )
         conn.commit()
@@ -470,6 +501,24 @@ def _normalize(selection: ModelSelection, *, strict: bool = False) -> ModelSelec
     model = model or None
     provider = selection.provider.strip().lower() if isinstance(selection.provider, str) else None
     provider = provider or None
+    api_format = (selection.api_format or "openai_chat").strip().lower()
+    if api_format not in API_FORMATS:
+        raise ValueError(
+            "Format API itu belum tersedia. Pilih OpenAI Chat atau Anthropic Messages."
+        )
+    auth_header = selection.auth_header.strip() if isinstance(selection.auth_header, str) else None
+    auth_header = auth_header or None
+    if auth_header is not None:
+        if not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}", auth_header):
+            raise ValueError("Nama header kunci tidak valid.")
+        if auth_header.lower() in _FORBIDDEN_AUTH_HEADERS:
+            raise ValueError("Header itu tidak boleh dipakai untuk kunci.")
+    auth_scheme = (
+        selection.auth_scheme.strip().lower() if isinstance(selection.auth_scheme, str) else None
+    )
+    auth_scheme = auth_scheme or None
+    if auth_scheme is not None and auth_scheme not in AUTH_SCHEMES:
+        raise ValueError("Cara kirim kunci belum tersedia.")
     if source == "hosted":
         # Hosted means "the current default behaviour": no URL,
         # no model, no provider override is kept.
@@ -484,6 +533,9 @@ def _normalize(selection: ModelSelection, *, strict: bool = False) -> ModelSelec
             source="local",
             base_url=validate_base_url(base_url) if base_url else DEFAULT_LOCAL_BASE_URL,
             model=model or DEFAULT_LOCAL_MODEL,
+            api_format=api_format,
+            auth_header=auth_header,
+            auth_scheme=auth_scheme,
         )
     # byok
     if provider is None:
@@ -501,7 +553,15 @@ def _normalize(selection: ModelSelection, *, strict: bool = False) -> ModelSelec
             "Base URL wajib diisi untuk provider custom atau yang tidak "
             "dikenal, dan harus berupa alamat https publik."
         )
-    return ModelSelection(source="byok", base_url=base_url, model=model, provider=provider)
+    return ModelSelection(
+        source="byok",
+        base_url=base_url,
+        model=model,
+        provider=provider,
+        api_format=api_format,
+        auth_header=auth_header,
+        auth_scheme=auth_scheme,
+    )
 
 
 def get_selection(user_id, dsn=None) -> ModelSelection:
@@ -514,19 +574,31 @@ def get_selection(user_id, dsn=None) -> ModelSelection:
 
     with _connect(dsn) as conn, conn.cursor() as cur:
         cur.execute(
-            "SELECT source, base_url, model, provider FROM model_settings WHERE user_id = %s",
+            "SELECT source, base_url, model, provider, api_format, auth_header, auth_scheme"
+            " FROM model_settings WHERE user_id = %s",
             (user_id,),
         )
         row = cur.fetchone()
     if row is None:
         return ModelSelection(source="hosted")
-    selection = ModelSelection(source=row[0], base_url=row[1], model=row[2], provider=row[3])
+    selection = ModelSelection(
+        source=row[0],
+        base_url=row[1],
+        model=row[2],
+        provider=row[3],
+        api_format=row[4] or "openai_chat",
+        auth_header=row[5],
+        auth_scheme=row[6],
+    )
     if selection.source == "byok" and selection.provider:
         return ModelSelection(
             source=selection.source,
             base_url=selection.base_url,
             model=selection.model,
             provider=selection.provider,
+            api_format=selection.api_format,
+            auth_header=selection.auth_header,
+            auth_scheme=selection.auth_scheme,
             has_byok_key=has_byok_key(user_id, selection.provider, dsn=dsn),
         )
     return selection
@@ -624,6 +696,9 @@ def resolve_completion_kwargs(user_id, selection: ModelSelection | None = None, 
             "api_key": LOCAL_DUMMY_KEY,
             "model": selection.model or DEFAULT_LOCAL_MODEL,
             "provider": "ollama",
+            "api_format": selection.api_format,
+            "auth_header": selection.auth_header,
+            "auth_scheme": selection.auth_scheme,
         }
     if selection.source == "byok":
         from puspa.accounts.vault import get as vault_get
@@ -636,7 +711,13 @@ def resolve_completion_kwargs(user_id, selection: ModelSelection | None = None, 
                 f"no BYOK key stored for provider {provider!r}: "
                 "save one in Settings first (it lives in the vault only)"
             ) from exc
-        kwargs: dict = {"api_key": key, "provider": provider}
+        kwargs: dict = {
+            "api_key": key,
+            "provider": provider,
+            "api_format": selection.api_format,
+            "auth_header": selection.auth_header,
+            "auth_scheme": selection.auth_scheme,
+        }
         base_url = selection.base_url or KNOWN_BYOK_BASE_URLS.get(provider)
         if strict:
             # Jalur chat BYOK melewati guard yang sama dengan

@@ -992,7 +992,7 @@ def create_app(
         messages = _build_model_messages(user_id, history)
 
         def call_model_once(current_messages, tools):
-            if streaming and kind in ("byok", "local"):
+            if streaming and kind in ("byok", "local") and selection.api_format == "openai_chat":
                 from puspa.pwa.model_settings import resolve_completion_kwargs
 
                 kwargs = resolve_completion_kwargs(user_id, selection, dsn=app.state.dsn)
@@ -2969,6 +2969,14 @@ def create_app(
             data = {}
         provider = str(data.get("provider") or "").strip().lower()
         model = str(data.get("model") or "").strip()
+        api_format = str(data.get("api_format") or "openai_chat").strip().lower()
+        auth_header = str(data.get("auth_header") or "").strip() or None
+        auth_scheme = str(data.get("auth_scheme") or "").strip().lower() or None
+        if api_format not in ("openai_chat", "anthropic_messages"):
+            return JSONResponse(
+                {"ok": False, "status": "error", "error": "Format API itu belum tersedia."},
+                status_code=400,
+            )
         key = str(data.get("key") or "")
         from puspa.pwa.model_settings import (
             KNOWN_BYOK_BASE_URLS,
@@ -3064,7 +3072,15 @@ def create_app(
             import httpx
 
             started = time.time()
-            headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+            headers = {"Content-Type": "application/json"}
+            if api_format == "anthropic_messages":
+                headers["anthropic-version"] = "2023-06-01"
+            scheme = auth_scheme or ("raw" if api_format == "anthropic_messages" else "bearer")
+            if scheme != "none":
+                header = auth_header or (
+                    "x-api-key" if api_format == "anthropic_messages" else "Authorization"
+                )
+                headers[header] = f"Bearer {key}" if scheme == "bearer" else key
             import ssl
 
             from puspa.router.complete import proxy_for_url
@@ -3078,16 +3094,31 @@ def create_app(
                     verify=ssl.create_default_context(),
                 ) as client:
                     if model:
-                        response = client.post(
-                            f"{base_url}/chat/completions",
-                            json={
+                        if api_format == "anthropic_messages":
+                            probe_url = (
+                                base_url
+                                if base_url.endswith("/messages")
+                                else f"{base_url}/messages"
+                            )
+                            probe_body = {
                                 "model": model,
                                 "messages": [{"role": "user", "content": "ping"}],
                                 "max_tokens": 1,
                                 "temperature": 0,
-                            },
-                            headers=headers,
-                        )
+                            }
+                        else:
+                            probe_url = (
+                                base_url
+                                if base_url.endswith("/chat/completions")
+                                else f"{base_url}/chat/completions"
+                            )
+                            probe_body = {
+                                "model": model,
+                                "messages": [{"role": "user", "content": "ping"}],
+                                "max_tokens": 1,
+                                "temperature": 0,
+                            }
+                        response = client.post(probe_url, json=probe_body, headers=headers)
                     else:
                         response = client.get(f"{base_url}/models", headers=headers)
             except httpx.TimeoutException:

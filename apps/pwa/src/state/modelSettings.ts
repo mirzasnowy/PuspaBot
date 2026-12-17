@@ -27,6 +27,9 @@ export function defaultModelSettings(): ModelSettings {
     base_url: null,
     model: null,
     provider: null,
+    api_format: "openai_chat",
+    auth_header: null,
+    auth_scheme: null,
     has_byok_key: false,
   };
 }
@@ -75,7 +78,15 @@ export function describeSource(source: ModelSource): string {
  */
 export function withDefaults(settings: ModelSettings): ModelSettings {
   if (settings.source === "hosted") {
-    return { ...settings, base_url: null, model: null, provider: null };
+    return {
+      ...settings,
+      base_url: null,
+      model: null,
+      provider: null,
+      api_format: "openai_chat",
+      auth_header: null,
+      auth_scheme: null,
+    };
   }
   if (settings.source === "local") {
     return {
@@ -90,5 +101,8 @@ export function withDefaults(settings: ModelSettings): ModelSettings {
     provider: settings.provider?.trim().toLowerCase() || null,
     base_url: settings.base_url?.trim() ? settings.base_url.trim() : null,
     model: settings.model?.trim() ? settings.model.trim() : null,
+    api_format: settings.api_format ?? "openai_chat",
+    auth_header: settings.auth_header?.trim() ? settings.auth_header.trim() : null,
+    auth_scheme: settings.auth_scheme ?? null,
   };
 }
