@@ -54,6 +54,7 @@ class Capabilities:
     can_own_memory: bool = True
     can_store_byok_key: bool = True
     can_test_byok_key: bool = True
+    can_use_session_byok_key: bool = True
     can_diagnostics: bool = True
     can_computer: bool = True
     can_operator_admin: bool = True
@@ -66,7 +67,8 @@ _CAPABILITIES = {
     DeploymentMode.SHOWCASE: Capabilities(
         mode=DeploymentMode.SHOWCASE,
         can_store_byok_key=False,
-        can_test_byok_key=False,
+        can_test_byok_key=True,
+        can_use_session_byok_key=True,
         can_diagnostics=False,
         can_computer=False,
         can_operator_admin=False,

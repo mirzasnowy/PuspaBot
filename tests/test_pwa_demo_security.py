@@ -120,7 +120,7 @@ def test_demo_user_allowed_surface_still_works(demo_client):
     assert demo_client.get("/api/audit/entries").status_code == 200
     settings = demo_client.get("/api/model-settings")
     assert settings.status_code == 200
-    assert settings.json()["byok_storage_enabled"] is False
+    assert settings.json()["byok_storage_enabled"] is True
     assert demo_client.get("/chat").status_code == 200
     assert demo_client.get("/settings").status_code == 200
     assert demo_client.get("/memory").status_code == 200
@@ -129,36 +129,94 @@ def test_demo_user_allowed_surface_still_works(demo_client):
 # ------------------------------------------------------- 3 vault + showcase
 
 
-def test_showcase_rejects_saving_byok_key(demo_client):
+def test_showcase_saves_byok_key_for_session_only(demo_client, monkeypatch):
+    saved = demo_client.post(
+        "/api/model-settings",
+        json={
+            "source": "byok",
+            "provider": "groq",
+            "base_url": "https://api.groq.com/openai/v1",
+            "model": "openai/gpt-oss-20b",
+        },
+    )
+    assert saved.status_code == 200, saved.text
     resp = demo_client.post(
         "/api/model-settings/byok-key",
-        json={"provider": "openrouter", "key": "sk-rahasia-jangan-simpan"},
+        json={"provider": "groq", "key": "sk-rahasia-sesi"},
     )
-    assert resp.status_code == 403
-    body = resp.json()
-    assert body["error_kind"] == "showcase_byok_disabled"
-    assert "simulasi bersama" in body["error"]
-    assert "instance privat" in body["error"]
-    assert "sk-rahasia-jangan-simpan" not in resp.text
-    # Tidak ada yang tersimpan.
-    assert demo_client.get("/api/model-settings").json()["has_byok_key"] is False
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["session_only"] is True
+    assert "sk-rahasia-sesi" not in resp.text
+    settings = demo_client.get("/api/model-settings").json()
+    assert settings["has_byok_key"] is True
+    assert settings["byok_storage_enabled"] is True
+    assert settings["byok_session_only"] is True
+    assert "sk-rahasia-sesi" not in repr(settings)
     status = demo_client.get("/api/demo/status").json()
-    assert status["byok_storage_enabled"] is False
-    assert status["has_byok_key"] is False
+    assert status["byok_storage_enabled"] is True
+    assert status["has_byok_key"] is True
+    assert status["model_ready"] is True
+
+    # Chat memakai key sesi itu ke model asli (provider dimock di
+    # batas jaringan saja; alur app/session/key nyata).
+    from puspa.router.complete import CompletionResult
+
+    seen = {}
+
+    def fake_complete(messages, **kwargs):
+        seen.update(kwargs)
+        return CompletionResult(
+            text="Halo, saya Puspa.",
+            provider=kwargs.get("provider") or "groq",
+            model=kwargs.get("model") or "openai/gpt-oss-20b",
+            input_tokens=3,
+            output_tokens=4,
+            cost_rp=0,
+            tool_calls=[],
+        )
+
+    monkeypatch.setattr("puspa.router.complete.complete_messages", fake_complete)
+    chat = demo_client.post("/api/chat", json={"text": "halo"})
+    assert chat.status_code == 200, chat.text
+    assert chat.json()["reply"]["text"] == "Halo, saya Puspa."
+    assert seen["api_key"] == "sk-rahasia-sesi"
+    assert "sk-rahasia-sesi" not in chat.text
 
 
-def test_showcase_test_connection_rejected_without_storing(demo_client):
+def test_showcase_test_connection_uses_session_key(demo_client, monkeypatch):
+    demo_client.post(
+        "/api/model-settings/byok-key",
+        json={"provider": "groq", "key": "sk-sekali-pakai"},
+    )
+    from puspa.router.complete import CompletionResult
+
+    seen = {}
+
+    def fake_complete(messages, **kwargs):
+        seen.update(kwargs)
+        return CompletionResult(
+            text="OK",
+            provider="groq",
+            model=kwargs.get("model") or "openai/gpt-oss-20b",
+            input_tokens=1,
+            output_tokens=1,
+            cost_rp=0,
+            tool_calls=[],
+        )
+
+    monkeypatch.setattr("puspa.router.complete.complete_messages", fake_complete)
     resp = demo_client.post(
         "/api/model-settings/test-connection",
         json={
-            "provider": "openrouter",
-            "base_url": "https://openrouter.ai/api/v1",
-            "model": "mock-model",
-            "key": "sk-sekali-pakai",
+            "provider": "groq",
+            "base_url": "https://api.groq.com/openai/v1",
+            "model": "openai/gpt-oss-20b",
+            "key": "",
         },
     )
-    assert resp.status_code == 403
-    assert resp.json()["error_kind"] == "showcase_byok_disabled"
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["ok"] is True
+    assert seen["api_key"] == "sk-sekali-pakai"
     assert "sk-sekali-pakai" not in resp.text
 
 
@@ -344,8 +402,22 @@ def test_demo_cannot_save_local_model_selection(demo_client):
 
 
 def test_legacy_approval_owner_check(demo_client, demo_app):
-    body = demo_client.post("/api/chat", json={"text": "bandingkan harga Sony WF-1000XM5"}).json()
-    card = body["approval"]
+    owner_id = next(iter(demo_app.state.demo_user_ids))
+    card = demo_app.state.approval_store.create(
+        owner_id,
+        kind="test",
+        target="test",
+        amount_rp=0,
+        content={"action": "test"},
+    )
+    demo_app.state.approval[card["id"]] = {
+        "request_id": card["id"],
+        "user_id": owner_id,
+        "status": "pending",
+        "content_hash": card["content_hash"],
+        "presented_at": time.time(),
+        "expires_at": time.time() + 3600,
+    }
     other = _second_demo_client(demo_app)
     resp = other.post(f"/api/persetujuan/{card['id']}", data={"approve": "ya"})
     assert resp.status_code == 404
@@ -474,7 +546,8 @@ def test_deployment_mode_capabilities_single_source():
     showcase = capabilities_for(DeploymentMode.SHOWCASE)
     assert showcase.can_chat and showcase.can_demo_approvals and showcase.can_own_audit
     assert not showcase.can_store_byok_key
-    assert not showcase.can_test_byok_key
+    assert showcase.can_test_byok_key
+    assert showcase.can_use_session_byok_key
     assert not showcase.can_diagnostics
     assert not showcase.can_computer
     assert not showcase.can_operator_admin

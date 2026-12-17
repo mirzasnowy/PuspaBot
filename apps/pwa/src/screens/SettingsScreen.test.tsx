@@ -356,57 +356,20 @@ describe("SettingsScreen per-capability routing", () => {
 });
 
 
-describe("SettingsScreen showcase gate (deny-by-default)", () => {
-  it("never mounts key forms in showcase, including first render", () => {
+describe("SettingsScreen API key input", () => {
+  it("shows Groq/OpenRouter/Custom API key input in showcase", async () => {
     vi.stubGlobal("fetch", mockFetch(hostedSettings));
     try {
       render(<SettingsScreen bootstrap={showcaseBootstrap} />);
-      // Sinkron, sebelum fetch apa pun selesai: tidak ada form key.
-      expect(screen.queryByPlaceholderText("Tempel kunci AI kamu")).toBeNull();
-      expect(screen.queryByPlaceholderText("Tempel kunci, lalu simpan")).toBeNull();
-      expect(screen.queryByPlaceholderText("tempel kunci routing, lalu simpan")).toBeNull();
-      expect(screen.queryByRole("radio", { name: /Kunci sendiri/ })).toBeNull();
-      expect(screen.queryByText("AI per tugas")).toBeNull();
-      expect(screen.getAllByText(/Belum tersedia. Kunci AI hanya di Puspa punyamu/).length).toBe(1);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("keeps key forms unmounted while mode is unknown (slow health)", () => {
-    // Health/status tidak pernah selesai (Slow3G): 0 frame form key.
-    vi.stubGlobal("fetch", vi.fn().mockReturnValue(new Promise(() => {})));
-    try {
-      render(<SettingsScreen bootstrap={{}} />);
-      expect(screen.queryByPlaceholderText("Tempel kunci AI kamu")).toBeNull();
-      expect(screen.queryByPlaceholderText("tempel kunci routing, lalu simpan")).toBeNull();
-      expect(screen.queryByRole("radio", { name: /Kunci sendiri/ })).toBeNull();
-      expect(screen.getAllByText(/Memeriksa/).length).toBeGreaterThan(0);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("mounts key forms only after health+status explicitly say private", async () => {
-    const fetchMock = vi.fn().mockImplementation((url: string) => {
-      let body: unknown = hostedSettings;
-      if (url === "/health") {
-        body = { status: "ok", deployment_mode: "private", byok_storage_enabled: true };
-      } else if (url === "/api/demo/status") {
-        body = {
-          demo_mode: false,
-          is_demo_user: false,
-          deployment_mode: "private",
-          byok_storage_enabled: true,
-        };
-      }
-      return Promise.resolve({ ok: true, status: 200, json: async () => body } as Response);
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    try {
-      render(<SettingsScreen bootstrap={{}} />);
-      expect(screen.queryByPlaceholderText("Tempel kunci AI kamu")).toBeNull();
-      expect(await screen.findByPlaceholderText("Tempel kunci AI kamu")).toBeTruthy();
+      expect(screen.getByRole("radio", { name: "Groq" })).toBeTruthy();
+      expect(screen.getByRole("radio", { name: "OpenRouter" })).toBeTruthy();
+      expect(screen.getByRole("radio", { name: "Custom" })).toBeTruthy();
+      expect(screen.getByLabelText(/Base URL/)).toBeTruthy();
+      expect(screen.getByLabelText(/Model/)).toBeTruthy();
+      const key = screen.getByPlaceholderText("Tempel API key") as HTMLInputElement;
+      expect(key.type).toBe("password");
+      expect(screen.getByRole("button", { name: "Simpan" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Tes" })).toBeTruthy();
     } finally {
       vi.unstubAllGlobals();
     }

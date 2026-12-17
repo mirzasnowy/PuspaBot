@@ -5,14 +5,13 @@ import type { DeploymentGate } from "../api/bootstrap";
 import { translate, useLanguage } from "../state/language";
 
 const PROVIDERS: { id: string; label: string; baseUrl: string; model: string }[] = [
-  { id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "" },
+  { id: "groq", label: "Groq", baseUrl: "https://api.groq.com/openai/v1", model: "openai/gpt-oss-20b" },
+  { id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "liquid/lfm-3-1.7b:free" },
+  { id: "custom", label: "Custom", baseUrl: "", model: "" },
   { id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "" },
   { id: "anthropic", label: "Anthropic", baseUrl: "https://api.anthropic.com/v1", model: "" },
   { id: "gemini", label: "Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "" },
-  { id: "groq", label: "Groq", baseUrl: "https://api.groq.com/openai/v1", model: "" },
   { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", model: "" },
-  { id: "ollama", label: "Ollama", baseUrl: "http://localhost:11434/v1", model: "llama3.1" },
-  { id: "custom", label: "Custom", baseUrl: "", model: "" },
 ];
 
 function stateLabel(state: ConnectionState): string {
@@ -26,9 +25,9 @@ function stateLabel(state: ConnectionState): string {
  */
 export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
   const { t, locale } = useLanguage();
-  const [provider, setProvider] = useState("openrouter");
+  const [provider, setProvider] = useState("groq");
   const [baseUrl, setBaseUrl] = useState(PROVIDERS[0].baseUrl);
-  const [model, setModel] = useState("");
+  const [model, setModel] = useState(PROVIDERS[0].model);
   const [key, setKey] = useState("");
   const [hasKey, setHasKey] = useState(false);
   const [state, setState] = useState<ConnectionState>("idle");
@@ -36,10 +35,6 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    // Deny-by-default: tanpa gate private eksplisit form tidak mount
-    // dan settings key tidak diambil sama sekali (tidak ada race
-    // form tampil lalu hilang di showcase).
-    if (gate !== "private") return;
     let cancelled = false;
     getModelSettings()
       .then((settings) => {
@@ -56,14 +51,14 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
     return () => {
       cancelled = true;
     };
-  }, [gate]);
+  }, []);
 
   function pickProvider(id: string) {
     setProvider(id);
     const preset = PROVIDERS.find((p) => p.id === id);
     if (preset) {
       setBaseUrl(preset.baseUrl);
-      if (preset.model) setModel(preset.model);
+      setModel(preset.model);
     }
     setState("idle");
     setMessage("");
@@ -91,17 +86,22 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
     setSaving(true);
     setMessage("");
     try {
+      if (!key.trim() && !hasKey) {
+        setState("invalid");
+        setMessage(t("ui.ai.key_first", "Isi API key dulu."));
+        return;
+      }
+      await saveModelSettings({
+        source: "byok",
+        provider,
+        base_url: baseUrl.trim() || null,
+        model: model.trim() || null,
+      });
       if (key.trim()) {
         await saveByokKey(provider, key.trim());
         setKey("");
         setHasKey(true);
       }
-      await saveModelSettings({
-        source: provider === "ollama" ? "local" : "byok",
-        provider,
-        base_url: baseUrl.trim() || null,
-        model: model.trim() || null,
-      });
       setMessage(t("ui.ai.key_saved", "Kunci tersimpan aman."));
     } catch (err) {
       setState("error");
@@ -112,12 +112,9 @@ setMessage(t("ui.ai.save_failed", "Gagal menyimpan kunci."));
   }
 
   return (
-    <section className="card" id="byok" aria-label={t("ui.ai.title", "Kunci AI kamu")}>
-      <h2>{t("ui.ai.title", "Kunci AI kamu")}</h2>
-<p className="muted">{gate === "private" ? t("ui.ai.note2", "Pakai kunci AI milikmu.") : t("ui.ai.example_note", "Belum tersedia. Kunci AI hanya di Puspa punyamu.")}</p>
-      {gate === "unknown" ? (
-        <p className="muted">{t("ui.settings.checking_mode", "Memeriksa…")}</p>
-      ) : gate !== "private" ? null : (
+    <section className="card" id="byok" aria-label={t("ui.ai.title", "API key")}>
+      <h2>{t("ui.ai.title", "API key")}</h2>
+<p className="muted">{gate === "private" ? t("ui.ai.note2", "Pakai API key milikmu.") : t("ui.ai.example_note", "Pasang API key kamu. Key hanya dipakai sesi ini dan tidak ditampilkan lagi.")}</p>
       <>
       <div className="provider-grid" role="radiogroup" aria-label={t("ui.ai.service_label", "Layanan AI")}>
         {PROVIDERS.map((p) => (
@@ -129,13 +126,13 @@ setMessage(t("ui.ai.save_failed", "Gagal menyimpan kunci."));
             className={provider === p.id ? "provider active" : "provider"}
             onClick={() => pickProvider(p.id)}
           >
-            {p.id === "custom" ? t("ui.ai.custom", "Kustom") : p.id === "ollama" ? `Ollama (${t("ui.ai.local", "Di komputer ini")})` : p.label}
+            {p.id === "custom" ? t("ui.ai.custom", "Custom") : p.label}
           </button>
         ))}
       </div>
       <div className="stacked-form">
         <label>
-          {t("ui.ai.address", "Alamat layanan")}
+          Base URL
           <input
             type="url"
             value={baseUrl}
@@ -144,7 +141,7 @@ setMessage(t("ui.ai.save_failed", "Gagal menyimpan kunci."));
           />
         </label>
         <label>
-          {t("ui.settings.model_name", "Nama model")}
+          Model
           <input
             type="text"
             value={model}
@@ -153,12 +150,12 @@ setMessage(t("ui.ai.save_failed", "Gagal menyimpan kunci."));
           />
         </label>
         <label>
-          {t("ui.ai.key_label", "Kunci AI")}
+          API key
           <input
             type="password"
             value={key}
             autoComplete="off"
-            placeholder={hasKey ? t("ui.ai.key_replace_placeholder", "Kunci tersimpan.") : t("ui.ai.key_placeholder", "Tempel kunci AI kamu")}
+            placeholder={hasKey ? t("ui.ai.key_replace_placeholder", "Key tersimpan. Isi untuk mengganti.") : t("ui.ai.key_placeholder", "Tempel API key")}
             onChange={(e) => setKey(e.target.value)}
           />
         </label>
@@ -191,7 +188,6 @@ setMessage(t("ui.ai.save_failed", "Gagal menyimpan kunci."));
         </button>
       </div>
       </>
-      )}
     </section>
   );
 }

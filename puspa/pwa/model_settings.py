@@ -637,7 +637,7 @@ def hosted_model_configured(env=None) -> bool:
         return False
 
 
-def resolve_completion_kwargs(user_id, selection: ModelSelection | None = None, dsn=None) -> dict:
+def resolve_completion_kwargs(user_id, selection: ModelSelection | None = None, dsn=None, *, ephemeral_key: str | None = None) -> dict:
     """Resolve a stored selection to router completion arguments.
 
     Returns the keyword arguments to pass to
@@ -703,6 +703,8 @@ def resolve_completion_kwargs(user_id, selection: ModelSelection | None = None, 
         base_url = validate_base_url(base_url)
         if auth_scheme == "none":
             key = ""
+        elif ephemeral_key:
+            key = ephemeral_key
         else:
             try:
                 key = vault_get(user_id, _byok_vault_name(provider), dsn=dsn)
@@ -766,6 +768,7 @@ def complete_with_selection(
     role: str = "reader",
     selection: ModelSelection | None = None,
     dsn=None,
+    ephemeral_key: str | None = None,
     messages: list[dict] | None = None,
     **kwargs,
 ):
@@ -800,7 +803,7 @@ def complete_with_selection(
         raise ValueError(
             "Pengaturan model tidak boleh ditimpa pemanggil: " + ", ".join(sorted(forbidden))
         )
-    resolved = resolve_completion_kwargs(user_id, selection, dsn=dsn)
+    resolved = resolve_completion_kwargs(user_id, selection, dsn=dsn, ephemeral_key=ephemeral_key)
     if resolved and "key_resolver" in kwargs:
         # key_resolver wins over the vault key inside the router, so
         # it is a key override whenever a selection is stored. (The

@@ -53,23 +53,21 @@ __all__ = [
 DEMO_MODE_ENV = "PUSPA_DEMO_MODE"
 NO_KEY_REPLY = (
     "Saya belum bisa menjawab pakai model AI karena belum ada kunci AI. "
-    "Pasang kunci gratis atau kunci milikmu di Pengaturan Puspa punyamu, "
-    "lalu chat memakai model asli. Bandingkan harga dan cek tagihan belum tersedia."
+    "Pasang API key Groq, OpenRouter, atau custom di Pengaturan, "
+    "lalu chat memakai model asli."
 )
 SHOWCASE_NO_KEY_REPLY = (
-    "Di halaman publik ini belum ada model AI asli. Jangan pasang kunci asli di sini. "
-    "Pakai Puspa punyamu dengan kunci AI gratis atau kunci milikmu. "
-    "Bandingkan harga dan cek tagihan belum tersedia."
+    "Belum ada API key. Pasang API key Groq, OpenRouter, atau custom "
+    "di Pengaturan. Key hanya dipakai sesi ini dan tidak ditampilkan lagi."
 )
 NO_KEY_REPLY_EN = (
     "I cannot answer with an AI model yet because no AI key is set up. "
-    "Add a free key or your own key in your own Puspa, then chat uses a real model. "
-    "Price comparison and bill checking are not available yet."
+    "Add a Groq, OpenRouter, or custom API key in Settings, "
+    "then chat uses a real model."
 )
 SHOWCASE_NO_KEY_REPLY_EN = (
-    "There is no real AI model on this public page. Do not put a real key here. "
-    "Use your own Puspa with a free key or your own key. "
-    "Price comparison and bill checking are not available yet."
+    "No API key yet. Add a Groq, OpenRouter, or custom API key "
+    "in Settings. The key is only used for this session and is never shown again."
 )
 
 def no_key_reply(showcase: bool, locale: str | None = None) -> str:

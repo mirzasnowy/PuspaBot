@@ -198,6 +198,8 @@ def create_app(
     app.state.chat = chat_state
     app.state.event = []
     app.state.approval = {}
+    # API key demo hanya di memori server selama sesi, tidak ke DB.
+    app.state.session_byok_keys = {}
     # -- Demo production-ready (17 Des 2026): guest entry satu klik,
     # chat persisten + BYOK, replay berlabel, audit per user. Semua
     # perilaku demo hanya aktif dengan PUSPA_DEMO_MODE=1; tanpa env
@@ -598,6 +600,21 @@ def create_app(
         except Exception:
             return False
 
+    def _session_byok_key(user_id, provider=None):
+        if not user_id:
+            return ""
+        row = app.state.session_byok_keys.get(str(user_id)) or {}
+        if row.get("expires_at", 0) <= time.time():
+            app.state.session_byok_keys.pop(str(user_id), None)
+            return ""
+        if provider and row.get("provider") != str(provider).strip().lower():
+            return ""
+        return str(row.get("key") or "")
+
+    def _byok_input_enabled(user_id=None) -> bool:
+        caps = _capabilities(user_id)
+        return bool(caps.can_store_byok_key or caps.can_use_session_byok_key)
+
     def _vault_not_ready_response() -> JSONResponse:
         """Error vault jujur untuk user, tanpa nama env/detail internal."""
         return JSONResponse(
@@ -824,11 +841,19 @@ def create_app(
             selection = get_selection(user_id, dsn=app.state.dsn)
         except Exception:
             return None, False, "none"
-        if selection.source == "byok" and selection.has_byok_key:
-            if not _capabilities(user_id).can_store_byok_key:
-                # Showcase: key yang terlanjur tersimpan (mis. dari
-                # mode lain di DB yang sama) tidak pernah dipakai.
+        if selection.source == "byok" and (
+            selection.has_byok_key or _session_byok_key(user_id, selection.provider)
+        ):
+            if not _capabilities(user_id).can_store_byok_key and not _session_byok_key(
+                user_id, selection.provider
+            ):
+                # Key lama di DB showcase tidak dipakai; key sesi
+                # yang baru dimasukkan user sendiri boleh dipakai.
                 return selection, False, "none"
+            if _session_byok_key(user_id, selection.provider):
+                import dataclasses
+
+                selection = dataclasses.replace(selection, has_byok_key=True)
             return selection, True, "byok"
         if selection.source == "local":
             # Model lokal = server menghubungi jaringan internal;
@@ -1214,7 +1239,7 @@ def create_app(
             if streaming and kind in ("byok", "local"):
                 from puspa.pwa.model_settings import resolve_completion_kwargs
 
-                kwargs = resolve_completion_kwargs(user_id, selection, dsn=app.state.dsn)
+                kwargs = resolve_completion_kwargs(user_id, selection, dsn=app.state.dsn, ephemeral_key=_session_byok_key(user_id, selection.provider) or None)
                 if not kwargs.get("model"):
                     from puspa.router.complete import _resolve_choice
 
@@ -1228,6 +1253,7 @@ def create_app(
                 user_id=user_id,
                 selection=selection,
                 dsn=app.state.dsn,
+                ephemeral_key=_session_byok_key(user_id, selection.provider) or None,
                 messages=current_messages,
                 tools=tools,
                 tool_choice="auto" if tools else None,
@@ -1574,7 +1600,7 @@ def create_app(
                     # (shell lama dari cache SW) UI wajib menunggu
                     # /health + /api/demo/status, bukan menebak.
                     "deployment_mode": _capabilities(ctx.get("user_id")).mode.value,
-                    "byok_storage_enabled": _capabilities(ctx.get("user_id")).can_store_byok_key,
+                    "byok_storage_enabled": _byok_input_enabled(ctx.get("user_id")),
                     "google_login_enabled": _capabilities(None).mode.value != "showcase"
                     and bool(os.environ.get("PUSPA_GOOGLE_CLIENT_ID", "")),
                     "password_auth_enabled": _capabilities(None).mode.value == "private",
@@ -1750,11 +1776,11 @@ def create_app(
             f"<main><h1>{'Public page — not available yet' if en else 'Halaman publik — belum tersedia'}</h1>"
             "<p>"
             + (
-                "You enter as a guest. No real AI model is available here yet. "
-                "Price and bill features are not available yet."
+                "You enter as a guest. Add your API key in Settings to chat "
+                "with a real model."
                 if en
-                else "Kamu akan masuk sebagai tamu. Belum ada model AI asli di sini. "
-                "Bandingkan harga dan cek tagihan belum tersedia."
+                else "Kamu akan masuk sebagai tamu. Pasang API key di Pengaturan "
+                "untuk chat dengan model asli."
             )
             + "</p>"
             '<form id="demo-start" method="post" action="/demo/start">'
@@ -1817,7 +1843,7 @@ def create_app(
             "model_ready": ready,
             "has_byok_key": bool(selection and selection.has_byok_key),
             "vault_ready": _vault_ready(),
-            "byok_storage_enabled": _capabilities(user_id).can_store_byok_key,
+            "byok_storage_enabled": _byok_input_enabled(user_id),
             "deployment_mode": _capabilities(user_id).mode.value,
             "password_auth_enabled": _capabilities(None).mode.value == "private",
             "registration_open": _registration_open(),
@@ -2496,7 +2522,7 @@ def create_app(
         # konfigurasi hanya di log operator, bukan health publik.
         payload["deployment_mode"] = _capabilities(None).mode.value
         payload["vault_ready"] = _vault_ready()
-        payload["byok_storage_enabled"] = _capabilities(None).can_store_byok_key
+        payload["byok_storage_enabled"] = _byok_input_enabled(None)
         if payload["deployment_mode"] != "private":
             # Health publik showcase/hosted: status + boolean saja,
             # tanpa detail observability/embedding/serve_mode
@@ -3063,7 +3089,10 @@ def create_app(
         try:
             selection = get_selection(user_id, dsn=app.state.dsn).to_public_dict()
             selection["vault_ready"] = _vault_ready()
-            selection["byok_storage_enabled"] = _capabilities(user_id).can_store_byok_key
+            selection["byok_storage_enabled"] = _byok_input_enabled(user_id)
+            selection["byok_session_only"] = not _capabilities(user_id).can_store_byok_key
+            if selection.get("provider") and _session_byok_key(user_id, selection["provider"]):
+                selection["has_byok_key"] = True
             return selection
         except Exception:
             return JSONResponse(
@@ -3104,7 +3133,10 @@ def create_app(
             )
             result = saved.to_public_dict()
             result["vault_ready"] = _vault_ready()
-            result["byok_storage_enabled"] = _capabilities(user_id).can_store_byok_key
+            result["byok_storage_enabled"] = _byok_input_enabled(user_id)
+            result["byok_session_only"] = not _capabilities(user_id).can_store_byok_key
+            if result.get("provider") and _session_byok_key(user_id, result["provider"]):
+                result["has_byok_key"] = True
             return result
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
@@ -3123,31 +3155,27 @@ def create_app(
             return JSONResponse(
                 {"error": render_server_line("error.not_logged_in")}, status_code=401
             )
-        from puspa.pwa.model_settings import SHOWCASE_BYOK_MESSAGE, save_byok_key
+        from puspa.pwa.model_settings import save_byok_key
 
-        if not _capabilities(user_id).can_store_byok_key:
-            # Showcase publik = simulasi bersama: tidak ada key
-            # asli yang disimpan di sini, titik.
-            return JSONResponse(
-                {
-                    "ok": False,
-                    "error_kind": "showcase_byok_disabled",
-                    "byok_storage_enabled": False,
-                    "error": SHOWCASE_BYOK_MESSAGE,
-                },
-                status_code=403,
-            )
         try:
             data = await request.json()
             if not isinstance(data, dict):
                 raise ValueError("Body key BYOK harus objek JSON.")
-            save_byok_key(
-                user_id,
-                str(data.get("provider", "")),
-                str(data.get("key", "")),
-                dsn=app.state.dsn,
-            )
-            return {"ok": True, "vault_ready": True}
+            provider = str(data.get("provider", "")).strip().lower()
+            key = str(data.get("key", "")).strip()
+            if not provider or not key:
+                raise ValueError("Provider dan API key wajib diisi.")
+            if not _capabilities(user_id).can_store_byok_key:
+                # Demo publik: key hanya di memori server untuk sesi
+                # user ini, tidak masuk DB dan tidak ditampilkan lagi.
+                app.state.session_byok_keys[str(user_id)] = {
+                    "provider": provider,
+                    "key": key,
+                    "expires_at": time.time() + 2 * 3600,
+                }
+                return {"ok": True, "vault_ready": False, "session_only": True}
+            save_byok_key(user_id, provider, key, dsn=app.state.dsn)
+            return {"ok": True, "vault_ready": True, "session_only": False}
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
         except Exception:
@@ -3174,6 +3202,9 @@ def create_app(
             )
         from puspa.pwa.model_settings import delete_byok_key
 
+        app.state.session_byok_keys.pop(str(user_id), None)
+        if not _capabilities(user_id).can_store_byok_key:
+            return {"ok": True, "vault_ready": False, "session_only": True}
         try:
             delete_byok_key(user_id, provider, dsn=app.state.dsn)
             return {"ok": True, "vault_ready": _vault_ready()}
@@ -3303,29 +3334,13 @@ def create_app(
             from puspa.pwa.model_settings import GEMINI_NATIVE_BASE_URL
 
             base_url = GEMINI_NATIVE_BASE_URL
-        if not _capabilities(user_id).can_test_byok_key:
-            # Showcase: test-connection juga ditolak. Key sekali
-            # pakai memang tidak disimpan, tapi tetap transit dan
-            # mendorong user menempel key asli ke server bersama;
-            # pesan showcase adalah jangan masukkan key apa pun
-            # di sini. Validasi SSRF di atas tetap jalan dulu.
-            from puspa.pwa.model_settings import SHOWCASE_BYOK_MESSAGE
-
-            return JSONResponse(
-                {
-                    "ok": False,
-                    "status": "error",
-                    "error_kind": "showcase_byok_disabled",
-                    "byok_storage_enabled": False,
-                    "error": SHOWCASE_BYOK_MESSAGE,
-                },
-                status_code=403,
-            )
         if not key and provider and auth_scheme != "none":
-            with contextlib.suppress(Exception):
-                from puspa.accounts.vault import get as vault_get
+            key = _session_byok_key(user_id, provider)
+            if not key and _capabilities(user_id).can_store_byok_key:
+                with contextlib.suppress(Exception):
+                    from puspa.accounts.vault import get as vault_get
 
-                key = vault_get(user_id, f"byok:{provider}", dsn=app.state.dsn)
+                    key = vault_get(user_id, f"byok:{provider}", dsn=app.state.dsn)
         if not custom_headers and provider:
             # Header tambahan tersimpan di vault ikut diuji, sama
             # seperti jalur chat; body tetap menang bila dikirim.
