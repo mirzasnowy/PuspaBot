@@ -5,10 +5,10 @@
  * `puspa/i18n/locales/` (`ui.*` keys), served merged by
  * `GET /api/i18n/catalog`. This module holds the loaded catalog
  * and the `t()` lookup every screen uses. It is deliberately
- * small and honest about what it does not do: it translates the
- * core screens (nav, Settings language card, Chat composer,
- * Hub/Login titles) — the rest of the screens still render their
- * hardcoded Indonesian copy until their own pass.
+ * small: every production screen (Login, Chat, Tasks, Modules,
+ * Memory, Settings, nav, cards) renders through `t()`, and the
+ * chosen locale persists in localStorage plus the server-side
+ * per-user setting, surviving reload.
  *
  * Fallback chain, never blank: the loaded catalog's string for
  * the key, else the `fallback` the call site passes (the
@@ -28,7 +28,10 @@ export const LANGUAGE_OPTIONS = [
 export type UICatalog = Record<string, string>;
 
 let catalog: UICatalog = {};
-let locale = "id";
+let locale =
+  typeof window !== "undefined" && window.localStorage?.getItem("puspa-locale") === "en"
+    ? "en"
+    : "id";
 let version = 0;
 const listeners = new Set<() => void>();
 
@@ -97,7 +100,14 @@ export async function loadCatalog(localeOverride?: string): Promise<void> {
       notify();
     }
   } catch {
-    // Keep the defaults: the screens render Indonesian copy.
+    // Katalog gagal dimuat: pilihan tersimpan tetap dipakai,
+    // jangan balik diam-diam ke bahasa Indonesia.
+    const kept = localeOverride ?? storedLocale();
+    if (kept === "en" || kept === "id") {
+      locale = kept;
+      document.documentElement.lang = locale;
+      notify();
+    }
   }
 }
 

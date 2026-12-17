@@ -58,7 +58,7 @@ export function AutonomyDialPanel({
       .then((dial) => {
         if (cancelled) return;
         if (!dial || !Array.isArray(dial.areas)) {
-          throw new Error("dial otonomi tidak bisa dibaca dari server");
+          throw new Error(t("ui.autonomy.load_failed", "Pilihan kemandirian tidak bisa dibaca."));
         }
         setState(dial);
       })

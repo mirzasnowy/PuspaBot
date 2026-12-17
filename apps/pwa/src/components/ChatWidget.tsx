@@ -25,6 +25,7 @@ import {
   type ChatWidget,
 } from "../api/client";
 import { evaluateFormula, formatWidgetValue } from "../state/chatWidgets";
+import { translate as t, useLanguage } from "../state/language";
 
 export interface ChatWidgetProps {
   widget: ChatWidget;
@@ -44,7 +45,7 @@ function CalculatorWidgetView({
   try {
     result = evaluateFormula(widget.formula, values);
   } catch (err) {
-    error = err instanceof Error ? err.message : "Rumus tidak bisa dihitung.";
+    error = err instanceof Error ? err.message : t("ui.widget.formula_error", "Rumus tidak bisa dihitung.");
   }
 
   return (
@@ -127,7 +128,7 @@ function FormWidgetView({
       setSubmitted(true);
       onNewMessage?.(message);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal mengirim formulir.");
+      setError(err instanceof Error ? err.message : t("ui.widget.form_error", "Gagal mengirim formulir."));
     } finally {
       setBusy(false);
     }
@@ -171,7 +172,7 @@ function FormWidgetView({
                 disabled={submitted}
                 onChange={(e) => setAnswer(field.id, e.target.value || null)}
               >
-                <option value="">Pilih…</option>
+                <option value="">{t("ui.widget.choose", "Pilih…")}</option>
                 {field.options?.map((option) => (
                   <option key={option} value={option}>
                     {option}
@@ -340,16 +341,17 @@ function DiagramWidgetView({
       </div>
       {selected ? (
         <p data-testid="diagram-detail">
-          <strong>{selected.label}:</strong> {selected.detail ?? "Tidak ada detail."}
+          <strong>{selected.label}:</strong> {selected.detail ?? t("ui.widget.no_detail", "Tidak ada detail.")}
         </p>
       ) : (
-        <p className="muted">Ketuk satu langkah untuk melihat detailnya.</p>
+        <p className="muted">{t("ui.widget.tap_step", "Ketuk satu langkah untuk melihat detailnya.")}</p>
       )}
     </article>
   );
 }
 
 export function ChatWidget({ widget, onNewMessage }: ChatWidgetProps) {
+  useLanguage();
   switch (widget.kind) {
     case "calculator":
       return <CalculatorWidgetView widget={widget} />;

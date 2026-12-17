@@ -68,13 +68,13 @@ export function ComputerPanel({
       .then(([allowlist, stopState, audit]) => {
         if (cancelled) return;
         if (!allowlist || !Array.isArray(allowlist.apps)) {
-          throw new Error("daftar aplikasi tidak bisa dibaca dari server");
+          throw new Error(t("ui.computer.apps_failed", "Daftar aplikasi tidak bisa dibaca."));
         }
         if (!stopState || typeof stopState.active !== "boolean") {
-          throw new Error("status berhenti tidak bisa dibaca dari server");
+          throw new Error(t("ui.computer.stop_status_failed", "Status berhenti tidak bisa dibaca."));
         }
         if (!audit || !Array.isArray(audit.entries)) {
-          throw new Error("audit tidak bisa dibaca dari server");
+          throw new Error(t("ui.computer.audit_failed", "Riwayat tidak bisa dibaca."));
         }
         setApps(allowlist.apps);
         setStop(stopState);
@@ -83,7 +83,7 @@ export function ComputerPanel({
       .catch((err: unknown) => {
         if (!cancelled)
           setError(
-            `Gagal memuat panel komputer: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+            t("ui.computer.load_failed", "Panel komputer gagal dimuat: {error}", { error: err instanceof Error ? err.message : t("ui.common.unknown_error_plain", "Ada yang salah. Coba lagi.") }),
           );
       })
       .finally(() => {
@@ -103,11 +103,11 @@ export function ComputerPanel({
     try {
       const changed = await addApp(name);
       if (changed.changed) setApps((current) => [...current, changed.app]);
-      setStatus(`${changed.app} kini diizinkan: klik biasa di dalamnya tidak tanya lagi.`);
+      setStatus(t("ui.computer.app_allowed", "{app} sekarang diizinkan. Klik biasa di dalamnya tidak tanya lagi.", { app: changed.app }));
       setNewApp("");
     } catch (err) {
       setError(
-        `Gagal menambah ${name}: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.computer.add_failed", "Gagal menambah {name}: {error}", { name, error: err instanceof Error ? err.message : t("ui.common.unknown_error_plain", "Ada yang salah. Coba lagi.") }),
       );
     } finally {
       setBusy(false);
@@ -121,10 +121,10 @@ export function ComputerPanel({
     try {
       const changed = await removeApp(app);
       if (changed.changed) setApps((current) => current.filter((item) => item !== app));
-      setStatus(`${app} dicabut: klik di dalamnya tanya lagi.`);
+      setStatus(t("ui.computer.app_revoked", "{app} dicabut. Klik di dalamnya tanya lagi.", { app }));
     } catch (err) {
       setError(
-        `Gagal mencabut ${app}: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.computer.revoke_failed", "Gagal mencabut {app}: {error}", { app, error: err instanceof Error ? err.message : t("ui.common.unknown_error_plain", "Ada yang salah. Coba lagi.") }),
       );
     } finally {
       setBusy(false);
@@ -139,12 +139,12 @@ export function ComputerPanel({
     setBusy(true);
     setError("");
     try {
-      const state = await requestStop("dihentikan dari panel komputer");
+      const state = await requestStop(t("ui.computer.stopped_reason", "Dihentikan dari panel komputer"));
       setStop(state);
       setStatus(t("ui.panel.stopped", "Berhenti."));
     } catch (err) {
       setError(
-        `Gagal menghentikan: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.computer.stop_failed", "Gagal menghentikan: {error}", { error: err instanceof Error ? err.message : t("ui.common.unknown_error_plain", "Ada yang salah. Coba lagi.") }),
       );
     } finally {
       setBusy(false);
@@ -156,12 +156,12 @@ export function ComputerPanel({
     setBusy(true);
     setError("");
     try {
-      const state = await clearStop("dijalankan lagi dari panel komputer");
+      const state = await clearStop(t("ui.computer.restarted_reason", "Dijalankan lagi dari panel komputer"));
       setStop(state);
       setStatus(t("ui.panel.running_again", "Jalan lagi."));
     } catch (err) {
       setError(
-        `Gagal menjalankan lagi: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.computer.restart_failed", "Gagal menjalankan lagi: {error}", { error: err instanceof Error ? err.message : t("ui.common.unknown_error_plain", "Ada yang salah. Coba lagi.") }),
       );
     } finally {
       setBusy(false);
@@ -175,7 +175,7 @@ export function ComputerPanel({
       setEntries(audit.entries);
     } catch (err) {
       setError(
-        `Gagal memuat audit: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.computer.audit_load_failed", "Riwayat gagal dimuat: {error}", { error: err instanceof Error ? err.message : t("ui.common.unknown_error_plain", "Ada yang salah. Coba lagi.") }),
       );
     } finally {
       setBusy(false);

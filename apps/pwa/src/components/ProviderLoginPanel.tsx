@@ -130,7 +130,7 @@ export function ProviderLoginPanel({
         setDevice(null);
         setPolling(null);
         setBusyProvider(null);
-        setMessage(`Login ${providerLabel(provider)} berhasil.`);
+        setMessage(t("ui.provider_login.ok", "Login {provider} berhasil.", { provider: providerLabel(provider) }));
         onRefresh();
         return;
       }
@@ -139,7 +139,7 @@ export function ProviderLoginPanel({
       setPolling(null);
       setBusyProvider(null);
       setMessage(
-        `Login ${providerLabel(provider)} gagal: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.provider_login.failed", "Login {provider} gagal: {error}", { provider: providerLabel(provider), error: err instanceof Error ? err.message : t("ui.common.unknown_error_plain", "Ada yang salah. Coba lagi.") }),
       );
       return;
     }
@@ -159,7 +159,7 @@ export function ProviderLoginPanel({
         window.open(started.url, "_blank", "noopener");
         setBusyProvider(null);
         setMessage(
-          `Tab login ${providerLabel(provider)} dibuka. Selesaikan di tab itu, lalu kembali ke sini.`,
+          t("ui.provider_login.tab_opened", "Tab login {provider} dibuka. Selesaikan di tab itu, lalu kembali ke sini.", { provider: providerLabel(provider) }),
         );
         onRefresh();
       } else if (started.flow === "device") {
@@ -171,7 +171,7 @@ export function ProviderLoginPanel({
         };
         setDevice({ provider, prompt });
         setMessage(
-          `Buka ${started.verification_uri} dan masukkan kode ${started.user_code}.`,
+          t("ui.provider_login.open_code", "Buka {url} dan masukkan kode {code}.", { url: started.verification_uri, code: started.user_code }),
         );
         void attemptPoll(provider, prompt, Math.max(1, started.interval));
       } else if (started.flow === "polling") {
@@ -181,7 +181,7 @@ export function ProviderLoginPanel({
           expiresIn: started.expires_in,
         };
         setPolling({ provider, prompt });
-        setMessage(`Buka ${started.verification_uri} dan masuk di sana.`);
+        setMessage(t("ui.provider_login.open", "Buka {url} dan masuk di sana.", { url: started.verification_uri }));
         void attemptPoll(provider, prompt, Math.max(1, started.interval));
       } else {
         setBusyProvider(null);
@@ -199,7 +199,7 @@ export function ProviderLoginPanel({
     } catch (err) {
       setBusyProvider(null);
       setMessage(
-        `Login ${providerLabel(provider)} gagal: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.provider_login.failed", "Login {provider} gagal: {error}", { provider: providerLabel(provider), error: err instanceof Error ? err.message : t("ui.common.unknown_error_plain", "Ada yang salah. Coba lagi.") }),
       );
     }
   }
@@ -213,11 +213,11 @@ export function ProviderLoginPanel({
       await onFinishToken(paste.provider, pasteValue);
       setPaste(null);
       setPasteValue("");
-      setMessage(`Login ${providerLabel(paste.provider)} berhasil.`);
+      setMessage(t("ui.provider_login.ok", "Login {provider} berhasil.", { provider: providerLabel(paste.provider) }));
       onRefresh();
     } catch (err) {
       setPasteError(
-        `Login gagal: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.provider_login.failed_plain", "Login gagal: {error}", { error: err instanceof Error ? err.message : t("ui.common.unknown_error_plain", "Ada yang salah. Coba lagi.") }),
       );
     } finally {
       setPasteBusy(false);
@@ -229,11 +229,11 @@ export function ProviderLoginPanel({
     setMessage("");
     try {
       await onLogout(provider);
-      setMessage(`Logout ${providerLabel(provider)} berhasil.`);
+      setMessage(t("ui.provider_login.logout_ok", "Logout {provider} berhasil.", { provider: providerLabel(provider) }));
       onRefresh();
     } catch (err) {
       setMessage(
-        `Logout ${providerLabel(provider)} gagal: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.provider_login.logout_failed", "Logout {provider} gagal: {error}", { provider: providerLabel(provider), error: err instanceof Error ? err.message : t("ui.common.unknown_error_plain", "Ada yang salah. Coba lagi.") }),
       );
     } finally {
       setBusyProvider(null);
