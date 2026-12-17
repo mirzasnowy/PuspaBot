@@ -2530,30 +2530,6 @@ def create_app(
             )
         # Executor tugas nyata belum ada: jangan fake-complete.
         return JSONResponse({"error": "Belum tersedia."}, status_code=503)
-        from puspa.runtime.agents import ensure_puspa_agent
-        from puspa.runtime.tasks import Task, TaskRunner, create_task_id
-
-        agent_id = ensure_puspa_agent(user_id, dsn=app.state.dsn)
-        runner = TaskRunner(
-            sink=lambda event_type, content: app.state.event.append(
-                {
-                    "type": event_type,
-                    "task_id": content.get("task_id", ""),
-                    "agent_id": agent_id,
-                    "content": content,
-                    "created_at": time.time(),
-                }
-            )
-        )
-        task = runner.run(
-            Task(task_id=create_task_id(), user_id=user_id, agent_id=agent_id, purpose=purpose)
-        )
-        return {
-            "task_id": task.task_id,
-            "status": task.status,
-            "stage": task.stage,
-            "question": task.question,
-        }
 
     @app.post("/api/tugas/{task_id}/hentikan")
     async def api_stop(request: Request, task_id: str):

@@ -115,12 +115,18 @@ def test_demo_replay_price_approval_approve_changes_state(demo_client):
     assert card["amount_rp"] == 3_517_000
     assert len(card["content_hash"]) == 64
 
-    decided = demo_client.post(f"/api/demo/approvals/{card['id']}/decide", json={"approve": True, "content_hash": card["content_hash"]})
+    decided = demo_client.post(
+        f"/api/demo/approvals/{card['id']}/decide",
+        json={"approve": True, "content_hash": card["content_hash"]},
+    )
     assert decided.status_code == 200
     assert decided.json()["status"] == "approved"
     assert decided.json()["approval"]["execution"]["money_moved"] is False
     # Keputusan final: tidak bisa diputuskan ulang.
-    again = demo_client.post(f"/api/demo/approvals/{card['id']}/decide", json={"approve": False, "content_hash": card["content_hash"]})
+    again = demo_client.post(
+        f"/api/demo/approvals/{card['id']}/decide",
+        json={"approve": False, "content_hash": card["content_hash"]},
+    )
     assert again.status_code == 409
     # Tercatat di audit dan rantai utuh.
     verify = demo_client.get("/api/audit/verify").json()
@@ -139,7 +145,10 @@ def test_demo_replay_bills_approval_reject_changes_state(demo_client):
     assert bills["PDAM"]["change_percent"] == 34
     card = body["approval"]
     # Jalur approval lama (/api/persetujuan) juga memutuskan kartu demo.
-    decided = demo_client.post(f"/api/persetujuan/{card['id']}", data={"approve": "tidak", "content_hash": card["content_hash"]})
+    decided = demo_client.post(
+        f"/api/persetujuan/{card['id']}",
+        data={"approve": "tidak", "content_hash": card["content_hash"]},
+    )
     assert decided.status_code == 200
     assert decided.json()["status"] == "rejected"
     fetched = demo_client.get(f"/api/demo/approvals/{card['id']}").json()["approval"]

@@ -15,9 +15,9 @@ from puspa.workflow.runner import (
     delete_workflow,
     dry_run,
     execute_approved_action,
+    executor_fixture,
     get_workflow,
     rollback_workflow,
-    executor_fixture,
     run_workflow,
 )
 from puspa.workflow.templates import create_from_template
@@ -209,7 +209,13 @@ def test_run_stops_at_approval_then_executes(make_user, test_dsn, permission_use
         dry_run_result=dry,
         dsn=test_dsn,
     )
-    result = run_workflow(workflow["id"], user_id=user_id, trigger_type="schedule", context=executor_fixture(), dsn=test_dsn)
+    result = run_workflow(
+        workflow["id"],
+        user_id=user_id,
+        trigger_type="schedule",
+        context=executor_fixture(),
+        dsn=test_dsn,
+    )
     assert result["status"] == "pending_approval"
     assert result["approval_id"]
     # Antrean persetujuan terlihat di layar Tugas.
@@ -219,7 +225,9 @@ def test_run_stops_at_approval_then_executes(make_user, test_dsn, permission_use
         approval_id=result["approval_id"], user_id=user_id, approved=True, dsn=test_dsn
     )
     assert diputuskan["status"] == "granted"
-    eksekusi = execute_approved_action(result["approval_id"], user_id=user_id, context=executor_fixture(), dsn=test_dsn)
+    eksekusi = execute_approved_action(
+        result["approval_id"], user_id=user_id, context=executor_fixture(), dsn=test_dsn
+    )
     assert eksekusi["success"] is True
     assert eksekusi["result"]["payment_draft_id"] == "bayar-fixture"
 
@@ -418,7 +426,9 @@ def test_3x_success_becomes_trial_procedure(make_user, test_dsn, permission_user
         dsn=test_dsn,
     )
     for _ in range(3):
-        result = run_workflow(workflow["id"], user_id=user_id, context=executor_fixture(), dsn=test_dsn)
+        result = run_workflow(
+            workflow["id"], user_id=user_id, context=executor_fixture(), dsn=test_dsn
+        )
         assert result["success"] is True
     from puspa.memory.procedural import list_procedures
 
