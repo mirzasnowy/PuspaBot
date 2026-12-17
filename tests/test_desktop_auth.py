@@ -248,6 +248,7 @@ class _FakeGoogleHttpClient:
                     "aud": client_id,
                     "sub": "google-sub-1",
                     "email": email,
+                    "email_verified": True,
                     "iat": now,
                     "exp": now + 3600,
                 },

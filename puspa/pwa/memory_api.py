@@ -375,8 +375,8 @@ class MemoryReadService:
         """Correct a fact: the old version is superseded, the new
         one is recorded as user-confirmed. Raises KeyError for an
         unknown fact and ValueError for empty content."""
-        if not isinstance(content, str) or not content.strip():
-            raise ValueError("content must be a non-empty string")
+        if not isinstance(content, str) or not content.strip() or len(content) > 2000:
+            raise ValueError("content must be a non-empty string of at most 2000 chars")
         result = facts_module.supersede_fact(
             str(user_id),
             str(fact_id),

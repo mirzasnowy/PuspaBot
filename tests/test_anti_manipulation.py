@@ -465,7 +465,10 @@ def _run_loop(gate, tool_name, *, message="find me the cheapest laptop"):
         config=TurnConfig(max_iterations=10),
         conflict_gate=gate,
     )
-    result = loop.run_turn([InternalMessage.user(message)])
+    result = loop.run_turn(
+        [InternalMessage.user(message)],
+        tools=[{"type": "function", "function": {"name": tool_name, "parameters": {}}}],
+    )
     return result, calls, loop
 
 
@@ -579,7 +582,10 @@ def test_loop_surfaces_even_when_the_dial_would_run_silently():
         autonomy_dial=dial,
         conflict_gate=gate,
     )
-    result = loop.run_turn([InternalMessage.user("remind me")])
+    result = loop.run_turn(
+        [InternalMessage.user("remind me")],
+        tools=[{"type": "function", "function": {"name": "schedule_reminder", "parameters": {}}}],
+    )
     assert result.status == "completed"
     assert result.dial_decisions[0].stage == "do_silently"
     assert calls["registry"] == [], "a conflict beats do-silently"

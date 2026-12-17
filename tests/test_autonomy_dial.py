@@ -514,7 +514,10 @@ def _run_loop(dial, tool_name, *, registry=None, advisor=None, message="do it"):
         intent_advisor=advisor,
         autonomy_dial=dial,
     )
-    result = loop.run_turn([InternalMessage.user(message)])
+    result = loop.run_turn(
+        [InternalMessage.user(message)],
+        tools=[{"type": "function", "function": {"name": tool_name, "parameters": {}}}],
+    )
     return result, calls, loop
 
 
@@ -644,7 +647,10 @@ def test_loop_fails_open_when_the_dial_raises():
         config=TurnConfig(max_iterations=10),
         autonomy_dial=BrokenDial(),
     )
-    result = loop.run_turn([InternalMessage.user("send it")])
+    result = loop.run_turn(
+        [InternalMessage.user("send it")],
+        tools=[{"type": "function", "function": {"name": "gmail.send", "parameters": {}}}],
+    )
     assert result.status == "completed"
     assert calls["registry"] == ["gmail.send"]
     assert result.dial_decisions == []
@@ -661,7 +667,10 @@ def test_loop_never_consults_the_dial_for_intercepted_tools():
         config=TurnConfig(max_iterations=3),
         autonomy_dial=dial,
     )
-    result = loop.run_turn([InternalMessage.user("list my todos")])
+    result = loop.run_turn(
+        [InternalMessage.user("list my todos")],
+        tools=[{"type": "function", "function": {"name": "todo", "parameters": {}}}],
+    )
     # The intercepted todo ran (the loop keeps looping on tool
     # results until the budget ends); the dial was never asked,
     # so no dial decision was recorded.
@@ -703,7 +712,10 @@ def test_loop_honours_a_caller_area_override():
         autonomy_dial=dial,
         dial_area_for_tool={"search_prices": "files"},
     )
-    result = loop.run_turn([InternalMessage.user("find it")])
+    result = loop.run_turn(
+        [InternalMessage.user("find it")],
+        tools=[{"type": "function", "function": {"name": "search_prices", "parameters": {}}}],
+    )
     assert result.status == "completed"
     assert calls["registry"] == ["search_prices"]
     assert result.dial_decisions[0].area == "files"

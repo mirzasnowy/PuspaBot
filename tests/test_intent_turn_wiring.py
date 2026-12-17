@@ -348,7 +348,10 @@ def _run_loop_with_advisor(advisor, message="buy the laptop"):
         config=TurnConfig(max_iterations=10),
         intent_advisor=advisor,
     )
-    result = loop.run_turn([InternalMessage.user(message)])
+    result = loop.run_turn(
+        [InternalMessage.user(message)],
+        tools=[{"type": "function", "function": {"name": "search_prices", "parameters": {}}}],
+    )
     return result, calls
 
 
@@ -407,7 +410,10 @@ def test_loop_ask_event_is_recorded_on_the_loop_sink():
         config=TurnConfig(max_iterations=10),
         intent_advisor=advisor,
     )
-    result = loop.run_turn([InternalMessage.user("buy the laptop")])
+    result = loop.run_turn(
+        [InternalMessage.user("buy the laptop")],
+        tools=[{"type": "function", "function": {"name": "search_prices", "parameters": {}}}],
+    )
     assert result.status == "completed"
     events = loop.event_memory()
     ask_events = [event for event in events if event["type"] == "intent_ask"]
@@ -431,7 +437,10 @@ def test_loop_without_an_advisor_behaves_exactly_as_before():
         tool_call=lambda name, arguments: calls["registry"].append(name) or {"ok": True},
         config=TurnConfig(max_iterations=10),
     )
-    result = loop.run_turn([InternalMessage.user("buy the laptop")])
+    result = loop.run_turn(
+        [InternalMessage.user("buy the laptop")],
+        tools=[{"type": "function", "function": {"name": "search_prices", "parameters": {}}}],
+    )
     assert result.status == "completed"
     assert calls["registry"] == ["search_prices"]
     assert result.intent_decisions == []
@@ -466,7 +475,10 @@ def test_loop_fails_open_when_the_advisor_raises():
         config=TurnConfig(max_iterations=10),
         intent_advisor=BrokenAdvisor(),
     )
-    result = loop.run_turn([InternalMessage.user("buy the laptop")])
+    result = loop.run_turn(
+        [InternalMessage.user("buy the laptop")],
+        tools=[{"type": "function", "function": {"name": "search_prices", "parameters": {}}}],
+    )
     assert result.status == "completed"
     assert calls["registry"] == ["search_prices"]
     assert result.intent_decisions == []
@@ -486,7 +498,10 @@ def test_loop_never_advises_intercepted_tools():
         config=TurnConfig(max_iterations=3),
         intent_advisor=advisor,
     )
-    result = loop.run_turn([InternalMessage.user("buy the laptop")])
+    result = loop.run_turn(
+        [InternalMessage.user("buy the laptop")],
+        tools=[{"type": "function", "function": {"name": "search_prices", "parameters": {}}}],
+    )
     # The intercepted todo ran (the loop keeps looping on tool
     # results until the budget ends); the advisor was never asked,
     # so no intent decision was recorded.

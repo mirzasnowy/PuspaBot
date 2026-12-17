@@ -67,6 +67,74 @@ DIST_DIR = BASE_DIR / "apps" / "pwa" / "dist"
 BOOTSTRAP_MARKER = "<!--PUSPA_BOOTSTRAP-->"
 
 
+#: Hard request-body ceiling for every route (32 MiB).
+MAX_REQUEST_BODY_BYTES = 32 * 1024 * 1024
+
+
+class _BodyCapMiddleware:
+    """Pure-ASGI body cap that counts streamed bytes, not headers.
+
+    The old check trusted ``Content-Length`` only, so a chunked
+    33 MiB body (no length header) was read in full. This reads the
+    body chunk by chunk before routing, aborting with 413 the
+    moment the running total passes the cap, then replays the
+    buffered body downstream. Memory is therefore bounded by the
+    cap regardless of transfer encoding.
+    """
+
+    def __init__(self, app, max_bytes=MAX_REQUEST_BODY_BYTES):
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http" or scope.get("method") not in (
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE",
+        ):
+            await self.app(scope, receive, send)
+            return
+        chunks: list[bytes] = []
+        total = 0
+        while True:
+            message = await receive()
+            if message.get("type") == "http.disconnect":
+                return
+            if message.get("type") != "http.request":
+                continue
+            chunk = message.get("body") or b""
+            total += len(chunk)
+            if total > self.max_bytes:
+                body = json.dumps({"error": "Ukuran permintaan melebihi batas 32 MB."}).encode()
+                await send(
+                    {
+                        "type": "http.response.start",
+                        "status": 413,
+                        "headers": [
+                            (b"content-type", b"application/json"),
+                            (b"content-length", str(len(body)).encode()),
+                        ],
+                    }
+                )
+                await send({"type": "http.response.body", "body": body})
+                return
+            chunks.append(chunk)
+            if not message.get("more_body"):
+                break
+        buffered = b"".join(chunks)
+        sent = False
+
+        async def replay():
+            nonlocal sent
+            if not sent:
+                sent = True
+                return {"type": "http.request", "body": buffered, "more_body": False}
+            return await receive()
+
+        await self.app(scope, replay, send)
+
+
 def _jinja(template_dir=None):
     return Environment(loader=FileSystemLoader(str(template_dir or TEMPLATE_DIR)), autoescape=True)
 
@@ -618,8 +686,12 @@ def create_app(
             origin = request.headers.get("origin", "")
             fetch_site = request.headers.get("sec-fetch-site", "").lower()
             origin_host = urlparse(origin).netloc if origin else ""
-            if (origin_host and origin_host != request.headers.get("host", "")) or (
-                fetch_site in ("cross-site", "same-site")
+            # Origin present but unparsable / "null" (sandboxed or
+            # file origin) is cross-origin by definition: reject.
+            if (
+                (origin and not origin_host)
+                or (origin_host and origin_host != request.headers.get("host", ""))
+                or (fetch_site in ("cross-site", "same-site"))
             ):
                 return JSONResponse(
                     {"error": "Permintaan lintas situs ditolak (CSRF)."},
@@ -688,8 +760,8 @@ def create_app(
             facts = service.list_facts(user_id, status="active", limit=50)["facts"]
             rows = [
                 {
-                    "category": f.get("category") or f.get("key") or "Fakta",
-                    "text": f.get("text") or f.get("content") or "",
+                    "category": str(f.get("category") or f.get("key") or "Fakta")[:120],
+                    "text": str(f.get("text") or f.get("content") or "")[:2000],
                 }
                 for f in facts
                 if f.get("text") or f.get("content")
@@ -777,6 +849,63 @@ def create_app(
                 break
         return [{"role": "system", "content": system}, *reversed(selected)]
 
+    _MODEL_MESSAGES_CHAR_CAP = 24000
+    _TOOL_RESULT_CHAR_CAP = 6000
+
+    def _message_chars(message) -> int:
+        content = message.get("content")
+        if isinstance(content, str):
+            total = len(content)
+        elif isinstance(content, list):
+            # Image data URLs count flat: the bytes are not text
+            # context and must not evict the conversation.
+            total = sum(
+                len(str(part.get("text") or "")) if part.get("type") == "text" else 1000
+                for part in content
+                if isinstance(part, dict)
+            )
+        else:
+            total = 0
+        calls = message.get("tool_calls")
+        if calls:
+            total += len(json.dumps(calls, ensure_ascii=False, default=str))
+        return total
+
+    def _cap_model_messages(messages: list[dict]) -> list[dict]:
+        """Enforce the 24k total cap AFTER tool results are appended.
+
+        Tool results are truncated first (they are the unbounded
+        input), then the oldest non-system messages are dropped.
+        The system block and the newest message always survive.
+        """
+        messages = [dict(m) for m in messages]
+        for message in messages:
+            if (
+                message.get("role") == "tool"
+                and isinstance(message.get("content"), str)
+                and len(message["content"]) > _TOOL_RESULT_CHAR_CAP
+            ):
+                message["content"] = (
+                    message["content"][:_TOOL_RESULT_CHAR_CAP] + "\n[tool result truncated]"
+                )
+        while sum(_message_chars(m) for m in messages) > _MODEL_MESSAGES_CHAR_CAP:
+            tool_msgs = [m for m in messages if m.get("role") == "tool" and m.get("content")]
+            if tool_msgs:
+                longest = max(tool_msgs, key=_message_chars)
+                excess = sum(_message_chars(m) for m in messages) - _MODEL_MESSAGES_CHAR_CAP
+                keep = max(0, len(longest["content"]) - excess - 24)
+                longest["content"] = longest["content"][:keep] + "\n[tool result truncated]"
+                continue
+            droppable = [
+                i
+                for i, m in enumerate(messages)
+                if m.get("role") != "system" and i != len(messages) - 1
+            ]
+            if not droppable:
+                break
+            messages.pop(droppable[0])
+        return messages
+
     _MEMORY_RECALL_TOOL = {
         "type": "function",
         "function": {
@@ -803,6 +932,13 @@ def create_app(
         if not isinstance(query, str) or not 1 <= len(query.strip()) <= 500:
             return {"ok": False, "error": "query must be 1-500 characters"}
         facts = _memory_facts(user_id, query=query.strip())
+        facts = [
+            {
+                "category": str(f.get("category") or "")[:120],
+                "text": str(f.get("text") or "")[:2000],
+            }
+            for f in facts[:5]
+        ]
         return {"ok": True, "facts": facts}
 
     def _register_approval_card(card: dict, user_id=None) -> None:
@@ -953,6 +1089,70 @@ def create_app(
         status("memanggil_model")
         history = _chat_history(user_id)
         messages = _build_model_messages(user_id, history)
+        # Gambar lampiran giliran ini WAJIB sampai ke model sebagai
+        # image block (OpenAI image_url; jalur Anthropic menerjemahkan
+        # data URL), atau ditolak jujur sebelum model dipanggil.
+        # Tidak pernah drop diam-diam lalu model menjawab seolah melihat.
+        image_attachments = [
+            a for a in (attachments or []) if isinstance(a, dict) and a.get("kind") == "image"
+        ]
+        if image_attachments:
+            image_parts = []
+            unreadable = False
+            for attachment in image_attachments[:5]:
+                try:
+                    stored = app.state.attachment_store.get(
+                        user_id, str(attachment.get("id") or "")
+                    )
+                    if stored is None:
+                        unreadable = True
+                        break
+                    source = app.state.attachment_store.image_source(stored)
+                except Exception:
+                    unreadable = True
+                    break
+                if source.get("type") == "url":
+                    url = str(source.get("url") or "")
+                else:
+                    url = (
+                        f"data:{source.get('media_type') or 'image/png'};base64,"
+                        f"{source.get('data') or ''}"
+                    )
+                if not url or url.endswith("base64,"):
+                    unreadable = True
+                    break
+                image_parts.append({"type": "image_url", "image_url": {"url": url}})
+            if unreadable or not image_parts:
+                reply = _persist_message(
+                    user_id,
+                    "puspa",
+                    "Gambar yang kamu kirim tidak bisa saya baca, jadi saya "
+                    "tidak mengirimnya ke model. Coba kirim ulang gambarnya.",
+                    {"demo": False, "simulated": False, "image_unreadable": True},
+                )
+                status("gagal")
+                return {
+                    "ok": False,
+                    "error": "image_unreadable",
+                    "message": user_message,
+                    "reply": reply,
+                    "demo": False,
+                    "simulated": False,
+                }
+            for message in reversed(messages):
+                if message.get("role") == "user":
+                    text_content = message.get("content")
+                    parts = (
+                        [{"type": "text", "text": text_content}]
+                        if isinstance(text_content, str) and text_content
+                        else list(text_content)
+                        if isinstance(text_content, list)
+                        else []
+                    )
+                    message["content"] = [*parts, *image_parts]
+                    break
+            else:
+                messages.append({"role": "user", "content": image_parts})
 
         def call_model_once(current_messages, tools):
             if streaming and kind in ("byok", "local"):
@@ -993,6 +1193,7 @@ def create_app(
             # executed from chat.
             result = None
             for _iteration in range(3):
+                messages = _cap_model_messages(messages)
                 result = call_model_once(messages, [_MEMORY_RECALL_TOOL])
                 calls = result.get("tool_calls") or []
                 if not calls or any(call.get("name") != "memory_recall" for call in calls):
@@ -1047,7 +1248,7 @@ def create_app(
                     *tool_messages,
                 ]
             else:
-                result = call_model_once(messages, None)
+                result = call_model_once(_cap_model_messages(messages), None)
         except KeyError:
             # Hosted tanpa key server: keadaan tanpa-key yang jujur.
             reply = _persist_message(
@@ -2327,6 +2528,18 @@ def create_app(
                 text = str(body.get("text") or "")
         else:
             form = await request.form()
+            # Jalur stream teks-saja: berkas/gambar tidak boleh drop
+            # diam-diam. Tolak jujur; lampiran lewat POST /api/chat.
+            if form.get("files") or form.get("file"):
+                return JSONResponse(
+                    {
+                        "error": (
+                            "Lampiran belum bisa lewat chat streaming. "
+                            "Kirim gambar/berkas lewat chat biasa."
+                        )
+                    },
+                    status_code=400,
+                )
             text = str(form.get("text") or "")
         if not text.strip():
             return JSONResponse(
@@ -3308,6 +3521,7 @@ def create_app(
     # -- end G28 ---------------------------------------------------------
     _register_shell_routes(app, need_user)
 
+    app.add_middleware(_BodyCapMiddleware)
     return app
 
 

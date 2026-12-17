@@ -285,7 +285,37 @@ def find_user_by_email(email, dsn=None):
     return str(row["id"]) if row else None
 
 
-def create_google_user(email, dsn=None):
+def bind_google_sub(user_id, sub, dsn=None):
+    """Ikat ``sub`` Google ke user; tolak bila sudah terikat ke lain.
+
+    ``sub`` adalah identitas stabil akun Google (email bisa berubah /
+    dipakai ulang). Login pertama mengikatnya; login berikutnya wajib
+    sub yang sama. Raise OAuthError bila sub milik user lain atau
+    user ini sudah terikat ke sub berbeda.
+    """
+    with _connect(dsn) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT id, google_sub FROM users WHERE id = %s", (str(user_id),))
+            row = cur.fetchone()
+            if row is None:
+                raise OAuthError("pengguna tidak ditemukan")
+            current = row.get("google_sub")
+            if current:
+                if current != sub:
+                    raise OAuthError("akun Google ini tidak cocok dengan pengguna terdaftar")
+                return
+            cur.execute("SELECT id FROM users WHERE google_sub = %s", (sub,))
+            other = cur.fetchone()
+            if other is not None and str(other["id"]) != str(user_id):
+                raise OAuthError("akun Google ini sudah terikat ke pengguna lain")
+            cur.execute(
+                "UPDATE users SET google_sub = %s WHERE id = %s AND google_sub IS NULL",
+                (sub, str(user_id)),
+            )
+        conn.commit()
+
+
+def create_google_user(email, dsn=None, google_sub=None):
     """Buat pengguna Google-only (hash kata sandi acak tak diketahui).
 
     Kembalikan user_id. Raise ValueError kalau email sudah terdaftar.
@@ -306,8 +336,9 @@ def create_google_user(email, dsn=None):
         with conn.cursor() as cur:
             try:
                 cur.execute(
-                    "INSERT INTO users (email, password_hash) VALUES (%s, %s) RETURNING id",
-                    (email_n, password_hash),
+                    "INSERT INTO users (email, password_hash, google_sub) "
+                    "VALUES (%s, %s, %s) RETURNING id",
+                    (email_n, password_hash, google_sub),
                 )
             except pg_errors.UniqueViolation as exc:
                 raise ValueError(f"email sudah terdaftar: {email_n}") from exc
@@ -346,6 +377,15 @@ def complete_google_login(
     email = payload.get("email")
     if not email:
         raise OAuthError("id_token tidak memuat email")
+    # P0: email belum terverifikasi tidak boleh jadi identitas login.
+    # Google menandai email_verified=true hanya bila alamat terbukti
+    # milik akun itu; tanpa cek ini, akun dengan email allowlist yang
+    # belum terverifikasi bisa masuk sebagai pemilik.
+    if payload.get("email_verified") is not True:
+        raise OAuthError("email Google belum terverifikasi")
+    sub = payload.get("sub")
+    if not isinstance(sub, str) or not sub.strip():
+        raise OAuthError("id_token tidak memuat sub")
     # Gate pemilik (P0 18 Dec 2026): instance privat hanya untuk
     # pemiliknya. Email baru TIDAK pernah auto-provision kecuali
     # terdaftar di PUSPA_GOOGLE_ALLOWED_EMAILS; bila allowlist
@@ -368,8 +408,10 @@ def complete_google_login(
                 "pemilik harus mendaftarkannya dulu "
                 "(PUSPA_GOOGLE_ALLOWED_EMAILS)"
             )
-        user_id = create_google_user(email, dsn=dsn)
+        user_id = create_google_user(email, dsn=dsn, google_sub=sub)
         new = True
+    else:
+        bind_google_sub(user_id, sub, dsn=dsn)
     store_tokens(user_id, tokens, dsn=dsn)
     session_token = create_session(user_id, device_label, dsn=dsn)
     return {

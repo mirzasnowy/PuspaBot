@@ -397,6 +397,14 @@ class TurnLoop(TurnFinishMixin):
                         tool_call=tool_call,
                         budget=budget,
                     )
+        # P0 offered-tools: no explicit tools and no catalog means
+        # the model was offered NOTHING. Passing None through used
+        # to mean "unrestricted", so a hallucinated tool call (or a
+        # default intercepted write) dispatched anyway. Normalize
+        # to the empty offered set; callers that want tools pass
+        # schemas explicitly or wire a catalog.
+        if tools is None:
+            tools = []
         return self._run_turn_inner(
             messages,
             user_id=user_id,
@@ -864,9 +872,10 @@ class TurnLoop(TurnFinishMixin):
         Even at ``do_silently`` a conflicted action is surfaced.
         """
         registry = tool_call if tool_call is not None else self.tool_call
-        offered_names: set[str] | None = None
+        # None means nothing was offered (see _run_turn_impl), never
+        # "unrestricted": intercepted tools also only run when offered.
+        offered_names: set[str] = set()
         if offered_tools is not None:
-            offered_names = set()
             for schema in offered_tools:
                 if not isinstance(schema, dict):
                     continue
@@ -882,7 +891,7 @@ class TurnLoop(TurnFinishMixin):
             name = call.get("name", "")
             arguments = call.get("arguments") or {}
             call_id = call.get("id") or ""
-            if offered_names is not None and name not in offered_names:
+            if name not in offered_names:
                 self._record(
                     "tool_not_offered",
                     {"agent_id": agent_id, "task_id": task_id, "tool": name},
@@ -896,7 +905,7 @@ class TurnLoop(TurnFinishMixin):
                 )
                 continue
             if not _is_intercepted_read_only(name, arguments):
-                self._check_takeover_hold(agent_id)
+                self._check_takeover_hold(agent_id, for_write=True)
             intercepted = self.intercepts.try_intercept(name, arguments, task_id=task_id)
             if intercepted is not None:
                 self._record(
@@ -961,7 +970,11 @@ class TurnLoop(TurnFinishMixin):
             if registry is not None:
                 # Re-check immediately before registry dispatch in
                 # case a hold landed during advisor/dial checks.
-                self._check_takeover_hold(agent_id)
+                # Registry tools are treated as writes unless proven
+                # read-only above, so a hold-signal error fails closed.
+                self._check_takeover_hold(
+                    agent_id, for_write=not _is_intercepted_read_only(name, arguments)
+                )
                 # The conflict gate (K13): last check before the call runs, after the dial.
                 if self.conflict_gate is not None:
                     conflict_decision, event, message = apply_conflict_gate(
@@ -1050,27 +1063,38 @@ class TurnLoop(TurnFinishMixin):
         except Exception:
             return None
 
-    def _check_takeover_hold(self, agent_id: str) -> None:
+    def _check_takeover_hold(self, agent_id: str, *, for_write: bool = False) -> None:
         """Raise :class:`TurnInterrupted` when the agent is held (P-09).
 
-        Called before every model call and every registry tool
-        call. No hold callable wired in means no hold: the loop
-        behaves exactly as before. A hold check that fails fails
-        open (the narrowed failure modes are a database error
-        from the store and a bad agent id or callable) — a broken
-        signal must never block the turn, like the advisor and
-        the dial above.
+        Called before every model call and every tool call. No hold
+        callable wired in means no hold. A hold check that ERRORS
+        fails closed for writes (``for_write=True``): if we cannot
+        prove the user has not taken over, a mutating tool must not
+        run. For the model call / read-only tools it still fails
+        open, so a broken signal does not brick plain conversation.
         """
         if self.takeover_hold is None:
             return
         try:
             held = bool(self.takeover_hold(agent_id))
-        except (AttributeError, TypeError, ValueError, OSError):
+        except (AttributeError, TypeError, ValueError, OSError) as exc:
+            if for_write:
+                raise TurnInterrupted(
+                    "turn held: takeover state could not be verified "
+                    f"({type(exc).__name__}); write tools are paused "
+                    "until the hold check recovers"
+                ) from exc
             return
-        except PsycopgError:
+        except PsycopgError as exc:
             # PsycopgError is a (sqlite, psycopg) tuple alias: it
             # cannot sit inside another except tuple, so it gets
-            # its own clause with the same fail-open body.
+            # its own clause with the same body.
+            if for_write:
+                raise TurnInterrupted(
+                    "turn held: takeover state could not be verified "
+                    f"({type(exc).__name__}); write tools are paused "
+                    "until the hold check recovers"
+                ) from exc
             return
         if held:
             raise TurnInterrupted(
