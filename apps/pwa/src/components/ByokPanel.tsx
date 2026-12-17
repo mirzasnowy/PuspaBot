@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getModelSettings, saveByokKey, saveModelSettings } from "../api/client";
+import { ApiError, getModelSettings, saveByokKey, saveModelSettings } from "../api/client";
 import { testByokConnection, type ConnectionState } from "../api/demo";
 import type { DeploymentGate } from "../api/bootstrap";
 import { translate, useLanguage } from "../state/language";
@@ -32,7 +32,8 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
   const [model, setModel] = useState(PROVIDERS[0].model);
   const [apiFormat, setApiFormat] = useState<ApiFormat>(PROVIDERS[0].apiFormat);
   const [key, setKey] = useState("");
-  const [hasKey, setHasKey] = useState(false);
+  const [keyProvider, setKeyProvider] = useState("");
+  const hasKey = keyProvider === provider;
   const [state, setState] = useState<ConnectionState>("idle");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
@@ -42,11 +43,13 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
     getModelSettings()
       .then((settings) => {
         if (cancelled) return;
-        setHasKey(settings.has_byok_key);
-        if (settings.provider) setProvider(settings.provider);
-        if (settings.base_url) setBaseUrl(settings.base_url);
-        if (settings.model) setModel(settings.model);
-        if (settings.api_format) setApiFormat(settings.api_format as ApiFormat);
+        const savedProvider = settings.provider || "groq";
+        const preset = PROVIDERS.find((item) => item.id === savedProvider);
+        setProvider(savedProvider);
+        setBaseUrl(settings.base_url ?? preset?.baseUrl ?? "");
+        setModel(settings.model ?? preset?.model ?? "");
+        setApiFormat((settings.api_format as ApiFormat | undefined) ?? preset?.apiFormat ?? "openai_chat");
+        setKeyProvider(settings.has_byok_key ? savedProvider : "");
       })
       .catch(() => {
         // Belum masuk / server belum siap: panel tetap bisa diisi,
@@ -69,12 +72,27 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
     setMessage("");
   }
 
-  async function onTest() {
+  function validateForm(): boolean {
+    if (!baseUrl.trim()) {
+      setState("invalid");
+      setMessage("Isi Base URL dulu.");
+      return false;
+    }
+    if (!model.trim()) {
+      setState("invalid");
+      setMessage("Isi nama model dulu.");
+      return false;
+    }
     if (!key.trim() && !hasKey) {
       setState("invalid");
-      setMessage(t("ui.ai.key_first", "Isi kunci AI dulu."));
-      return;
+      setMessage(t("ui.ai.key_first", "Isi API key dulu."));
+      return false;
     }
+    return true;
+  }
+
+  async function onTest() {
+    if (!validateForm()) return;
     setState("testing");
     setMessage("");
     const result = await testByokConnection({
@@ -92,11 +110,7 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
     setSaving(true);
     setMessage("");
     try {
-      if (!key.trim() && !hasKey) {
-        setState("invalid");
-        setMessage(t("ui.ai.key_first", "Isi API key dulu."));
-        return;
-      }
+      if (!validateForm()) return;
       await saveModelSettings({
         source: "byok",
         provider,
@@ -107,12 +121,12 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
       if (key.trim()) {
         await saveByokKey(provider, key.trim());
         setKey("");
-        setHasKey(true);
+        setKeyProvider(provider);
       }
       setMessage(t("ui.ai.key_saved", "Kunci tersimpan aman."));
     } catch (err) {
       setState("error");
-setMessage(t("ui.ai.save_failed", "Gagal menyimpan kunci."));
+setMessage(err instanceof ApiError && err.message ? err.message : t("ui.ai.save_failed", "Gagal menyimpan kunci."));
     } finally {
       setSaving(false);
     }
@@ -152,7 +166,7 @@ setMessage(t("ui.ai.save_failed", "Gagal menyimpan kunci."));
           <input
             type="text"
             value={model}
-            placeholder={t("ui.ai.model_placeholder2", "Kosongkan untuk bawaan")}
+            placeholder="Nama model"
             onChange={(e) => setModel(e.target.value)}
           />
         </label>

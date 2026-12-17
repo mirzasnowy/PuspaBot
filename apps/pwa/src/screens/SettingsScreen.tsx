@@ -303,6 +303,9 @@ export function SettingsScreen({ bootstrap }: { bootstrap?: PuspaBootstrap } = {
         base_url: draft.base_url,
         model: draft.model,
         provider: draft.provider,
+        api_format: draft.api_format,
+        auth_header: draft.auth_header,
+        auth_scheme: draft.auth_scheme,
       });
       setModelSettings(saved);
       setModelStatus(t("ui.settings.saved_model", "Pilihan AI tersimpan."));
