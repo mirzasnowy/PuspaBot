@@ -1045,11 +1045,11 @@ def create_app(
 
         # Tanpa model siap: replay berlabel untuk 3 intent demo, selain
         # itu jawaban jujur pasang-key-dulu. Tidak pernah pura-pura model.
-        if intent == "bills" or not ready:
-            if intent and (intent == "bills" or app.state.demo_mode or demo_user):
+        if intent in ("price", "bills") or not ready:
+            if intent and (intent in ("price", "bills") or app.state.demo_mode or demo_user):
                 status("memeriksa")
                 if intent == "price":
-                    replay = demo_backend.price_replay(locale)
+                    replay = demo_backend.price_replay(locale, text)
                 elif intent == "bills":
                     replay = demo_backend.bills_replay(locale, text)
                 else:

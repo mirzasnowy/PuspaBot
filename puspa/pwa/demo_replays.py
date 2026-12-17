@@ -83,9 +83,11 @@ def unavailable_reply(intent: str, locale: str | None = None) -> dict:
     }
 
 
-def price_replay(locale: str | None = None) -> dict:
-    """Compatibility name; returns an honest unavailable reply."""
-    return unavailable_reply("price", locale)
+def price_replay(locale: str | None = None, text: str = "") -> dict:
+    """Live marketplace price flow; never sample prices."""
+    from puspa.connectors.prices import price_reply
+
+    return price_reply(text, locale)
 
 
 def bills_replay(locale: str | None = None, text: str = "") -> dict:

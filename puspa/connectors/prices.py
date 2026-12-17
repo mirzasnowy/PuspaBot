@@ -1,0 +1,396 @@
+"""Live Indonesian marketplace price search. No sample data.
+
+Sources, in order:
+1. Zapi free-tier API (Tokopedia/Shopee/Blibli) when
+   ``PUSPA_ZAPI_API_KEY`` is set. Free tier: 600 Zap/month, no card.
+2. Direct public marketplace endpoints (Tokopedia GraphQL search,
+   Shopee search API, Blibli search backend). These are the same
+   endpoints the public websites call; a marketplace may refuse a
+   server IP, in which case that source is reported unavailable.
+
+Every offer carries the marketplace link and the capture timestamp.
+Shipping is only claimed when the source says free shipping;
+otherwise ``shipping_rp``/``total_rp`` stay ``None`` instead of
+inventing a total.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import urllib.parse
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
+
+ZAPI_KEY_ENV = "PUSPA_ZAPI_API_KEY"
+_UA = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+)
+_STOP = {
+    "bandingkan",
+    "harga",
+    "cek",
+    "compare",
+    "price",
+    "prices",
+    "for",
+    "tolong",
+    "cari",
+    "carikan",
+    "di",
+    "tokopedia",
+    "shopee",
+    "blibli",
+    "tws",
+    "earbuds",
+    "the",
+    "a",
+    "an",
+}
+
+
+def extract_query(text: str) -> str:
+    cleaned = re.sub(r"[^\w\s.-]", " ", text or "")
+    words = [w for w in cleaned.split() if w.lower() not in _STOP]
+    query = " ".join(words).strip()
+    return query or "Sony WF-1000XM5"
+
+
+def _now() -> str:
+    return datetime.now(UTC).astimezone().isoformat(timespec="seconds")
+
+
+def _get_json(url: str, headers: dict | None = None, timeout: int = 12):
+    req = urllib.request.Request(
+        url, headers={"User-Agent": _UA, "Accept": "application/json", **(headers or {})}
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8", "replace"))
+
+
+def _post_json(url: str, payload, headers: dict | None = None, timeout: int = 12):
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode(),
+        headers={
+            "User-Agent": _UA,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            **(headers or {}),
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8", "replace"))
+
+
+def _price_int(value) -> int | None:
+    if isinstance(value, (int, float)) and value > 0:
+        # Shopee encodes IDR x100000 in some payloads.
+        return int(value)
+    if isinstance(value, str):
+        digits = re.sub(r"\D", "", value)
+        if digits:
+            return int(digits)
+    return None
+
+
+def _relevant(query: str, title: str) -> bool:
+    tokens = [t.lower() for t in re.findall(r"[a-z0-9]+", query) if len(t) > 1]
+    hay = title.lower()
+    model = [t for t in tokens if any(ch.isdigit() for ch in t)]
+    if model:
+        return all(t in hay.replace("-", "").replace(" ", "") or t in hay for t in model)
+    return any(t in hay for t in tokens)
+
+
+def _offer(source, title, price, url, shop=None, free_shipping=False, captured=None):
+    if not title or not price or not url:
+        return None
+    shipping = 0 if free_shipping else None
+    return {
+        "source": source,
+        "title": str(title)[:180],
+        "seller": shop,
+        "price_rp": int(price),
+        "shipping_rp": shipping,
+        "total_rp": int(price) if shipping == 0 else None,
+        "url": url,
+        "source_url": url,
+        "captured_at": captured or _now(),
+        "verdict": "verified",
+        "note": None if shipping == 0 else "Ongkir belum diketahui; total belum pasti.",
+    }
+
+
+def parse_zapi(source: str, body: dict, query: str) -> list[dict]:
+    data = body.get("data") if isinstance(body, dict) else None
+    items = []
+    if isinstance(data, dict):
+        items = data.get("items") or data.get("products") or data.get("results") or []
+    elif isinstance(data, list):
+        items = data
+    captured = body.get("timestamp") if isinstance(body, dict) else None
+    offers = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        title = item.get("name") or item.get("title")
+        price = _price_int(item.get("price"))
+        if price and price > 100_000_000:
+            price = price // 100000
+        shop = item.get("shop") if isinstance(item.get("shop"), dict) else {}
+        offer = _offer(
+            source,
+            title,
+            price,
+            item.get("url") or item.get("link"),
+            shop.get("name") or item.get("shopName"),
+            bool(item.get("freeShipping") or item.get("free_shipping")),
+            captured,
+        )
+        if offer and _relevant(query, offer["title"]):
+            offers.append(offer)
+    return offers
+
+
+def fetch_zapi(source: str, query: str, api_key: str) -> list[dict]:
+    slug = source.lower()
+    url = f"https://api.zapi.ink/v1/marketplace:{slug}/search?" + urllib.parse.urlencode(
+        {"query": query, "count": 10, "sort": "cheapest"}
+    )
+    body = _get_json(url, {"x-api-key": api_key}, timeout=25)
+    return parse_zapi(source, body, query)
+
+
+def parse_tokopedia(body, query: str) -> list[dict]:
+    rows = body if isinstance(body, list) else [body]
+    offers = []
+    for row in rows:
+        products = (
+            (((row or {}).get("data") or {}).get("searchProductV5") or {}).get("data") or {}
+        ).get("products") or []
+        for p in products:
+            price = _price_int((p.get("price") or {}).get("number"))
+            shop = p.get("shop") or {}
+            offer = _offer(
+                "Tokopedia",
+                p.get("name"),
+                price,
+                p.get("url"),
+                shop.get("name"),
+                bool(p.get("freeShipping")),
+            )
+            if offer and _relevant(query, offer["title"]):
+                offers.append(offer)
+    return offers
+
+
+def fetch_tokopedia(query: str) -> list[dict]:
+    params = urllib.parse.urlencode(
+        {
+            "device": "desktop",
+            "l_name": "sre",
+            "ob": "3",
+            "page": "1",
+            "q": query,
+            "rows": "20",
+            "safe_search": "false",
+            "source": "search",
+            "st": "product",
+            "start": "0",
+        }
+    )
+    gql = (
+        "query SearchProductV5Query($params: String!) { searchProductV5(params: $params) "
+        "{ data { products { id name url price { text number } shop { name city } "
+        "rating freeShipping { url } } } } }"
+    )
+    body = _post_json(
+        "https://gql.tokopedia.com/graphql/SearchProductV5Query",
+        [{"operationName": "SearchProductV5Query", "variables": {"params": params}, "query": gql}],
+        {"x-source": "tokopedia-lite", "x-tkpd-lite-service": "zeus", "x-device": "desktop-0.0"},
+        timeout=15,
+    )
+    return parse_tokopedia(body, query)
+
+
+def parse_shopee(body: dict, query: str) -> list[dict]:
+    offers = []
+    for row in (body or {}).get("items") or []:
+        item = row.get("item_basic") or row
+        price = _price_int(item.get("price_min") or item.get("price"))
+        if price and price > 100_000_000:
+            price = price // 100000
+        shopid, itemid = item.get("shopid"), item.get("itemid")
+        url = f"https://shopee.co.id/product/{shopid}/{itemid}" if shopid and itemid else None
+        offer = _offer(
+            "Shopee",
+            item.get("name"),
+            price,
+            url,
+            item.get("shop_name"),
+            bool(item.get("show_free_shipping")),
+        )
+        if offer and _relevant(query, offer["title"]):
+            offers.append(offer)
+    return offers
+
+
+def fetch_shopee(query: str) -> list[dict]:
+    url = "https://shopee.co.id/api/v4/search/search_items?" + urllib.parse.urlencode(
+        {
+            "by": "price",
+            "keyword": query,
+            "limit": "20",
+            "newest": "0",
+            "order": "asc",
+            "page_type": "search",
+            "scenario": "PAGE_GLOBAL_SEARCH",
+            "version": "2",
+        }
+    )
+    return parse_shopee(_get_json(url, timeout=15), query)
+
+
+def parse_blibli(body: dict, query: str) -> list[dict]:
+    data = (body or {}).get("data") or {}
+    products = data.get("products") or data.get("items") or []
+    offers = []
+    for p in products:
+        price = _price_int(
+            p.get("price", {}).get("offerPrice")
+            if isinstance(p.get("price"), dict)
+            else p.get("price")
+        )
+        url = p.get("url") or p.get("productUrl")
+        if url and url.startswith("/"):
+            url = "https://www.blibli.com" + url
+        offer = _offer(
+            "Blibli",
+            p.get("name") or p.get("productName"),
+            price,
+            url,
+            p.get("merchantName") or p.get("shopName"),
+            bool(p.get("freeShipping")),
+        )
+        if offer and _relevant(query, offer["title"]):
+            offers.append(offer)
+    return offers
+
+
+def fetch_blibli(query: str) -> list[dict]:
+    url = "https://www.blibli.com/backend/search/products?" + urllib.parse.urlencode(
+        {
+            "searchTerm": query,
+            "start": "0",
+            "itemPerPage": "20",
+            "channelId": "web",
+            "showFacet": "false",
+            "sort": "3",
+        }
+    )
+    return parse_blibli(_get_json(url, {"Referer": "https://www.blibli.com/"}, timeout=15), query)
+
+
+_DIRECT = {
+    "Tokopedia": fetch_tokopedia,
+    "Shopee": fetch_shopee,
+    "Blibli": fetch_blibli,
+}
+
+
+def search_prices(query: str, environ=None) -> tuple[list[dict], dict]:
+    """Cheapest real offer per marketplace plus per-source status."""
+    env = os.environ if environ is None else environ
+    api_key = str(env.get(ZAPI_KEY_ENV, "")).strip()
+
+    def one(source: str):
+        errors = []
+        if api_key:
+            try:
+                offers = fetch_zapi(source, query, api_key)
+                if offers:
+                    return source, offers, "zapi"
+            except Exception as exc:  # provider refused; try direct
+                errors.append(f"zapi:{type(exc).__name__}")
+        try:
+            offers = _DIRECT[source](query)
+            if offers:
+                return source, offers, "direct"
+            errors.append("direct:empty")
+        except Exception as exc:
+            errors.append(f"direct:{type(exc).__name__}")
+        return source, [], ";".join(errors) or "unavailable"
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = list(pool.map(one, ["Tokopedia", "Shopee", "Blibli"]))
+    offers, status = [], {}
+    for source, found, how in results:
+        status[source] = how
+        if found:
+            offers.append(min(found, key=lambda o: o["price_rp"]))
+    offers.sort(key=lambda o: o["price_rp"])
+    return offers, status
+
+
+def _rp(amount: int) -> str:
+    return "Rp" + f"{amount:,}".replace(",", ".")
+
+
+def price_reply(text: str, locale: str | None = None, environ=None) -> dict:
+    en = isinstance(locale, str) and locale.strip().lower() == "en"
+    query = extract_query(text)
+    offers, status = search_prices(query, environ=environ)
+    base = {"intent": "price", "locale": "en" if en else "id", "approval": None}
+    if not offers:
+        reply = (
+            f"I could not fetch a live price for {query} from Tokopedia, "
+            "Shopee, or Blibli just now. I will not invent one. "
+            "Try again in a moment."
+            if en
+            else f"Harga live {query} belum bisa diambil dari Tokopedia, "
+            "Shopee, atau Blibli saat ini. Saya tidak akan mengarang. "
+            "Coba lagi sebentar."
+        )
+        return {
+            **base,
+            "reply": reply,
+            "data": {
+                "available": False,
+                "memory_facts": [],
+                "query": query,
+                "offers": [],
+                "sources": status,
+                "captured_at": _now(),
+            },
+        }
+    lines = [
+        f"{o['source']} {_rp(o['price_rp'])}"
+        + (" (gratis ongkir)" if o["shipping_rp"] == 0 else " (ongkir belum diketahui)")
+        for o in offers
+    ]
+    reply = (
+        f"Live prices for {query}, captured just now: "
+        + "; ".join(lines)
+        + ". Open a card for the marketplace link. Nothing is bought automatically."
+        if en
+        else f"Harga live {query}, diambil barusan: "
+        + "; ".join(lines)
+        + ". Buka kartu untuk link tokonya. Tidak ada pembelian otomatis."
+    )
+    return {
+        **base,
+        "reply": reply,
+        "data": {
+            "available": True,
+            "memory_facts": [],
+            "query": query,
+            "offers": offers,
+            "sources": status,
+            "captured_at": _now(),
+        },
+    }
