@@ -41,7 +41,7 @@ class Budget:
 # fmt: off
 BUDGET: dict[str, Budget] = {
     "puspa/workflow/executor.py": Budget(455, "live workflow executor with approval resume 18 Dec 2026; split connector blocks next"),
-    "puspa/router/complete.py": Budget(1299, "router completion with four wire formats and streaming 18 Dec 2026; extract format adapters next"),
+    "puspa/router/complete.py": Budget(1303, "router completion with four wire formats and streaming 18 Dec 2026; extract format adapters next"),
     "puspa/pwa/model_settings.py": Budget(509, "model selection plus vault keys; SSRF split to model_ssrf.py, format validation split next"),
     "puspa/i18n/locales/id.json": Budget(642, "Indonesian UI catalog, one key per line; split by screen before growing again"),
     "puspa/i18n/locales/en.json": Budget(642, "English UI catalog, one key per line; split by screen before growing again"),

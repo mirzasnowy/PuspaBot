@@ -49,7 +49,6 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from puspa.db import Error as PsycopgError
 from puspa.observability import metrics as observability_metrics
 from puspa.observability import tracing as observability_tracing
 from puspa.router.fallback import AllTiersFailed, ProviderFailure
@@ -1077,18 +1076,7 @@ class TurnLoop(TurnFinishMixin):
             return
         try:
             held = bool(self.takeover_hold(agent_id))
-        except (AttributeError, TypeError, ValueError, OSError) as exc:
-            if for_write:
-                raise TurnInterrupted(
-                    "turn held: takeover state could not be verified "
-                    f"({type(exc).__name__}); write tools are paused "
-                    "until the hold check recovers"
-                ) from exc
-            return
-        except PsycopgError as exc:
-            # PsycopgError is a (sqlite, psycopg) tuple alias: it
-            # cannot sit inside another except tuple, so it gets
-            # its own clause with the same body.
+        except Exception as exc:
             if for_write:
                 raise TurnInterrupted(
                     "turn held: takeover state could not be verified "

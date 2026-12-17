@@ -351,6 +351,12 @@ def _embedded_ipv4(address):
         return address.teredo[1]
     if address in _ip.IPv6Network("64:ff9b::/96"):
         return _ip.IPv4Address(int(address) & 0xFFFFFFFF)
+    if address in _ip.IPv6Network("::ffff:0:0/96"):
+        # SIIT IPv4-translated form.
+        return _ip.IPv4Address(int(address) & 0xFFFFFFFF)
+    if address in _ip.IPv6Network("::/96") and int(address) > 1:
+        # Deprecated IPv4-compatible form (::a.b.c.d), except ::/::1.
+        return _ip.IPv4Address(int(address) & 0xFFFFFFFF)
     return None
 
 
