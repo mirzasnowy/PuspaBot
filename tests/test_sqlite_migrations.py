@@ -1,6 +1,6 @@
 """SQLite migration set tests (COW-10, D-SQLite-6).
 
-- All 45 SQLite migrations apply to a fresh file, and a second
+- All 47 SQLite migrations apply to a fresh file, and a second
   run is a no-op.
 - Drift: the SQLite set defines exactly the same tables and
   columns as the Postgres set (parsed from both sets' SQL, so
@@ -38,10 +38,10 @@ KEY_TABLES = {"users", "agents", "agent_meta", "events", "sessions", "vault"}
 def test_all_sqlite_migrations_apply(tmp_path):
     db_path = str(tmp_path / "migrations.db")
     applied = apply_migrations(db_path)
-    assert len(applied) == len(list_migrations(MIGRATIONS_DIR_SQLITE)) == 45
+    assert len(applied) == len(list_migrations(MIGRATIONS_DIR_SQLITE)) == 47
     assert apply_migrations(db_path) == []
     status = migration_status(db_path)
-    assert len(status) == 45
+    assert len(status) == 47
     assert all(row["applied"] for row in status)
     with _db_connect(db_path) as conn:
         tables = {
@@ -57,10 +57,10 @@ def test_all_sqlite_migrations_apply(tmp_path):
 def test_rollback_and_reapply_last_migration(tmp_path):
     db_path = str(tmp_path / "rollback.db")
     apply_migrations(db_path)
-    rolled_back = rollback_migrations(db_path, target="0044")
-    assert rolled_back == ["0045"]
-    assert "0045" in {row["version"] for row in migration_status(db_path) if not row["applied"]}
-    assert apply_migrations(db_path) == ["0045"]
+    rolled_back = rollback_migrations(db_path, target="0046")
+    assert rolled_back == ["0047"]
+    assert "0047" in {row["version"] for row in migration_status(db_path) if not row["applied"]}
+    assert apply_migrations(db_path) == ["0047"]
 
 
 # --- drift: SQLite set vs Postgres set (pure text parse) --------------------

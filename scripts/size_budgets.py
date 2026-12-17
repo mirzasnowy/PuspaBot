@@ -40,18 +40,17 @@ class Budget:
 # One entry per line: this is a data table, not code to wrap.
 # fmt: off
 BUDGET: dict[str, Budget] = {
-    "docs/openapi-pwa.yaml": Budget(3106, "the main PWA API contract: every route plus $ref stubs to split-out contracts; +61 for GET /api/chat/messages and POST /api/desktop/session (COW-10), chat/auth routes that belong here"),
+    "docs/openapi-pwa.yaml": Budget(2837, "the main PWA API contract: every route plus $ref stubs to split-out contracts; onboarding paths split to openapi-onboarding.yaml"),
     "puspa/router/provider_login.py": Budget(1692, "subscription-provider login for Grok, Copilot and Codex in one place: OAuth device flow, token storage and the login CLI; a new provider is a new login handler"),
     "apps/pwa/src/api/client.ts": Budget(1377, "the typed fetch wrapper for every PWA screen plus its type aliases; split per feature area when it grows again, keeping the aliases here"),
     "puspa/memory/importer.py": Budget(1289, "memory import from Kosmos archives, exports and plain files into the durable layers; a new source format gets its own importer module"),
     "puspa/computer/hands.py": Budget(1265, "desktop-hands core: snapshot, click, verify through the accessibility tree; backends and input live in their own modules, this is the loop only"),
-    "apps/pwa/src/screens/SettingsScreen.tsx": Budget(1252, "the Settings screen: model choice, provider keys, quota bars, persona and telemetry; +34 for the deployment-mode BYOK gate; a new settings area is its own section component"),
+    "apps/pwa/src/screens/SettingsScreen.tsx": Budget(1298, "Settings screen; +46 for custom API format/auth controls 18 Dec 2026, extract the model-format section before growing again"),
     "docs/reuse.md": Budget(1110, "the reuse audit: license plus scope notes per studied repo; grows by one entry per studied repo, old entries are archived, never deleted"),
     "puspa/world/model.py": Budget(1039, "the world model: prediction, planning and belief update in one module; the data holders already moved to beliefs.py and the causal path to causal.py"),
-    "puspa/turns/loop.py": Budget(944, "the turn loop: runner, model calls, tool calls and per-turn state in one place; +2 for the hold check, whose db-error alias needs its own except clause; the model-call step is the seam"),
+    "puspa/turns/loop.py": Budget(802, "the turn loop: runner, model calls, tool calls and per-turn state; result types in result.py, turn endings in finish.py"),
     "puspa/pwa/app.py": Budget(2557, "PWA app factory plus demo/showcase + private routes 17 Dec 2026 (guest demo, BYOK gate, approval, audit, owner auth) as create_app closures; next growth extracts a routes module first"),
-    "puspa/pwa/demo_backend.py": Budget(810, "demo/showcase backend 17 Dec 2026: guest users, chat/approval stores, labelled replays, audit chain, BYOK streaming; split replay/audit out before it grows again"),
-    "puspa/pwa/model_settings.py": Budget(426, "model choice + BYOK vault keys + SSRF guard (provider pin, public-https assert) in one settings module; a new provider area is its own module"),
+    "puspa/pwa/demo_backend.py": Budget(661, "demo/showcase backend: guest users, chat/approval stores, audit chain, BYOK streaming; labelled replays split to demo_replays.py"),
     "puspa/cli.py": Budget(821, "the console entry point: `puspa` and `puspa web` plus the command groups behind them; a new top-level command is its own module"),
     "NOTICE.md": Budget(812, "license attributions for reused work, one entry per work; it grows only when new reused work lands"),
     "puspa/computer/cli.py": Budget(810, "`puspa computer` command group: snapshot, click, verify and the visual-fallback commands; a new command is its own handler module"),
@@ -59,7 +58,7 @@ BUDGET: dict[str, Budget] = {
     "REUSE.md": Budget(795, "the reuse rules for studying other repos: what may be taken and how it is attributed; grows by one rule per decision"),
     "docs/split-public-private.md": Budget(765, "the public-private split design: the demarcation rule plus the file map; the live boundary is enforced by the ratchet, this record stays as written"),
     "puspa/memory/commit_turn.py": Budget(744, "write-through turn commit: ledger entry plus durable memory in one transaction; the per-layer writers are the seam if it grows again"),
-    "puspa/workflow/runner.py": Budget(744, "the workflow runner: every workflow step runs as a tracked task with evidence rendering; a new step kind is its own step module"),
+    "puspa/workflow/runner.py": Budget(730, "the workflow runner: every workflow step runs as a tracked task with evidence rendering; fixture executor split to fixture.py"),
     "puspa/computer/mcp.py": Budget(720, "the MCP tool definitions for desktop hands: every hands capability as one tool; a new capability is a new tool definition"),
     "puspa/memory/learning_loop.py": Budget(707, "the learning loop: experience recording, feedback, quarantine, holdout and skill activation in one module; the quarantine store is the seam if it grows again"),
     "puspa/pwa/graph_api.py": Budget(703, "the second-brain graph API: read plus edit over the knowledge graph; the graph queries are the seam if it grows again"),
@@ -76,7 +75,7 @@ BUDGET: dict[str, Budget] = {
     "puspa/marketplace/skill_creator.py": Budget(626, "create skills by talking: conversation plus authoring plus validation of a new skill; the validators are the seam if they grow again"),
     "puspa/turns/messages.py": Budget(612, "one internal message format for all three provider API modes; a new API mode is a new adapter, not a bigger module"),
     "puspa/marketplace/discovery.py": Budget(587, "skill discovery through the skills.sh registry: search, ranking and install preview; the registry client is the seam if it grows again"),
-    "puspa/computer/web.py": Budget(586, "the web bridge for desktop hands: route web targets to browser automation; a new browser backend is its own module"),
+    "puspa/computer/web.py": Budget(513, "the web bridge for desktop hands: Playwright backend plus gated click/fill; page identity in web_page.py, fake backend in web_fake.py"),
     "docs/openapi-memory.yaml": Budget(583, "the memory API contract: every memory route plus its schemas; a new memory surface gets its own spec file"),
     "docs/openapi-graph.yaml": Budget(582, "the second-brain graph API contract: graph read plus edit routes and schemas; a new graph surface gets its own spec file"),
     "puspa/db.py": Budget(416, "the database factory: SQLite wrapper plus psycopg passthrough, SQL translator wiring, type converters and param adaptation; the translator itself lives in db_translate.py"),
@@ -129,7 +128,6 @@ BUDGET: dict[str, Budget] = {
     "puspa/memory/facts.py": Budget(416, "versioned profile facts: the profile_facts table widened with status and supersession; the fact lifecycle is the seam"),
     "puspa/router/fallback.py": Budget(413, "smart 3-tier fallback with quota-aware routing: chains providers into an ordered combo; a new tier is a new strategy"),
     "puspa/memory/skill_repair.py": Budget(406, "skill repair plus procedure change as one learning loop: both read and write the same experience; the repair rules are the seam"),
-    "puspa/router/complete.py": Budget(422, "live completion through the router's cheapest model for a role, plus demo stream error mapping 17 Dec 2026; a new role is a new call site"),
     "puspa/mockup/doc.py": Budget(401, "the design document for the mockup editor: the declarative JSON document plus its validation; a new component kind extends the whitelist"),
 }
 # fmt: on
@@ -160,4 +158,5 @@ NEVER_BUDGETED: dict[str, str] = {
     "docs/openapi-missions.yaml": "mission paths split out of openapi-pwa.yaml; webhook surface split out of this file",
     "docs/openapi-missions-webhook.yaml": "webhook wake plus token rotation split out of openapi-missions.yaml",
     "docs/openapi-chat-cards.yaml": "chat-card paths split out of openapi-pwa.yaml (P-12 ratchet fix)",
+    "docs/openapi-onboarding.yaml": "onboarding paths split out of openapi-pwa.yaml (CI ratchet fix)",
 }

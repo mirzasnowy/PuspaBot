@@ -46,13 +46,13 @@ trust store is used, it never disables it.
 
 from __future__ import annotations
 
-import os
-import ssl
 from dataclasses import dataclass, field
 
 import httpx
 
+from .complete_parse import CompletionError, _parse_reply
 from .fallback import CallResult
+from .http_client import _build_client, proxy_for_url
 from .router import CATALOG, ChoiceModel, choose, compute_cost
 
 __all__ = [
@@ -68,6 +68,7 @@ __all__ = [
     "complete_messages",
     "default_llm_complete",
     "make_call_fn",
+    "proxy_for_url",
     "resolve_api_key",
     "resolve_llm_complete",
     "resolve_role",
@@ -93,27 +94,6 @@ ROLE_ALIASES = {
 
 #: Roles the router catalog knows, for the error message.
 _KNOWN_ROLES = tuple(sorted(set(ROLE_ALIASES) | set(ROLE_ALIASES.values())))
-
-
-class CompletionError(RuntimeError):
-    """A live completion failed: transport, HTTP status, or bad reply.
-
-    ``status`` is the provider HTTP status when known (None for a
-    transport error or an unparsable reply). The message always
-    names the provider, the model, and what went wrong, so the
-    caller can tell a rate limit from a bad request from a dead
-    network without guessing.
-    """
-
-    def __init__(self, message: str, *, status: int | None = None) -> None:
-        super().__init__(message)
-        self.message = message
-        self.status = status
-
-    def __str__(self) -> str:
-        if self.status is not None:
-            return f"{self.message} (HTTP {self.status})"
-        return self.message
 
 
 @dataclass
