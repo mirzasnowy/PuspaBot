@@ -1,12 +1,15 @@
 # Deploying the PuspaBot demo
 
 One container, one FastAPI process, SQLite, HTTPS in front. No
-Postgres, no Redis, no separate services. The demo is **BYOK-only**:
-there is no model API key on the server, so a public demo never
-spends the operator's money. Visitors paste their own key in
-Settings; it is stored in the encrypted vault and never shown again.
-Without a key, model features stay off with an honest message and
-the UI shows labelled example data.
+Postgres, no Redis, no separate services. The public deployment is
+a shared **simulation showcase only**: there is no model API key on
+the server, so it never spends the operator's money, and the
+showcase backend **refuses to store or test BYOK keys** — never
+paste a real API key or personal data into it. Chat answers with
+labelled simulation flows, not a real model. Real BYOK keys and
+private chat belong only in each user's own private instance (see
+"Private instance" below); a paid hosted tier is a separate
+deployment with full tenant isolation.
 
 ## Option A — Docker, one command (local or any VPS)
 
@@ -36,8 +39,10 @@ docker run -d -p 8000:8000 -v puspa-data:/home/puspa/.puspa puspabot-demo
 ```
 
 For a public deployment put HTTPS in front (Caddy, Traefik, or your
-platform's TLS). HTTPS is not optional for a public demo: PWA
-install, the service worker, and pasting an API key all need it.
+platform's TLS). HTTPS is not optional for a public showcase: PWA
+install and the service worker need it. (Pasting an API key is not
+a showcase flow at all — that happens only in a private instance,
+which also needs HTTPS.)
 
 ## Option B — Render (free tier)
 
@@ -52,11 +57,11 @@ assigns `$PORT`; the image's start command honours it
 
 - **It sleeps when idle.** The first request after a sleep pays a
   cold start (tens of seconds). This is a demo, not production.
-- **The disk is ephemeral.** SQLite data, showcase visitor accounts, chat
-  history, and **BYOK keys visitors saved in the vault are lost on
-  every redeploy or restart**. Demo data is resettable by design —
-  that is acceptable for a demo, but nobody should treat the demo
-  vault as storage for a key they cannot re-paste.
+- **The disk is ephemeral.** SQLite data, showcase visitor accounts,
+  and chat history are lost on every redeploy or restart. Showcase
+  data is resettable by design — that is acceptable for a showcase.
+  No BYOK keys are stored here in the first place: saving and
+  test-connection are refused in showcase mode.
 - **Slim image, degraded embeddings.** No torch/transformers in the
   demo image; memory search falls back to hash embeddings and
   `/health` reports the embedding state instead of hiding it.
@@ -82,14 +87,19 @@ curl -s http://127.0.0.1:8000/health
 | Variable | Demo value | Meaning |
 | --- | --- | --- |
 | `PORT` | assigned by host, else `8000` | Port uvicorn binds. Render sets this; the start command must honour it. |
-| `PUSPA_DEMO_MODE` | `1` | Public Showcase entry without Google OAuth; example data is labelled as simulation. |
+| `PUSPA_DEMO_MODE` | `1` | Public showcase entry without Google OAuth; example data is labelled as simulation, and BYOK key storage/testing is refused. |
+| `PUSPA_VAULT_MASTER_KEY` | unset in showcase | Not needed (and not set by `render.yaml`) in showcase mode, which stores no keys. A private/hosted instance must set a strong random base64url 32-byte value so its vault can store BYOK keys. |
 | `PUSPA_SERVE_MODE` | `local` | Serve mode (`local` operator surface vs `hosted`). See `docs/serve-modes.md`. |
 | `PUSPA_SQLITE_PATH` | `/home/puspa/.puspa/puspa.db` (image default) | SQLite file. Default outside Docker: `~/.puspa/puspa.db`. See `docs/sqlite-backend.md`. |
 | `PUSPA_HOME` | `/home/puspa/.puspa` (image default) | Puspa data home (vault, share inbox, …). Mount a volume here to persist. |
 | `PUSPA_GOOGLE_CLIENT_ID` / `PUSPA_GOOGLE_CLIENT_SECRET` | unset in demo | Optional Google login. Unset is fine: demo mode is the front door, Google is an extra. |
+| `PUSPA_ALLOW_REGISTRATION` | unset | Private instance only: `1` re-opens password registration after the first owner exists. Default is bootstrap-owner-only. |
+| `PUSPA_AUTH_RATE_LIMIT` | `10` | Private password login/register attempts per IP per minute. |
+| `PUSPA_TRUST_PROXY` | unset (trust) | Set `0` when a private instance is exposed directly with no proxy stripping `X-Forwarded-For`, so rate limits use the connection IP. |
 
-There is deliberately **no** server-side model key variable. Do not
-add one to a public demo.
+There is deliberately **no** server-side model key variable and no
+vault master key in the showcase blueprint. Do not add either to a
+public showcase.
 
 ## Honest demo boundaries
 
@@ -101,9 +111,13 @@ add one to a public demo.
   or billing data.
 - **No production users.** This is a working demo of a product in
   development, not a launched service.
-- **BYOK is pure.** Chat answers come from the visitor's own
-  provider key (OpenRouter / OpenAI-compatible base URL + model), or
-  not at all. Costs land on the visitor's provider account.
+- **BYOK is refused in the showcase, pure in private.** Saving a
+  key and test-connection return `showcase_byok_disabled` here, and
+  a key left over from another mode in the same database is never
+  used. In a private instance, chat answers come from the owner's
+  own provider key (OpenRouter / OpenAI-compatible base URL +
+  model), stored in that instance's encrypted vault, and costs land
+  on the owner's provider account.
 - **Approval gate still applies.** Outbound actions (send, prepare
   payment) stop at an approval card bound to the exact content; the
   spending limit defaults to Rp0, so no money moves in the demo.
@@ -116,5 +130,25 @@ curl -s https://<your-demo-host>/manifest.json   # PWA manifest
 ```
 
 Then open the URL in a private/incognito window: you should reach
-the demo without a Google account, see the simulation labels, and be
-able to paste a BYOK key in Settings and chat with your own model.
+the showcase without a Google account and see the simulation
+labels. Confirm the BYOK refusal without pasting any real key:
+
+```bash
+curl -s https://<your-demo-host>/api/demo/status
+# "deployment_mode":"showcase", "byok_storage_enabled":false,
+# "password_auth_enabled":false
+```
+
+## Private instance (your own, not the showcase)
+
+Run the same image with demo mode explicitly off — the image
+defaults to `PUSPA_DEMO_MODE=1`, so pass `-e PUSPA_DEMO_MODE=0`
+(keep `PUSPA_SERVE_MODE=local`, mount a persistent volume, put
+HTTPS in front, and set a strong `PUSPA_VAULT_MASTER_KEY`).
+That is the private instance: register the first owner with
+`POST /api/auth/register` `{email, password}` (Argon2id-hashed,
+httpOnly session cookie), then log in with `POST /api/auth/login`.
+Registration closes once an owner exists unless
+`PUSPA_ALLOW_REGISTRATION=1`. Password auth is refused in showcase
+and hosted modes, and BYOK keys are only stored/used outside the
+showcase — never paste a real key into a shared showcase.

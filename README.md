@@ -46,8 +46,9 @@ curl -s http://127.0.0.1:8000/health   # {"status":"ok", ...}
 ```
 
 Deploying to Render's free tier (Blueprint in [`render.yaml`](render.yaml)) and
-the honest limits of that tier — idle sleep, ephemeral disk, saved BYOK keys
-lost on redeploy — are documented in [`docs/deploy-demo.md`](docs/deploy-demo.md).
+the honest limits of that tier — idle sleep, ephemeral disk, and a showcase
+that refuses BYOK keys outright — are documented in
+[`docs/deploy-demo.md`](docs/deploy-demo.md).
 
 ## What is in the box
 
@@ -60,9 +61,10 @@ lost on redeploy — are documented in [`docs/deploy-demo.md`](docs/deploy-demo.
 - **Bring your own model (BYOK).** One generic provider factory: OpenRouter,
   OpenAI, Anthropic, Gemini, Azure OpenAI, Groq, DeepSeek, Together,
   Ollama/local, Bedrock, or any OpenAI-compatible base URL. Your key lives in
-  your encrypted vault; the agent never sees it and the UI never shows it again.
-  There is no server-side key in the demo — model features run on your key or
-  stay honestly off.
+  your encrypted vault in your own private instance; the agent never sees it
+  and the UI never shows it again. BYOK is private-instance only: the public
+  showcase refuses API keys and has no server-side key, so model features
+  stay honestly off there.
 - **SQLite by default.** One file (`~/.puspa/puspa.db`, override with
   `PUSPA_SQLITE_PATH`), WAL mode, migrations applied at start. No Postgres to
   install for the demo or self-hosting; a Postgres backend remains for the

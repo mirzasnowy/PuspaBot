@@ -345,6 +345,32 @@ class MemoryReadService:
             content=content,
         )
 
+    def create_fact(self, user_id: str, key: str, content: str) -> dict:
+        """Record one user-stated fact (the create half of memory edit).
+
+        Same trust gate as every other fact write: quarantined or
+        blocked content is refused with ValueError and never stored.
+        A new fact with an existing key supersedes the old active
+        version (record_fact semantics), it does not duplicate."""
+        import re
+
+        if not isinstance(key, str) or re.fullmatch(r"[a-z0-9_.-]{1,80}", key.strip()) is None:
+            raise ValueError("key must be 1-80 chars of a-z, 0-9, '_', '.', '-'")
+        if not isinstance(content, str) or not content.strip() or len(content) > 2000:
+            raise ValueError("content must be a non-empty string of at most 2000 chars")
+        result = facts_module.record_fact(
+            str(user_id),
+            key.strip(),
+            content.strip(),
+            source="user_stated",
+            store=self._store(),
+            source_detail="you told Puspa",
+        )
+        if not result.get("stored"):
+            raise ValueError("fact was refused by the memory trust gate")
+        self._record_rights_event(user_id, "create_fact", fact_id=result["id"])
+        return {"fact": _fact_view(result)}
+
     def correct_fact(self, user_id: str, fact_id: str, content: str) -> dict:
         """Correct a fact: the old version is superseded, the new
         one is recorded as user-confirmed. Raises KeyError for an
@@ -358,6 +384,8 @@ class MemoryReadService:
             source="user_confirmed",
             store=self._store(),
         )
+        if not result.get("new") or not result["new"].get("stored", True):
+            raise ValueError("correction was refused by the memory trust gate")
         self._record_rights_event(user_id, "correct_fact", fact_id=fact_id)
         return {"fact": _fact_view(result["new"]), "previous_id": str(result["old"]["id"])}
 
@@ -570,6 +598,19 @@ def register_routes(app: FastAPI, need_user) -> FastAPI:
                 offset=_parse_int(offset, "offset", 0),
                 status=status,
                 include_history=include_history == "true",
+            )
+        except ValueError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+
+    @app.post("/api/memory/facts")
+    async def create_fact_endpoint(request: Request):
+        user_id = need_user(request)
+        if user_id is None:
+            return _unauthorized()
+        try:
+            data = _parse_body(await request.json())
+            return _service(request).create_fact(
+                user_id, data.get("key", ""), data.get("content", "")
             )
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)

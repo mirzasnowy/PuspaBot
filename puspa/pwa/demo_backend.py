@@ -107,17 +107,36 @@ _SCHEMA = (
     " id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL,"
     " target TEXT NOT NULL, amount_rp INTEGER, content_json TEXT NOT NULL,"
     " content_hash TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',"
-    " created_at REAL NOT NULL, decided_at REAL, execution_json TEXT)",
+    " created_at REAL NOT NULL, decided_at REAL, execution_json TEXT,"
+    " simulated INTEGER NOT NULL DEFAULT 1, demo INTEGER NOT NULL DEFAULT 1)",
 )
 
 
 def ensure_demo_schema(dsn=None) -> None:
-    """Buat tabel chat/demo bila belum ada (idempoten, SQLite+Postgres)."""
+    """Buat tabel chat/demo bila belum ada (idempoten, SQLite+Postgres).
+
+    Kolom simulated/demo pada pwa_demo_approvals ditambahkan untuk
+    kartu approval instance privat (tool_call model asli, bukan
+    replay simulasi): tabel lama yang sudah ada di-upgrade di sini,
+    baris lama tetap simulated=1/demo=1 (memang kartu demo)."""
     with _connect(dsn) as conn:
         with conn.cursor() as cur:
             for statement in _SCHEMA:
                 cur.execute(statement)
+        # Commit dulu: di Postgres error ALTER (kolom sudah ada)
+        # membatalkan seluruh transaksi, termasuk CREATE TABLE di
+        # atas bila masih satu transaksi.
         conn.commit()
+        for column in ("simulated", "demo"):
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        f"ALTER TABLE pwa_demo_approvals ADD COLUMN {column}"
+                        " INTEGER NOT NULL DEFAULT 1"
+                    )
+                conn.commit()
+            except Exception:
+                conn.rollback()
 
 
 def mark_demo_user(user_id, dsn=None) -> None:
@@ -264,7 +283,22 @@ class ApprovalStore:
             ensure_demo_schema(self.dsn)
             self._ready = True
 
-    def create(self, user_id, *, kind: str, target: str, amount_rp, content: dict) -> dict:
+    def create(
+        self,
+        user_id,
+        *,
+        kind: str,
+        target: str,
+        amount_rp,
+        content: dict,
+        simulated: bool = True,
+        demo: bool | None = None,
+    ) -> dict:
+        # Default lama (replay showcase) tetap simulated+demo. Kartu
+        # instance privat dari tool_call model memanggil dengan
+        # simulated=False, demo=False supaya labelnya jujur.
+        if demo is None:
+            demo = simulated
         self._ensure()
         approval_id = uuid.uuid4().hex
         digest = content_hash(content)
@@ -274,8 +308,8 @@ class ApprovalStore:
                 cur.execute(
                     "INSERT INTO pwa_demo_approvals"
                     " (id, user_id, kind, target, amount_rp, content_json,"
-                    "  content_hash, status, created_at)"
-                    " VALUES (%s, %s, %s, %s, %s, %s, %s, 'pending', %s)",
+                    "  content_hash, status, created_at, simulated, demo)"
+                    " VALUES (%s, %s, %s, %s, %s, %s, %s, 'pending', %s, %s, %s)",
                     (
                         approval_id,
                         str(user_id),
@@ -285,6 +319,8 @@ class ApprovalStore:
                         json.dumps(content, ensure_ascii=False),
                         digest,
                         created_at,
+                        1 if simulated else 0,
+                        1 if demo else 0,
                     ),
                 )
             conn.commit()
@@ -295,7 +331,7 @@ class ApprovalStore:
         with _connect(self.dsn) as conn, conn.cursor() as cur:
             cur.execute(
                 "SELECT id, kind, target, amount_rp, content_json, content_hash,"
-                " status, created_at, decided_at, execution_json"
+                " status, created_at, decided_at, execution_json, simulated, demo"
                 " FROM pwa_demo_approvals WHERE id = %s AND user_id = %s",
                 (approval_id, str(user_id)),
             )
@@ -307,7 +343,7 @@ class ApprovalStore:
         with _connect(self.dsn) as conn, conn.cursor() as cur:
             cur.execute(
                 "SELECT id, kind, target, amount_rp, content_json, content_hash,"
-                " status, created_at, decided_at, execution_json"
+                " status, created_at, decided_at, execution_json, simulated, demo"
                 " FROM pwa_demo_approvals WHERE user_id = %s"
                 " ORDER BY created_at DESC LIMIT %s",
                 (str(user_id), int(limit)),
@@ -343,7 +379,26 @@ class ApprovalStore:
                 "disetujui harus persis isi kartu.",
                 status=409,
             )
-        if approve:
+        if approve and not card["simulated"]:
+            # Kartu privat (mis. tool_call model): persetujuan tercatat
+            # terikat isi persis, tapi chat ini tidak punya eksekutor
+            # tool/pembayaran, jadi tidak ada yang dijalankan otomatis
+            # dan tidak ada uang bergerak. Mengaku "terlaksana" di sini
+            # akan bohong; eksekusi nyata butuh jalur eksekutor sendiri.
+            status = "approved"
+            execution = {
+                "simulated": False,
+                "demo": False,
+                "prepared": False,
+                "executed": False,
+                "money_moved": False,
+                "note": (
+                    "Disetujui dan tercatat. Aksi pada kartu ini belum "
+                    "dijalankan otomatis dari chat dan tidak ada uang "
+                    "bergerak; persetujuan ini mengikat isi persis kartu."
+                ),
+            }
+        elif approve:
             status = "approved"
             execution = {
                 "simulated": True,
@@ -359,9 +414,10 @@ class ApprovalStore:
         else:
             status = "rejected"
             execution = {
-                "simulated": True,
-                "demo": True,
+                "simulated": card["simulated"],
+                "demo": card["demo"],
                 "prepared": False,
+                "executed": False,
                 "money_moved": False,
                 "note": "Ditolak. Tidak ada aksi yang dijalankan.",
             }
@@ -408,9 +464,12 @@ def _approval_row(row) -> dict:
         "created_at": row[7],
         "decided_at": row[8],
         "execution": execution,
-        "demo": True,
-        "simulated": True,
-        "label": DEMO_LABEL,
+        # Baris lama tanpa kolom (select lama) tetap demo/simulasi.
+        "demo": bool(row[11]) if len(row) > 11 and row[11] is not None else True,
+        "simulated": bool(row[10]) if len(row) > 10 and row[10] is not None else True,
+        "label": DEMO_LABEL
+        if (len(row) <= 11 or row[11] is None or bool(row[11]))
+        else "Instance privat — butuh persetujuanmu",
     }
 
 

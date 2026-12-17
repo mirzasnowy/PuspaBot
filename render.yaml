@@ -1,18 +1,24 @@
-# Render Blueprint for the PuspaBot public demo.
+# Render Blueprint for the PuspaBot public showcase.
 #
 # One Docker web service, free plan, Singapore region, health check
-# on /health. Demo mode is on: guests can enter without Google OAuth
-# and bring their own model key (BYOK). There is deliberately NO
-# server-side model API key in this file — the demo never spends the
-# operator's money; without a visitor's own key, model features stay
-# off with an honest message.
+# on /health. This is a shared SIMULATION showcase only, not a
+# private instance: guests enter without Google OAuth and see
+# labelled example data. The showcase backend refuses to store or
+# test BYOK keys (can_store_byok_key / can_test_byok_key are false
+# in showcase mode) — never paste a real API key or personal data
+# here. Real BYOK keys and private chat belong only in each user's
+# own private instance (see "Private instance" in
+# docs/deploy-demo.md); a paid hosted tier is a separate deployment.
+# There is deliberately NO server-side model API key and NO vault
+# master key in this file: the showcase never spends the operator's
+# money and has no visitor keys to store.
 #
 # Honest free-tier limits (see docs/deploy-demo.md):
 #   - The service sleeps when idle; the first request after sleep is
 #     slow (cold start).
-#   - The disk is ephemeral: SQLite data, demo accounts and any BYOK
-#     keys visitors saved in the vault are LOST on redeploy/restart.
-#     Demo data is resettable by design; do not treat it as storage.
+#   - The disk is ephemeral: SQLite data, showcase visitor accounts
+#     and chat history are LOST on redeploy/restart. Showcase data
+#     is resettable by design; do not treat it as storage.
 
 services:
   - type: web
@@ -28,13 +34,10 @@ services:
         value: "1"
       - key: PUSPA_SERVE_MODE
         value: local
-      # Vault master key: WAJIB diisi operator di dashboard Render
-      # (acak kuat, base64url 32 byte). sync:false = blueprint tidak
-      # membawa nilainya dan tidak menimpa yang sudah dipasang.
-      # Tanpa ini BYOK key pengunjung tidak bisa disimpan dan API
-      # menjawab vault_ready:false secara jujur.
-      - key: PUSPA_VAULT_MASTER_KEY
-        sync: false
+      # Deliberately NO PUSPA_VAULT_MASTER_KEY here: showcase mode
+      # refuses BYOK key storage/testing and starts fine without a
+      # vault key. Only a private (or separate hosted) instance
+      # sets a strong vault master key, outside this blueprint.
       # PORT is assigned by Render; the Dockerfile CMD honours it.
       # PUSPA_SQLITE_PATH / PUSPA_HOME keep their image defaults
       # (/home/puspa/.puspa) on the ephemeral disk.

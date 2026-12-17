@@ -27,7 +27,15 @@
     <script type="module" src="/src/main.tsx"></script>
     <script>
       if ("serviceWorker" in navigator) {
-        navigator.serviceWorker.register("/sw.js").catch(function () {});
+        navigator.serviceWorker
+          .register("/sw.js")
+          .then(function (registration) {
+            // Tab lama non-incognito: paksa cek SW baru tiap load,
+            // jangan tunggu siklus update browser (cache shell lama
+            // bisa membawa UI lama). SW baru skipWaiting+claim.
+            return registration.update();
+          })
+          .catch(function () {});
       }
     </script>
   </body>

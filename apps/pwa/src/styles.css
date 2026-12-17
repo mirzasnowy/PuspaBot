@@ -109,6 +109,11 @@ main {
     display: grid;
     grid-template-columns: 248px 1fr;
   }
+  /* Login tidak punya sidebar (Nav null): tanpa ini <main> jatuh ke
+     kolom sidebar 248px dan konten terjepit ~180px di desktop. */
+  .app-shell--login {
+    display: block;
+  }
   .app-nav {
     position: sticky;
     top: 0;
@@ -460,6 +465,7 @@ details.card > summary {
 
 /* Login */
 .login-screen {
+  width: min(440px, 100%);
   max-width: 440px;
   margin: 8dvh auto 0;
   text-align: center;

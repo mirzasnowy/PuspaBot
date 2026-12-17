@@ -1,5 +1,4 @@
-import type { Bootstrap } from "./api/client";
-import type { ScreenName } from "./api/bootstrap";
+import type { PuspaBootstrap, ScreenName } from "./api/bootstrap";
 import { ChatScreen } from "./screens/ChatScreen";
 import { TasksScreen } from "./screens/TasksScreen";
 import { ModulesScreen } from "./screens/ModulesScreen";
@@ -16,7 +15,7 @@ import { OfflinePill } from "./components/Nav";
  * tidak ditampilkan; URL lamanya jatuh ke Beranda supaya UI
  * tidak terlihat lebih mampu dari backend.
  */
-export function App({ bootstrap, screen }: { bootstrap: Bootstrap; screen: ScreenName }) {
+export function App({ bootstrap, screen }: { bootstrap: PuspaBootstrap; screen: ScreenName }) {
   if (screen === "login") {
     return <LoginScreen />;
   }
@@ -32,7 +31,7 @@ export function App({ bootstrap, screen }: { bootstrap: Bootstrap; screen: Scree
       content = <MemoryScreen bootstrap={bootstrap} />;
       break;
     case "settings":
-      content = <SettingsScreen />;
+      content = <SettingsScreen bootstrap={bootstrap} />;
       break;
     default:
       content = <ChatScreen bootstrap={bootstrap} />;

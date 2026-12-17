@@ -11,6 +11,23 @@ function mockFetch(body: unknown, status = 200) {
   } as Response);
 }
 
+const privateBootstrap = {
+  demo: {
+    enabled: false,
+    is_demo_user: false,
+    deployment_mode: "private" as const,
+    byok_storage_enabled: true,
+  },
+};
+const showcaseBootstrap = {
+  demo: {
+    enabled: true,
+    is_demo_user: true,
+    deployment_mode: "showcase" as const,
+    byok_storage_enabled: false,
+  },
+};
+
 const hostedSettings = {
   source: "hosted",
   base_url: null,
@@ -24,7 +41,7 @@ describe("SettingsScreen model picker", () => {
     const fetchMock = mockFetch(hostedSettings);
     vi.stubGlobal("fetch", fetchMock);
     try {
-      render(<SettingsScreen />);
+      render(<SettingsScreen bootstrap={privateBootstrap} />);
       expect(await screen.findByText("Model")).toBeTruthy();
       expect(screen.getByText(/Bawaan Puspa/)).toBeTruthy();
       expect(screen.getByText(/Kunci sendiri \(BYOK\)/)).toBeTruthy();
@@ -40,7 +57,7 @@ describe("SettingsScreen model picker", () => {
   it("shows the local base URL and model fields when local is picked", async () => {
     vi.stubGlobal("fetch", mockFetch(hostedSettings));
     try {
-      render(<SettingsScreen />);
+      render(<SettingsScreen bootstrap={privateBootstrap} />);
       await screen.findByText("Model");
       const user = userEvent.setup();
       await user.click(screen.getByRole("radio", { name: /Model lokal/ }));
@@ -55,7 +72,7 @@ describe("SettingsScreen model picker", () => {
     const fetchMock = mockFetch(hostedSettings);
     vi.stubGlobal("fetch", fetchMock);
     try {
-      render(<SettingsScreen />);
+      render(<SettingsScreen bootstrap={privateBootstrap} />);
       await screen.findByText("Model");
       const user = userEvent.setup();
       await user.click(screen.getByRole("radio", { name: /Model lokal/ }));
@@ -75,7 +92,7 @@ describe("SettingsScreen model picker", () => {
       mockFetch({ ...hostedSettings, source: "byok", provider: "openrouter" }),
     );
     try {
-      render(<SettingsScreen />);
+      render(<SettingsScreen bootstrap={privateBootstrap} />);
       await screen.findByText("Model");
       expect(screen.getByPlaceholderText("tempel kunci, lalu simpan")).toBeTruthy();
       expect(screen.queryByText(/sk-/)).toBeNull();
@@ -102,7 +119,7 @@ describe("SettingsScreen model picker", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     try {
-      render(<SettingsScreen />);
+      render(<SettingsScreen bootstrap={privateBootstrap} />);
       expect(await screen.findByText("Login Langganan")).toBeTruthy();
       expect(screen.getByRole("button", { name: "Logout xAI (Grok)" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "Login GitHub Copilot" })).toBeTruthy();
@@ -161,7 +178,7 @@ describe("SettingsScreen telemetry toggle", () => {
     const fetchMock = mockFetchByUrl(telemetryOff);
     vi.stubGlobal("fetch", fetchMock);
     try {
-      render(<SettingsScreen />);
+      render(<SettingsScreen bootstrap={privateBootstrap} />);
       expect(await screen.findByText("Statistik pemakaian (telemetri)")).toBeTruthy();
       const toggle = screen.getByRole("checkbox", { name: /Kirim statistik pemakaian anonim/ });
       const saveButton = screen.getByRole("button", { name: "Simpan pilihan telemetri" });
@@ -196,7 +213,7 @@ describe("SettingsScreen telemetry toggle", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     try {
-      render(<SettingsScreen />);
+      render(<SettingsScreen bootstrap={privateBootstrap} />);
       expect(await screen.findByText("Statistik pemakaian (telemetri)")).toBeTruthy();
       const toggle = screen.getByRole("checkbox", { name: /Kirim statistik pemakaian anonim/ });
       await waitFor(() => expect(toggle).toHaveProperty("disabled", true));
@@ -218,7 +235,7 @@ describe("SettingsScreen telemetry toggle", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     try {
-      render(<SettingsScreen />);
+      render(<SettingsScreen bootstrap={privateBootstrap} />);
       expect(await screen.findByText("Statistik pemakaian (telemetri)")).toBeTruthy();
       const toggle = screen.getByRole("checkbox", { name: /Kirim statistik pemakaian anonim/ });
       await waitFor(() => expect(toggle).toHaveProperty("disabled", true));
@@ -280,7 +297,7 @@ describe("SettingsScreen per-capability routing", () => {
     const fetchMock = mockFetchByUrl();
     vi.stubGlobal("fetch", fetchMock);
     try {
-      render(<SettingsScreen />);
+      render(<SettingsScreen bootstrap={privateBootstrap} />);
       expect(await screen.findByText("Model per kemampuan")).toBeTruthy();
       for (const capability of ["chat", "vision", "image", "speech", "embeddings"]) {
         expect(screen.getByText(capability, { exact: true })).toBeTruthy();
@@ -297,7 +314,7 @@ describe("SettingsScreen per-capability routing", () => {
     const fetchMock = mockFetchByUrl();
     vi.stubGlobal("fetch", fetchMock);
     try {
-      render(<SettingsScreen />);
+      render(<SettingsScreen bootstrap={privateBootstrap} />);
       await screen.findByText("Model per kemampuan");
       await waitFor(() =>
         expect(screen.getByRole("button", { name: "Simpan chat" })).toHaveProperty(
@@ -332,6 +349,64 @@ describe("SettingsScreen per-capability routing", () => {
             (init as RequestInit | undefined)?.method === "POST",
         ),
       ).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+
+describe("SettingsScreen showcase gate (deny-by-default)", () => {
+  it("never mounts key forms in showcase, including first render", () => {
+    vi.stubGlobal("fetch", mockFetch(hostedSettings));
+    try {
+      render(<SettingsScreen bootstrap={showcaseBootstrap} />);
+      // Sinkron, sebelum fetch apa pun selesai: tidak ada form key.
+      expect(screen.queryByPlaceholderText("tempel API key")).toBeNull();
+      expect(screen.queryByPlaceholderText("tempel kunci, lalu simpan")).toBeNull();
+      expect(screen.queryByPlaceholderText("tempel kunci routing, lalu simpan")).toBeNull();
+      expect(screen.queryByRole("radio", { name: /Kunci sendiri/ })).toBeNull();
+      expect(screen.queryByText("Model per kemampuan")).toBeNull();
+      expect(screen.getByText(/Public Showcase: form key disembunyikan/)).toBeTruthy();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps key forms unmounted while mode is unknown (slow health)", () => {
+    // Health/status tidak pernah selesai (Slow3G): 0 frame form key.
+    vi.stubGlobal("fetch", vi.fn().mockReturnValue(new Promise(() => {})));
+    try {
+      render(<SettingsScreen bootstrap={{}} />);
+      expect(screen.queryByPlaceholderText("tempel API key")).toBeNull();
+      expect(screen.queryByPlaceholderText("tempel kunci routing, lalu simpan")).toBeNull();
+      expect(screen.queryByRole("radio", { name: /Kunci sendiri/ })).toBeNull();
+      expect(screen.getAllByText(/Memeriksa mode instance/).length).toBeGreaterThan(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("mounts key forms only after health+status explicitly say private", async () => {
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      let body: unknown = hostedSettings;
+      if (url === "/health") {
+        body = { status: "ok", deployment_mode: "private", byok_storage_enabled: true };
+      } else if (url === "/api/demo/status") {
+        body = {
+          demo_mode: false,
+          is_demo_user: false,
+          deployment_mode: "private",
+          byok_storage_enabled: true,
+        };
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => body } as Response);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      render(<SettingsScreen bootstrap={{}} />);
+      expect(screen.queryByPlaceholderText("tempel API key")).toBeNull();
+      expect(await screen.findByPlaceholderText("tempel API key")).toBeTruthy();
     } finally {
       vi.unstubAllGlobals();
     }

@@ -175,6 +175,15 @@ def create_app(
     app.state.chat_rate_limiter = demo_backend.RateLimiter(
         int(os.environ.get("PUSPA_CHAT_RATE_LIMIT", "60"))
     )
+    # Login/register password instance privat: batas per IP supaya
+    # tebakan password online tidak bebas (Argon2 saja tidak cukup).
+    app.state.auth_rate_limiter = demo_backend.RateLimiter(
+        int(os.environ.get("PUSPA_AUTH_RATE_LIMIT", "10"))
+    )
+    app.state.auth_schema_ready = False
+    import threading as _threading
+
+    app.state.auth_register_lock = _threading.Lock()
     app.state.demo_schema_error = None
     if app.state.demo_mode:
         # Server demo fresh (HOME kosong) harus bisa melayani stranger
@@ -416,6 +425,18 @@ def create_app(
         """IP klien untuk rate limit: entri pertama X-Forwarded-For
         (proxy Render menaruh IP asli di sana), jatuh ke alamat
         koneksi langsung bila header tidak ada."""
+        # X-Forwarded-For hanya dipercaya bila operator tidak
+        # mematikannya: di belakang proxy (Render) header ini IP
+        # asli; terekspos langsung tanpa proxy, klien bisa
+        # memalsukannya untuk menghindari rate limit, jadi operator
+        # instance privat langsung wajib PUSPA_TRUST_PROXY=0.
+        if os.environ.get("PUSPA_TRUST_PROXY", "").strip().lower() in (
+            "0",
+            "false",
+            "no",
+            "off",
+        ):
+            return request.client.host if request.client else "unknown"
         forwarded = request.headers.get("x-forwarded-for", "")
         if forwarded.strip():
             return forwarded.split(",")[0].strip() or "unknown"
@@ -635,9 +656,12 @@ def create_app(
             )
             facts = service.list_facts(user_id, limit=10)["facts"]
             return [
-                {"category": f.get("category", "Fakta"), "text": f.get("text", "")}
+                {
+                    "category": f.get("category") or f.get("key") or "Fakta",
+                    "text": f.get("text") or f.get("content") or "",
+                }
                 for f in facts
-                if f.get("text")
+                if f.get("text") or f.get("content")
             ]
         except Exception:
             return []
@@ -653,6 +677,10 @@ def create_app(
         except Exception:
             return None, False, "none"
         if selection.source == "byok" and selection.has_byok_key:
+            if not _capabilities(user_id).can_store_byok_key:
+                # Showcase: key yang terlanjur tersimpan (mis. dari
+                # mode lain di DB yang sama) tidak pernah dipakai.
+                return selection, False, "none"
             return selection, True, "byok"
         if selection.source == "local":
             # Model lokal = server menghubungi jaringan internal;
@@ -706,9 +734,9 @@ def create_app(
             "amount_rp": card["amount_rp"],
             "content": card["content"],
             "content_hash": card["content_hash"],
-            "demo": True,
-            "simulated": True,
-            "label": demo_backend.DEMO_LABEL,
+            "demo": bool(card.get("demo", True)),
+            "simulated": bool(card.get("simulated", True)),
+            "label": card.get("label") or demo_backend.DEMO_LABEL,
             "presented_at": now,
             "expires_at": now + 24 * 3600,
         }
@@ -921,11 +949,73 @@ def create_app(
 
         reply_text = (result.get("text") or "").strip()
         tool_calls = result.get("tool_calls") or []
+        # Tool call model TIDAK pernah dieksekusi dari chat: ia lahir
+        # sebagai kartu approval exact-content milik user ini (isi =
+        # nama tool + argumen persis dari model, terikat hash).
+        # Keputusan user tercatat; eksekusi nyata butuh jalur
+        # eksekutor sendiri di luar chat ini.
+        approval_cards = []
+        for call in tool_calls[:3]:
+            if not isinstance(call, dict):
+                continue
+            tool_name = str(call.get("name") or "tool")[:120]
+            arguments = call.get("arguments")
+            if isinstance(arguments, str):
+                try:
+                    arguments = json.loads(arguments) if arguments.strip() else {}
+                except ValueError:
+                    arguments = {"raw": arguments[:2000]}
+            if not isinstance(arguments, dict):
+                arguments = {"value": arguments}
+            if len(json.dumps(arguments, ensure_ascii=False, default=str)) > 4000:
+                # Jangan simpan blob raksasa/rahasia dari model apa
+                # adanya di kartu; tandai terpotong secara eksplisit.
+                arguments = {
+                    "arguments_truncated": True,
+                    "preview": json.dumps(arguments, ensure_ascii=False, default=str)[:1000],
+                }
+            card = app.state.approval_store.create(
+                user_id,
+                kind="model_tool_call",
+                target=tool_name,
+                amount_rp=None,
+                content={
+                    "action": "model_tool_call",
+                    "tool": tool_name,
+                    "arguments": arguments,
+                    "provider": result.get("provider"),
+                    "model": result.get("model"),
+                    "simulated": False,
+                },
+                simulated=False,
+                demo=False,
+            )
+            _register_approval_card(card, user_id)
+            approval_cards.append(card)
+            demo_backend.audit_append(
+                app.state.dsn,
+                user_id,
+                "approval_requested",
+                {
+                    "approval_id": card["id"],
+                    "kind": card["kind"],
+                    "target": card["target"],
+                    "content_hash": card["content_hash"],
+                    "demo": False,
+                    "simulated": False,
+                },
+            )
         if not reply_text and tool_calls:
             names = ", ".join(str(call.get("name") or "tool") for call in tool_calls)
             reply_text = (
-                f"Model meminta menjalankan tool: {names}. Chat demo ini tidak "
-                "menjalankan tool dari model, jadi tidak ada aksi yang terjadi."
+                f"Model meminta menjalankan tool: {names}. Saya buat kartu "
+                "persetujuan untuk itu; tool tidak dijalankan sebelum kamu "
+                "memutuskan kartu tersebut."
+            )
+        elif approval_cards:
+            reply_text += (
+                "\n\nModel juga meminta menjalankan tool; kartu persetujuan "
+                "dibuat dan tool tidak dijalankan sebelum kamu memutuskannya."
             )
         if not reply_text:
             reply_text = "(Model membalas kosong. Coba kirim ulang atau ganti model di Pengaturan.)"
@@ -942,7 +1032,14 @@ def create_app(
             user_id,
             "puspa",
             reply_text,
-            {"demo": False, "simulated": False, "usage": usage, **usage},
+            {
+                "demo": False,
+                "simulated": False,
+                "usage": usage,
+                "approval": approval_cards[0] if approval_cards else None,
+                "approvals": approval_cards,
+                **usage,
+            },
         )
         demo_backend.audit_append(
             app.state.dsn,
@@ -970,6 +1067,8 @@ def create_app(
             "provider": usage["provider"],
             "model": usage["model"],
             "latency_ms": latency_ms,
+            "approval": approval_cards[0] if approval_cards else None,
+            "approvals": approval_cards,
         }
 
     def _decide_demo_approval(user_id, approval_id: str, approve: bool, expected_content_hash=None):
@@ -992,8 +1091,8 @@ def create_app(
                 "amount_rp": card["amount_rp"],
                 "content_hash": card["content_hash"],
                 "status": card["status"],
-                "demo": True,
-                "simulated": True,
+                "demo": bool(card.get("demo", True)),
+                "simulated": bool(card.get("simulated", True)),
                 "money_moved": False,
             },
         )
@@ -1045,6 +1144,15 @@ def create_app(
                     "enabled": app.state.demo_mode,
                     "is_demo_user": _is_demo(ctx.get("user_id")),
                     "label": demo_backend.DEMO_LABEL,
+                    # Gate UI deny-by-default: form key hanya boleh
+                    # mount bila bootstrap render-pertama ini eksplisit
+                    # private + BYOK boleh disimpan. Tanpa field ini
+                    # (shell lama dari cache SW) UI wajib menunggu
+                    # /health + /api/demo/status, bukan menebak.
+                    "deployment_mode": _capabilities(ctx.get("user_id")).mode.value,
+                    "byok_storage_enabled": _capabilities(
+                        ctx.get("user_id")
+                    ).can_store_byok_key,
                 },
             }
             payload = (
@@ -1247,6 +1355,8 @@ def create_app(
             "vault_ready": _vault_ready(),
             "byok_storage_enabled": _capabilities(user_id).can_store_byok_key,
             "deployment_mode": _capabilities(user_id).mode.value,
+            "password_auth_enabled": _capabilities(None).mode.value == "private",
+            "registration_open": _registration_open(),
             "memory_facts": demo_backend.DEMO_MEMORY_FACTS if _is_demo(user_id) else [],
             "intents": [
                 {"id": "price", "label": "Bandingkan harga Sony WF-1000XM5"},
@@ -1255,6 +1365,259 @@ def create_app(
             ],
             "schema_error": app.state.demo_schema_error,
         }
+
+
+    # -- auth password instance privat ----------------------------------
+    # Argon2id sudah ada di puspa.accounts.ports (create_user /
+    # authenticate); yang ditambah di sini hanya permukaan HTTP-nya.
+    # Aturan aman (deny-by-default):
+    # - Hanya mode private. Showcase (demo_mode / user demo) dan
+    #   hosted menolak: akun password tidak boleh lahir di showcase
+    #   bersama lalu lolos dari allowlist demo, dan hosted
+    #   multi-tenant adalah deploy terpisah.
+    # - Register hanya bootstrap pemilik pertama. Setelah ada user
+    #   non-demo, register tertutup kecuali operator eksplisit
+    #   menyalakan PUSPA_ALLOW_REGISTRATION=1. Instance privat yang
+    #   terekspos tidak boleh bisa didaftari orang asing menjadi
+    #   operator (capability private = computer/admin).
+    # - JSON saja + Origin se-host bila ada (anti login-CSRF form),
+    #   rate limit per IP, error login generik yang sama untuk
+    #   email-tidak-dikenal dan password-salah, sesi cookie httpOnly
+    #   baru setiap login/register (sesi lama dicabut).
+    def _registration_allowed_env() -> bool:
+        return os.environ.get("PUSPA_ALLOW_REGISTRATION", "").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+            "on",
+        )
+
+    def _ensure_auth_schema() -> bool:
+        if app.state.auth_schema_ready:
+            return True
+        try:
+            from puspa.migrations import apply_migrations
+
+            apply_migrations(app.state.dsn)
+            demo_backend.ensure_demo_schema(app.state.dsn)
+        except Exception:
+            return False
+        app.state.auth_schema_ready = True
+        return True
+
+    def _non_demo_user_count() -> int | None:
+        try:
+            from puspa.accounts.ports import _connect
+
+            with _connect(app.state.dsn) as conn, conn.cursor() as cur:
+                cur.execute(
+                    "SELECT COUNT(*) FROM users u"
+                    " LEFT JOIN pwa_demo_users d ON d.user_id = CAST(u.id AS TEXT)"
+                    " WHERE d.user_id IS NULL"
+                )
+                return int(cur.fetchone()[0])
+        except Exception:
+            return None
+
+    def _registration_open() -> bool:
+        if _capabilities(None).mode.value != "private":
+            return False
+        if _registration_allowed_env():
+            return True
+        count = _non_demo_user_count()
+        # DB belum termigrasi (instance fresh) = belum ada pemilik.
+        return count is None or count == 0
+
+    def _auth_gate(request: Request):
+        """None bila boleh lanjut; JSONResponse penolakan bila tidak."""
+        if _capabilities(None).mode.value != "private":
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "error_kind": "password_auth_disabled",
+                    "error": (
+                        "Login password hanya tersedia di instance privat "
+                        "milikmu sendiri, bukan di showcase/hosted ini."
+                    ),
+                },
+                status_code=403,
+            )
+        if "application/json" not in request.headers.get("content-type", ""):
+            return JSONResponse(
+                {"ok": False, "error": "Kirim JSON {email, password}."},
+                status_code=415,
+            )
+        origin = request.headers.get("origin", "")
+        if origin:
+            from urllib.parse import urlparse
+
+            if urlparse(origin).netloc != request.headers.get("host", ""):
+                return JSONResponse(
+                    {"ok": False, "error": "Origin tidak cocok."}, status_code=403
+                )
+        client_ip = _client_ip(request)
+        if not app.state.auth_rate_limiter.allow(client_ip):
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "error": "Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.",
+                },
+                status_code=429,
+                headers={
+                    "Retry-After": str(app.state.auth_rate_limiter.retry_after(client_ip))
+                },
+            )
+        return None
+
+    async def _auth_credentials(request: Request):
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        if not isinstance(body, dict):
+            body = {}
+        email = str(body.get("email") or "").strip().lower()
+        password = body.get("password")
+        return email, password if isinstance(password, str) else ""
+
+    def _valid_email(email: str) -> bool:
+        import re
+
+        return (
+            len(email) <= 254
+            and not email.endswith("@demo.puspabot.local")
+            and re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) is not None
+        )
+
+    def _start_password_session(request: Request, user_id, status_code: int):
+        from puspa.accounts.ports import create_session, revoke_session
+
+        old_token = request.cookies.get("puspa_sesi")
+        if old_token:
+            with contextlib.suppress(Exception):
+                revoke_session(old_token, dsn=app.state.dsn)
+        with contextlib.suppress(Exception):
+            from puspa.runtime.agents import ensure_puspa_agent
+
+            ensure_puspa_agent(user_id, dsn=app.state.dsn)
+        app.state.non_demo_user_ids.add(str(user_id))
+        token = create_session(user_id, "password", dsn=app.state.dsn)
+        response = JSONResponse(
+            {"ok": True, "user_id": str(user_id), "redirect": "/chat"},
+            status_code=status_code,
+        )
+        response.set_cookie(
+            "puspa_sesi",
+            token,
+            max_age=30 * 24 * 3600,
+            httponly=True,
+            samesite="lax",
+            secure=request.url.scheme == "https"
+            or request.headers.get("x-forwarded-proto") == "https",
+        )
+        return response
+
+    @app.post("/api/auth/register")
+    async def auth_register(request: Request):
+        gate = _auth_gate(request)
+        if gate is not None:
+            return gate
+        if user(request):
+            return JSONResponse(
+                {"ok": False, "error": "Kamu sudah masuk. Keluar dulu untuk mendaftar."},
+                status_code=409,
+            )
+        email, password = await _auth_credentials(request)
+        if not _valid_email(email):
+            return JSONResponse(
+                {"ok": False, "error": "Email tidak valid."}, status_code=400
+            )
+        if not 10 <= len(password) <= 256:
+            return JSONResponse(
+                {"ok": False, "error": "Password minimal 10 karakter."},
+                status_code=400,
+            )
+        if not _ensure_auth_schema():
+            return JSONResponse(
+                {"ok": False, "error": "Server belum siap. Coba lagi nanti."},
+                status_code=503,
+            )
+        from starlette.concurrency import run_in_threadpool
+
+        from puspa.accounts.ports import DuplicateEmailError, create_user
+
+        def _register_sync():
+            # Kunci proses-lokal: dua register bersamaan tidak boleh
+            # sama-sama lolos cek bootstrap "belum ada pemilik".
+            with app.state.auth_register_lock:
+                if not _registration_open():
+                    return None, "closed"
+                try:
+                    return create_user(email, password, dsn=app.state.dsn), None
+                except DuplicateEmailError:
+                    return None, "duplicate"
+                except ValueError:
+                    return None, "invalid"
+
+        user_id, error_kind = await run_in_threadpool(_register_sync)
+        if error_kind == "closed":
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "error_kind": "registration_closed",
+                    "error": (
+                        "Pendaftaran tertutup: instance privat ini sudah "
+                        "punya pemilik. Masuk dengan akun pemilik."
+                    ),
+                },
+                status_code=403,
+            )
+        if error_kind == "duplicate":
+            return JSONResponse(
+                {"ok": False, "error": "Email sudah terdaftar. Coba masuk."},
+                status_code=409,
+            )
+        if error_kind is not None:
+            return JSONResponse(
+                {"ok": False, "error": "Email atau password tidak valid."},
+                status_code=400,
+            )
+        return _start_password_session(request, user_id, 201)
+
+    @app.post("/api/auth/login")
+    async def auth_login(request: Request):
+        gate = _auth_gate(request)
+        if gate is not None:
+            return gate
+        email, password = await _auth_credentials(request)
+        if not _valid_email(email) or not password or len(password) > 256:
+            return JSONResponse(
+                {"ok": False, "error": "Email atau password salah."}, status_code=401
+            )
+        if not _ensure_auth_schema():
+            return JSONResponse(
+                {"ok": False, "error": "Server belum siap. Coba lagi nanti."},
+                status_code=503,
+            )
+        from starlette.concurrency import run_in_threadpool
+
+        from puspa.accounts.ports import AuthError, authenticate
+
+        try:
+            user_id = await run_in_threadpool(
+                authenticate, email, password, dsn=app.state.dsn
+            )
+        except AuthError:
+            return JSONResponse(
+                {"ok": False, "error": "Email atau password salah."}, status_code=401
+            )
+        if _is_demo(user_id):
+            # Akun demo password-nya acak dan dibuang; jalur password
+            # tidak pernah untuk user demo.
+            return JSONResponse(
+                {"ok": False, "error": "Email atau password salah."}, status_code=401
+            )
+        return _start_password_session(request, user_id, 200)
 
     @app.get("/auth/google")
     def auth_google(request: Request, desktop_port: int | None = None):

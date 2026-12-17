@@ -11,7 +11,7 @@ import type { Bootstrap } from "./client";
 
 declare global {
   interface Window {
-    __PUSPA_BOOTSTRAP__?: Bootstrap;
+    __PUSPA_BOOTSTRAP__?: PuspaBootstrap;
   }
 }
 
@@ -74,7 +74,50 @@ export const SCREENS: { name: ScreenName; path: string; label: string }[] = [
   { name: "wiki", path: "/wiki", label: "Wiki" },
 ];
 
-export function readBootstrap(): Bootstrap {
+/** Fakta mode deploy dari server (bootstrap render pertama). */
+export interface BootstrapDemo {
+  enabled?: boolean;
+  is_demo_user?: boolean;
+  label?: string;
+  deployment_mode?: "private" | "showcase" | "hosted";
+  byok_storage_enabled?: boolean;
+}
+
+export type PuspaBootstrap = Bootstrap & { demo?: BootstrapDemo };
+
+/**
+ * Gate form key: "private" hanya bila bootstrap eksplisit private +
+ * BYOK boleh disimpan + bukan demo. Showcase/hosted/demo = "blocked".
+ * Field tidak ada (shell lama dari cache SW, dev server) = "unknown"
+ * dan UI wajib menahan form sampai /health eksplisit private.
+ */
+export type DeploymentGate = "private" | "blocked" | "unknown";
+
+export function gateFromBootstrap(
+  bootstrap?: PuspaBootstrap | null,
+): DeploymentGate {
+  const demo = bootstrap?.demo;
+  if (!demo) return "unknown";
+  if (
+    demo.enabled === true ||
+    demo.is_demo_user === true ||
+    demo.deployment_mode === "showcase" ||
+    demo.deployment_mode === "hosted"
+  ) {
+    return "blocked";
+  }
+  if (
+    demo.deployment_mode === "private" &&
+    demo.byok_storage_enabled === true &&
+    demo.enabled === false &&
+    demo.is_demo_user === false
+  ) {
+    return "private";
+  }
+  return "unknown";
+}
+
+export function readBootstrap(): PuspaBootstrap {
   if (typeof window === "undefined") return {};
   return window.__PUSPA_BOOTSTRAP__ ?? {};
 }

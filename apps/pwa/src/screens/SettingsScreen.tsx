@@ -70,6 +70,8 @@ import {
   describeCapability,
 } from "../state/capabilityRouting";
 import { LANGUAGE_OPTIONS, loadCatalog, useLanguage } from "../state/language";
+import type { PuspaBootstrap } from "../api/bootstrap";
+import { useDeploymentGate } from "../state/useDeploymentGate";
 
 /** Base64url -> Uint8Array for the VAPID applicationServerKey. */
 function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
@@ -90,8 +92,14 @@ function formatQuotaReset(seconds: number): string {
   return `${minutes} menit`;
 }
 
-export function SettingsScreen() {
+export function SettingsScreen({ bootstrap }: { bootstrap?: PuspaBootstrap } = {}) {
   const { t } = useLanguage();
+  // Deny-by-default: form key (BYOK/model-source/routing/voice/
+  // provider-login/computer) hanya mount di Private Instance
+  // eksplisit. Showcase/hosted/unknown = tidak mount sama sekali,
+  // termasuk render pertama (gate dari bootstrap, bukan fetch).
+  const gate = useDeploymentGate(bootstrap);
+  const privateGate = gate === "private";
   const [pushStatus, setPushStatus] = useState("");
   const [pushBusy, setPushBusy] = useState(false);
   const [language, setLanguage] = useState("id");
@@ -160,6 +168,11 @@ export function SettingsScreen() {
             ),
           );
       });
+    if (!privateGate) {
+      return () => {
+        cancelled = true;
+      };
+    }
     getModelSettings()
       .then((settings) => {
         if (!cancelled) {
@@ -218,11 +231,13 @@ export function SettingsScreen() {
     return () => {
       cancelled = true;
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [privateGate]);
 
   useEffect(() => {
-    void loadProviders();
-  }, []);
+    if (privateGate) void loadProviders();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [privateGate]);
 
   // V2-40: quota bars next to the model choice. Loaded whenever
   // the BYOK provider changes (and after a key is saved or
@@ -240,7 +255,7 @@ export function SettingsScreen() {
   }
 
   useEffect(() => {
-    if (modelSettings.source !== "byok") {
+    if (!privateGate || modelSettings.source !== "byok") {
       setPoolQuota(null);
       setPoolQuotaLoaded(false);
       return;
@@ -248,7 +263,7 @@ export function SettingsScreen() {
     const provider = modelSettings.provider?.trim().toLowerCase() || "openrouter";
     void loadPoolQuota(provider);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modelSettings.source, modelSettings.provider, modelSettings.has_byok_key]);
+  }, [privateGate, modelSettings.source, modelSettings.provider, modelSettings.has_byok_key]);
 
   async function saveLanguageChoice(next: string) {
     setLanguageBusy(true);
@@ -613,7 +628,7 @@ export function SettingsScreen() {
   return (
     <div>
       <h1>Pengaturan</h1>
-      <ByokPanel />
+      <ByokPanel gate={gate} />
       <AuditPanel />
       <div className="card">
         <strong>Foto agen</strong>
@@ -626,6 +641,8 @@ export function SettingsScreen() {
       </div>
       <details className="card">
         <summary><strong>Pengaturan lanjutan</strong></summary>
+      {privateGate ? (
+        <>
       <div className="card">
         <strong>Model</strong>
         <p>Pilih model yang dipakai Puspa. Pilihan bawaan Puspa tidak perlu pengaturan apa pun.</p>
@@ -1137,6 +1154,16 @@ export function SettingsScreen() {
           </p>
         ) : null}
       </div>
+        </>
+      ) : (
+        <div className="card">
+          <p className="muted">
+            {gate === "blocked"
+              ? "Pengaturan model, routing, dan kunci hanya tersedia di Private Instance PuspaBot milikmu sendiri. Di Public Showcase form key tidak ditampilkan dan server menolak menyimpan key."
+              : "Memeriksa mode instance… pengaturan model dan kunci hanya tampil di Private Instance."}
+          </p>
+        </div>
+      )}
       <div className="card">
         <strong>Statistik pemakaian (telemetri)</strong>
         <p>
@@ -1171,6 +1198,7 @@ export function SettingsScreen() {
           </p>
         ) : null}
       </div>
+      {privateGate ? (
       <div className="card">
         <ProviderLoginPanel
           providers={providers}
@@ -1187,6 +1215,7 @@ export function SettingsScreen() {
           onRefresh={() => void loadProviders()}
         />
       </div>
+      ) : null}
       <div className="card">
         <strong>{t("ui.settings.language.title", "Bahasa")}</strong>
         <p>
@@ -1247,8 +1276,12 @@ export function SettingsScreen() {
           tetap tanya dulu.
         </p>
       </div>
-      <AutonomyDialPanel />
-      <ComputerPanel />
+      {privateGate ? (
+        <>
+          <AutonomyDialPanel />
+          <ComputerPanel />
+        </>
+      ) : null}
       </details>
     </div>
   );

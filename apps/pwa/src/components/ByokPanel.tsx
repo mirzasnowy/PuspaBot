@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getModelSettings, saveByokKey, saveModelSettings } from "../api/client";
 import { testByokConnection, type ConnectionState } from "../api/demo";
+import type { DeploymentGate } from "../api/bootstrap";
 
 const PROVIDERS: { id: string; label: string; baseUrl: string; model: string }[] = [
   { id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "" },
@@ -27,7 +28,7 @@ const STATE_LABEL: Record<ConnectionState, string> = {
  * Key hanya dikirim ke server (vault), tidak disimpan di browser,
  * dan tidak pernah ditampilkan lagi setelah disimpan.
  */
-export function ByokPanel() {
+export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
   const [provider, setProvider] = useState("openrouter");
   const [baseUrl, setBaseUrl] = useState(PROVIDERS[0].baseUrl);
   const [model, setModel] = useState("");
@@ -36,16 +37,13 @@ export function ByokPanel() {
   const [state, setState] = useState<ConnectionState>("idle");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
-  const [showcase, setShowcase] = useState(false);
 
   useEffect(() => {
+    // Deny-by-default: tanpa gate private eksplisit form tidak mount
+    // dan settings key tidak diambil sama sekali (tidak ada race
+    // form tampil lalu hilang di showcase).
+    if (gate !== "private") return;
     let cancelled = false;
-    fetch("/api/demo/status")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => {
-        if (!cancelled && d && (d.is_demo_user || d.demo_mode)) setShowcase(true);
-      })
-      .catch(() => {});
     getModelSettings()
       .then((settings) => {
         if (cancelled) return;
@@ -61,7 +59,7 @@ export function ByokPanel() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [gate]);
 
   function pickProvider(id: string) {
     setProvider(id);
@@ -130,11 +128,11 @@ export function ByokPanel() {
         jangan masukkan key asli di sana. Key hanya disimpan di Private
         Instance PuspaBot milikmu sendiri.
       </p>
-      {showcase ? (
+      {gate !== "private" ? (
         <p className="muted">
-          Kamu sedang di Public Showcase: form key disembunyikan dan server menolak
-          menyimpan key. Deploy Private Instance PuspaBot sendiri (Docker satu
-          perintah, lihat README) untuk memakai BYOK dengan key aslimu.
+          {gate === "blocked"
+            ? "Kamu sedang di Public Showcase: form key disembunyikan dan server menolak menyimpan key. Deploy Private Instance PuspaBot sendiri (Docker satu perintah, lihat README) untuk memakai BYOK dengan key aslimu."
+            : "Memeriksa mode instance… form key hanya tampil di Private Instance."}
         </p>
       ) : (
       <>

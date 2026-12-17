@@ -15,7 +15,7 @@ const root = document.getElementById("root");
 if (root) {
   createRoot(root).render(
     <StrictMode>
-      <div className="app-shell">
+      <div className={screen === "login" ? "app-shell app-shell--login" : "app-shell"}>
         <Nav
           current={screen}
           botName={requiredAgentName(bootstrap.agents ?? [])}
