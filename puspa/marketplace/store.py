@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import copy
 import json
-import os
 from datetime import UTC, datetime
 
 from puspa.migrations import apply_migrations
@@ -42,7 +41,9 @@ DEFAULT_DSN = None
 
 def resolve_dsn(dsn=None):
     """Postgres DSN: argument, then env, then the local test default."""
-    return dsn or os.environ.get("PUSPA_DSN") or os.environ.get("PUSPA_TEST_DSN") or DEFAULT_DSN
+    from puspa.db import resolve_dsn as _canonical
+
+    return _canonical(dsn)
 
 
 def create_schema(dsn=None):

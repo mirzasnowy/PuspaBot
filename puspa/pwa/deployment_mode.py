@@ -24,7 +24,7 @@ bukan mengecek env/flag tersebar sendiri-sendiri.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 
 __all__ = [
@@ -158,7 +158,15 @@ def capabilities_for_user(
         is_demo_user=is_demo_user,
         env=env,
     )
-    return capabilities_for(mode)
+    caps = capabilities_for(mode)
+    # Operator may explicitly run the public demo on a persistent
+    # external database + encrypted vault. Then a guest API key is
+    # stored per guest in the vault and survives restart/deploy,
+    # instead of living only in server memory. Default remains
+    # session-only for a plain showcase.
+    if mode is DeploymentMode.SHOWCASE and _env_flag(env, "PUSPA_PERSISTENT_BYOK"):
+        caps = replace(caps, can_store_byok_key=True)
+    return caps
 
 
 def startup_config_problems(

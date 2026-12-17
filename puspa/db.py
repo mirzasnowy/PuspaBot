@@ -102,19 +102,24 @@ def is_sqlite_dsn(dsn) -> bool:
 def resolve_dsn(dsn=None) -> str:
     """One canonical DSN resolution (D-SQLite-2).
 
-    Explicit argument, then ``PUSPA_SQLITE_PATH``, then ``PUSPA_DSN``
-    / ``PUSPA_TEST_DSN``, then the default SQLite file. A Postgres
-    DSN passed explicitly or through the environment is returned
-    unchanged, so the hosted backend keeps working.
+    Explicit argument, then ``PUSPA_DSN`` / ``DATABASE_URL`` /
+    ``PUSPA_TEST_DSN``, then ``PUSPA_SQLITE_PATH``, then the default
+    SQLite file. External database env must win over the Docker
+    image SQLite default, otherwise Render redeploys silently lose
+    chat, config, sessions, and vault rows on the ephemeral disk.
     """
     if dsn is not None:
         return str(dsn)
+    env_dsn = (
+        os.environ.get("PUSPA_DSN")
+        or os.environ.get("DATABASE_URL")
+        or os.environ.get("PUSPA_TEST_DSN")
+    )
+    if env_dsn:
+        return env_dsn
     sqlite_path = os.environ.get(SQLITE_PATH_ENV)
     if sqlite_path:
         return sqlite_path
-    env_dsn = os.environ.get("PUSPA_DSN") or os.environ.get("PUSPA_TEST_DSN")
-    if env_dsn:
-        return env_dsn
     return default_sqlite_path()
 
 
@@ -683,6 +688,23 @@ def connect(dsn=None, *, row_factory=None, autocommit=False, **kwargs):
     resolved = resolve_dsn(dsn)
     if not is_sqlite_dsn(resolved):
         import psycopg
+
+        schema = os.environ.get("PUSPA_DB_SCHEMA", "").strip()
+        if schema:
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", schema):
+                raise ValueError("PUSPA_DB_SCHEMA tidak valid")
+            # One free external Postgres can host demo+private in
+            # separate schemas. Create/select it on every connection
+            # so migrations, chat, config, sessions, and vault never
+            # mix and never fall back to the ephemeral SQLite disk.
+            kwargs.setdefault("options", f"-csearch_path={schema},public")
+            conn = psycopg.connect(resolved, autocommit=True, **kwargs)
+            conn.execute(f'CREATE SCHEMA IF NOT EXISTS "{schema}"')
+            conn.execute(f'SET search_path TO "{schema}", public')
+            conn.autocommit = autocommit
+            if row_factory is not None:
+                conn.row_factory = row_factory
+            return conn
 
         call_kwargs: dict = {}
         if row_factory is not None:
