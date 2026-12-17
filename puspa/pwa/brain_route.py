@@ -9,6 +9,12 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from puspa.brain.config import EngineConfig
+from puspa.brain.util import tokenize
+
+_CFG = EngineConfig()
+_BUDGET_FOR = {'short':'trivial','tool':'simple','long':'moderate','sensitive':'simple','deep':'complex'}
+
 _LONG_MARKERS = (
     "rencana", "langkah", "analisis", "analyse", "analyze", "riset",
     "research", "bandingkan", "compare", "workflow", "jadwalkan",
@@ -53,6 +59,9 @@ class BrainRoute:
             "reason": self.reason,
             "steps": list(self.steps_id),
             "steps_en": list(self.steps_en),
+            "budget": dict(zip(("max_steps","max_seconds","max_tokens","max_revisions"),
+                               _CFG.budgets[_BUDGET_FOR.get(self.kind, "simple")])),
+            "tokens": tokenize(self.reason)[:8],
         }
 
 

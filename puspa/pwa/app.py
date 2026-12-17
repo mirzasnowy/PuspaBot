@@ -1095,8 +1095,12 @@ def create_app(
             {"text": text[:500], "demo": demo_user, "simulated": False},
         )
         status("diterima")
+        from puspa.brain.secrets_guard import contains_secret, redact
         from puspa.pwa.brain_route import classify_input
 
+        # Rahasia tidak pernah masuk memori/riwayat/model (secrets_guard Claude).
+        if text and contains_secret(text):
+            text = redact(text)
         brain = classify_input(text, intent_id, bool(attachments))
         status("mikir_deep" if brain.depth == "deep" else "mikir_panjang" if brain.depth == "long" else "mikir_pendek")
         # Aksi sensitif dari chat selalu jadi card izin dulu.
@@ -1812,8 +1816,12 @@ def create_app(
 
     def _chat_turn(user_id, text, attachments=None, on_status=None,
                    on_token=None, streaming=False, intent_id=None, locale=None):
+        from puspa.brain.secrets_guard import contains_secret, redact
         from puspa.pwa.brain_route import classify_input
 
+        # Rahasia tidak pernah masuk memori/riwayat/model (secrets_guard Claude).
+        if text and contains_secret(text):
+            text = redact(text)
         brain = classify_input(text, intent_id, bool(attachments))
         result = _chat_turn_run(
             user_id, text, attachments, on_status=on_status,
