@@ -52,7 +52,7 @@ assigns `$PORT`; the image's start command honours it
 
 - **It sleeps when idle.** The first request after a sleep pays a
   cold start (tens of seconds). This is a demo, not production.
-- **The disk is ephemeral.** SQLite data, demo/guest accounts, chat
+- **The disk is ephemeral.** SQLite data, showcase visitor accounts, chat
   history, and **BYOK keys visitors saved in the vault are lost on
   every redeploy or restart**. Demo data is resettable by design —
   that is acceptable for a demo, but nobody should treat the demo
@@ -82,7 +82,7 @@ curl -s http://127.0.0.1:8000/health
 | Variable | Demo value | Meaning |
 | --- | --- | --- |
 | `PORT` | assigned by host, else `8000` | Port uvicorn binds. Render sets this; the start command must honour it. |
-| `PUSPA_DEMO_MODE` | `1` | Guest/demo entry without Google OAuth; example data is labelled as simulation. |
+| `PUSPA_DEMO_MODE` | `1` | Public Showcase entry without Google OAuth; example data is labelled as simulation. |
 | `PUSPA_SERVE_MODE` | `local` | Serve mode (`local` operator surface vs `hosted`). See `docs/serve-modes.md`. |
 | `PUSPA_SQLITE_PATH` | `/home/puspa/.puspa/puspa.db` (image default) | SQLite file. Default outside Docker: `~/.puspa/puspa.db`. See `docs/sqlite-backend.md`. |
 | `PUSPA_HOME` | `/home/puspa/.puspa` (image default) | Puspa data home (vault, share inbox, …). Mount a volume here to persist. |

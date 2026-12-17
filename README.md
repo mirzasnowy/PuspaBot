@@ -19,15 +19,25 @@ design. Telegram and WhatsApp are access channels, not the home.
 > fixture data**, not live market data: the live price-comparison engine exists
 > in code but is **not yet proven live** against marketplace anti-bot measures,
 > and live bill checking still needs real customer numbers. What is real today:
-> the PWA, guest demo mode, the BYOK vault, chat against your own model key,
+> the PWA, the public simulation showcase, the BYOK vault in your private
+> instance, chat against your own model key there,
 > approvals, memory, audit ledger, and one-command deploy.
 
-## Try the demo
+## The model: your own private instance
 
-The demo needs no account and no server-side model key. Guests enter in demo
-mode (`PUSPA_DEMO_MODE=1`), see labelled example data, and paste their own
-provider key in Settings to chat with their own model. The key goes into an
-encrypted vault and is never displayed again.
+PuspaBot is a **private, self-hosted PWA**: each user deploys their own
+instance, with their own account, data, and encrypted vault, and reaches it
+remotely through a VPN, an IP whitelist, or unique auth. Your real BYOK key
+and personal chats belong only in your own instance. A paid hosted tier, if
+it comes, is a separate deployment with full tenant isolation.
+
+The public deployment is only a **simulation showcase**: visitors enter in
+showcase mode (`PUSPA_DEMO_MODE=1`) and see labelled example data. The
+showcase backend refuses to store API keys — do not paste a real API key or
+personal data into a shared showcase at all. The showcase disk is ephemeral,
+so anything saved there disappears on restart.
+
+## Try the showcase / run your own
 
 ```bash
 docker build -t puspabot-demo .

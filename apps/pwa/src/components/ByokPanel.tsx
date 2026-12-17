@@ -36,9 +36,16 @@ export function ByokPanel() {
   const [state, setState] = useState<ConnectionState>("idle");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  const [showcase, setShowcase] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
+    fetch("/api/demo/status")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d && (d.is_demo_user || d.demo_mode)) setShowcase(true);
+      })
+      .catch(() => {});
     getModelSettings()
       .then((settings) => {
         if (cancelled) return;
@@ -117,9 +124,20 @@ export function ByokPanel() {
     <section className="card" id="byok" aria-label="API key sendiri">
       <h2>AI &amp; Model — API Key Sendiri (BYOK)</h2>
       <p className="muted">
-        Pakai key provider milikmu untuk balasan model asli. Key disimpan di vault server,
-        tidak pernah ditampilkan lagi, dan tidak masuk log percakapan.
+        Pakai key provider milikmu untuk balasan model asli. Key disimpan di vault
+        instance ini, tidak pernah ditampilkan lagi, dan tidak masuk log percakapan.
+        Di Public Showcase bersama, server menolak menyimpan key apa pun —
+        jangan masukkan key asli di sana. Key hanya disimpan di Private
+        Instance PuspaBot milikmu sendiri.
       </p>
+      {showcase ? (
+        <p className="muted">
+          Kamu sedang di Public Showcase: form key disembunyikan dan server menolak
+          menyimpan key. Deploy Private Instance PuspaBot sendiri (Docker satu
+          perintah, lihat README) untuk memakai BYOK dengan key aslimu.
+        </p>
+      ) : (
+      <>
       <div className="provider-grid" role="radiogroup" aria-label="Provider">
         {PROVIDERS.map((p) => (
           <button
@@ -191,9 +209,11 @@ export function ByokPanel() {
           {saving ? "Menyimpan…" : "Simpan"}
         </button>
         <a className="button-secondary" href="/demo/start">
-          Kembali ke Mode Demo
+          Kembali ke Public Showcase
         </a>
       </div>
+      </>
+      )}
     </section>
   );
 }

@@ -14,13 +14,13 @@ export function LoginScreen() {
         tindakan keluar menunggu persetujuanmu dulu.
       </p>
       <a className="button-primary login-demo" href="/demo/start">
-        Coba Mode Demo
+        Coba Public Showcase
       </a>
       <p className="muted">
-        Tanpa akun, tanpa API key. Data demo diberi label simulasi yang jelas.
+        Tanpa akun, tanpa API key. Ini showcase simulasi bersama; data diberi label jelas dan server menolak menyimpan key. PuspaBot sebenarnya adalah Private Instance milikmu sendiri.
       </p>
       <a className="button-secondary login-google" href="/auth/google">
-        Masuk dengan Google
+        Masuk dengan Google (instance privat)
       </a>
     </div>
   );

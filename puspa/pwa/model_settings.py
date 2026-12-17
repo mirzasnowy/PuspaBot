@@ -39,6 +39,9 @@ smuggled into the stored URL.
 
 from __future__ import annotations
 
+import ipaddress
+import os
+import socket
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
@@ -61,9 +64,15 @@ __all__ = [
     "llm_complete_for_user",
     "pool_quota_bars",
     "resolve_completion_kwargs",
+    "LOCAL_PROVIDERS",
+    "SHOWCASE_BYOK_MESSAGE",
+    "byok_strict_context",
+    "showcase_byok_blocked",
     "save_byok_key",
     "save_selection",
     "validate_base_url",
+    "validate_provider_base_url",
+    "vault_ready",
 ]
 
 #: The three model sources the Settings picker offers.
@@ -96,7 +105,20 @@ KNOWN_BYOK_BASE_URLS = {
     "mistral": "https://api.mistral.ai/v1",
     "xai": "https://api.x.ai/v1",
     "gemini": "https://generativelanguage.googleapis.com/v1beta/openai/",
+    "anthropic": "https://api.anthropic.com/v1",
 }
+
+#: Provider yang menunjuk model di mesin sendiri (Ollama dsb).
+#: Dilarang di konteks demo/hosted: server publik tidak boleh
+#: disuruh menghubungi jaringan internalnya sendiri (SSRF).
+LOCAL_PROVIDERS = frozenset(
+    {"local", "ollama", "lmstudio", "lm-studio", "llamacpp", "llama.cpp", "vllm"}
+)
+
+#: Seam operator untuk tes/dev lokal melawan mock provider di
+#: loopback. Default MATI; jangan pernah dipasang di deploy publik
+#: karena mematikan guard SSRF base URL BYOK.
+_ALLOW_LOCAL_BASE_URL_ENV = "PUSPA_BYOK_ALLOW_LOCAL_BASE_URL"
 
 #: Keys a caller must never try to store through the selection
 #: path. Any payload carrying one is refused outright, so a key
@@ -159,6 +181,158 @@ def validate_base_url(base_url: str) -> str:
     return cleaned
 
 
+def _allow_local_base_url_env() -> bool:
+    return os.environ.get(_ALLOW_LOCAL_BASE_URL_ENV, "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
+
+
+def byok_strict_context(user_id=None, dsn=None) -> bool:
+    """True bila guard SSRF BYOK wajib ketat (showcase/hosted).
+
+    Satu sumber kebenaran: capability DeploymentMode. Operator
+    private self-host lokal tidak ketat: mesin dan jaringan
+    lokalnya sendiri adalah pilihannya sendiri."""
+    from puspa.pwa.deployment_mode import capabilities_for_user
+
+    return capabilities_for_user(user_id, dsn=dsn).ssrf_strict
+
+
+def vault_ready() -> bool:
+    """True bila vault bisa dipakai (master key terpasang & valid).
+
+    Hanya boolean yang keluar; nilai key tidak pernah dibaca ke
+    respons/log. Dipakai status model-settings supaya UI jujur
+    sebelum user mencoba menyimpan key."""
+    try:
+        from puspa.accounts.vault import _master_keys
+
+        return bool(_master_keys())
+    except Exception:
+        return False
+
+
+def _host_resolves_public(hostname: str) -> bool:
+    """Semua alamat hasil resolusi DNS host harus IP publik global.
+
+    Satu saja private/loopback/link-local/metadata = tolak. DNS
+    gagal = tolak (fail-closed). Catatan jujur: ini cek saat
+    validasi; rebinding DNS di antara cek dan connect (TOCTOU)
+    masih mungkin secara teori dan tidak ditutup di sini."""
+    try:
+        infos = socket.getaddrinfo(hostname, 443, proto=socket.IPPROTO_TCP)
+    except OSError:
+        return False
+    addresses = {info[4][0] for info in infos if info and len(info) > 4 and info[4]}
+    if not addresses:
+        return False
+    for raw in addresses:
+        try:
+            address = ipaddress.ip_address(raw)
+        except ValueError:
+            return False
+        if not address.is_global:
+            return False
+    return True
+
+
+def validate_provider_base_url(
+    provider: str | None,
+    base_url: str | None,
+    *,
+    allow_local: bool = False,
+) -> str:
+    """Guard SSRF untuk base URL BYOK di konteks demo/hosted.
+
+    - Provider dikenal: wajib host resmi provider itu, https,
+      port 443/standar. Base URL kosong = endpoint resmi.
+    - Provider local/Ollama: hanya bila ``allow_local`` (operator
+      self-host non-demo); di demo/hosted ditolak.
+    - Provider custom/tidak dikenal: base URL wajib diisi, https
+      saja, dan host harus resolve ke IP publik global (private,
+      loopback, link-local, dan alamat metadata cloud ditolak).
+
+    Mengembalikan base URL bersih. ``ValueError`` berbahasa
+    Indonesia untuk semua penolakan; tidak ada detail internal.
+    """
+    name = (provider or "").strip().lower()
+    raw = (base_url or "").strip()
+    if _allow_local_base_url_env():
+        # Seam tes/dev operator (mock provider loopback). Default
+        # mati; deploy publik tidak memasangnya.
+        if raw:
+            return validate_base_url(raw)
+        if name in KNOWN_BYOK_BASE_URLS:
+            return KNOWN_BYOK_BASE_URLS[name]
+        raise ValueError(
+            "Base URL wajib diisi untuk provider custom atau yang tidak dikenal."
+        )
+    if name in LOCAL_PROVIDERS:
+        if not allow_local:
+            raise ValueError(
+                "Provider model lokal (mis. Ollama) tidak tersedia di mode "
+                "demo/hosted. Pakai provider BYOK dengan endpoint https resmi."
+            )
+        return validate_base_url(raw or DEFAULT_LOCAL_BASE_URL)
+    if name in KNOWN_BYOK_BASE_URLS:
+        official = KNOWN_BYOK_BASE_URLS[name]
+        if not raw:
+            return official
+        cleaned = validate_base_url(raw)
+        parsed = urlparse(cleaned)
+        official_host = urlparse(official).hostname
+        if (
+            parsed.scheme != "https"
+            or (parsed.hostname or "").lower() != official_host
+            or parsed.port not in (None, 443)
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError(
+                f"Base URL untuk provider {name} harus endpoint resmi "
+                f"https://{official_host}. Endpoint lain ditolak demi keamanan."
+            )
+        return cleaned
+    # Custom / tidak dikenal.
+    if not raw:
+        raise ValueError(
+            "Base URL wajib diisi untuk provider custom atau yang tidak "
+            "dikenal, dan harus berupa alamat https publik."
+        )
+    cleaned = validate_base_url(raw)
+    parsed = urlparse(cleaned)
+    hostname = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or parsed.query or parsed.fragment:
+        raise ValueError("Base URL provider custom harus https tanpa query/fragment.")
+    if (
+        not hostname
+        or hostname == "localhost"
+        or hostname.endswith((".localhost", ".local", ".internal", ".home", ".lan"))
+    ):
+        raise ValueError(
+            "Base URL provider custom tidak boleh menunjuk host lokal/internal."
+        )
+    try:
+        literal = ipaddress.ip_address(hostname)
+    except ValueError:
+        literal = None
+    if literal is not None:
+        if not literal.is_global:
+            raise ValueError(
+                "Base URL provider custom tidak boleh menunjuk alamat IP "
+                "private, loopback, atau internal."
+            )
+    elif not _host_resolves_public(hostname):
+        raise ValueError(
+            "Host base URL provider custom tidak resolve ke alamat IP "
+            "publik, jadi ditolak demi keamanan."
+        )
+    return cleaned
+
+
 def create_schema(dsn=None) -> None:
     """Apply the ``model_settings`` table (migration 0016_model_settings).
 
@@ -205,7 +379,7 @@ def save_selection(user_id, selection: ModelSelection | dict, dsn=None) -> Model
         resolved = selection
     else:
         raise ValueError("selection must be a ModelSelection or a dict")
-    resolved = _normalize(resolved)
+    resolved = _normalize(resolved, strict=byok_strict_context(user_id, dsn=dsn))
     create_schema(dsn)
 
     with _connect(dsn) as conn:
@@ -229,8 +403,14 @@ def save_selection(user_id, selection: ModelSelection | dict, dsn=None) -> Model
     return get_selection(user_id, dsn=dsn)
 
 
-def _normalize(selection: ModelSelection) -> ModelSelection:
-    """Validate one selection and fill in the per-source defaults."""
+def _normalize(selection: ModelSelection, *, strict: bool = False) -> ModelSelection:
+    """Validate one selection and fill in the per-source defaults.
+
+    ``strict`` = konteks demo/hosted: sumber local ditolak dan base
+    URL BYOK melewati guard SSRF :func:`validate_provider_base_url`.
+    Operator self-host lokal non-demo tetap bebas menunjuk endpoint
+    LAN-nya sendiri."""
+
     source = selection.source.strip().lower() if isinstance(selection.source, str) else ""
     if source not in SOURCES:
         raise ValueError(f"unknown model source {selection.source!r} (known: {', '.join(SOURCES)})")
@@ -245,6 +425,11 @@ def _normalize(selection: ModelSelection) -> ModelSelection:
         # no model, no provider override is kept.
         return ModelSelection(source="hosted")
     if source == "local":
+        if strict and not _allow_local_base_url_env():
+            raise ValueError(
+                "Model lokal tidak tersedia di mode demo/hosted. "
+                "Pakai BYOK dengan key milikmu sendiri."
+            )
         return ModelSelection(
             source="local",
             base_url=validate_base_url(base_url) if base_url else DEFAULT_LOCAL_BASE_URL,
@@ -252,9 +437,22 @@ def _normalize(selection: ModelSelection) -> ModelSelection:
         )
     # byok
     if provider is None:
-        raise ValueError("BYOK selection needs a provider name (e.g. 'openrouter')")
+        raise ValueError("Pilihan BYOK butuh nama provider (mis. 'openrouter').")
+    if provider in LOCAL_PROVIDERS and strict and not _allow_local_base_url_env():
+        raise ValueError(
+            "Provider model lokal (mis. Ollama) tidak tersedia di mode demo/hosted."
+        )
     if base_url is not None:
-        base_url = validate_base_url(base_url)
+        base_url = (
+            validate_provider_base_url(provider, base_url, allow_local=False)
+            if strict
+            else validate_base_url(base_url)
+        )
+    elif strict and provider not in KNOWN_BYOK_BASE_URLS and not _allow_local_base_url_env():
+        raise ValueError(
+            "Base URL wajib diisi untuk provider custom atau yang tidak "
+            "dikenal, dan harus berupa alamat https publik."
+        )
     return ModelSelection(source="byok", base_url=base_url, model=model, provider=provider)
 
 
@@ -286,19 +484,39 @@ def get_selection(user_id, dsn=None) -> ModelSelection:
     return selection
 
 
+SHOWCASE_BYOK_MESSAGE = (
+    "Showcase demo ini simulasi bersama, jadi key asli tidak disimpan "
+    "di sini. Jangan masukkan key apa pun di showcase publik; key "
+    "asli hanya dipakai di instance privat milikmu sendiri."
+)
+
+
+def showcase_byok_blocked(user_id=None, dsn=None) -> bool:
+    """True di showcase publik: tidak ada key yang boleh tersimpan
+    di sana. Instance privat/hosted milik user sendiri boleh.
+    Satu sumber kebenaran: capability DeploymentMode."""
+    from puspa.pwa.deployment_mode import capabilities_for_user
+
+    return not capabilities_for_user(user_id, dsn=dsn).can_store_byok_key
+
+
 def save_byok_key(user_id, provider: str, key: str, dsn=None) -> None:
     """Store a BYOK key in the existing per-user vault, and only there.
 
     The vault entry is ``byok:<provider>`` (envelope-encrypted;
     only ciphertext reaches the database). An empty key is
-    refused; the key value is never logged or returned.
+    refused; the key value is never logged or returned. In the
+    public showcase (demo mode / demo user) storing is refused
+    outright: a shared simulation must never hold a real key.
     """
     from puspa.accounts.vault import put as vault_put
 
+    if showcase_byok_blocked(user_id, dsn=dsn):
+        raise ValueError(SHOWCASE_BYOK_MESSAGE)
     if not isinstance(provider, str) or not provider.strip():
-        raise ValueError("BYOK provider must be a non-empty string")
+        raise ValueError("Nama provider BYOK wajib diisi.")
     if not isinstance(key, str) or not key.strip():
-        raise ValueError("BYOK key must be a non-empty string")
+        raise ValueError("API key BYOK wajib diisi.")
     vault_put(user_id, _byok_vault_name(provider), key, dsn=dsn)
 
 
@@ -346,7 +564,13 @@ def resolve_completion_kwargs(user_id, selection: ModelSelection | None = None, 
         selection = get_selection(user_id, dsn=dsn)
     if selection.source == "hosted":
         return {}
+    strict = byok_strict_context(user_id, dsn=dsn)
     if selection.source == "local":
+        if strict and not _allow_local_base_url_env():
+            raise ValueError(
+                "Model lokal tidak tersedia di mode demo/hosted. "
+                "Pakai BYOK dengan key milikmu sendiri."
+            )
         return {
             "base_url": selection.base_url or DEFAULT_LOCAL_BASE_URL,
             "api_key": LOCAL_DUMMY_KEY,
@@ -366,6 +590,12 @@ def resolve_completion_kwargs(user_id, selection: ModelSelection | None = None, 
             ) from exc
         kwargs: dict = {"api_key": key, "provider": provider}
         base_url = selection.base_url or KNOWN_BYOK_BASE_URLS.get(provider)
+        if strict:
+            # Jalur chat BYOK melewati guard yang sama dengan
+            # test-connection, termasuk seleksi lama yang tersimpan
+            # sebelum guard ada. Provider tak dikenal tanpa base
+            # URL = error jelas, bukan diam-diam ke endpoint lain.
+            base_url = validate_provider_base_url(provider, base_url, allow_local=False)
         if base_url is not None:
             kwargs["base_url"] = base_url
         if selection.model:
@@ -420,6 +650,13 @@ def complete_with_selection(
 
     resolved = resolve_completion_kwargs(user_id, selection, dsn=dsn)
     merged = {**resolved, **kwargs}
+    if "base_url" in kwargs and byok_strict_context(user_id, dsn=dsn):
+        # Override eksplisit pemanggil tidak boleh melewati guard.
+        merged["base_url"] = validate_provider_base_url(
+            str(merged.get("provider") or ""),
+            str(kwargs.get("base_url") or ""),
+            allow_local=False,
+        )
     if messages is not None:
         return complete_messages(messages, role=role, user_id=user_id, dsn=dsn, **merged)
     if not prompt:

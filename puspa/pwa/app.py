@@ -166,6 +166,7 @@ def create_app(
 
     app.state.demo_mode = demo_backend.demo_mode_enabled()
     app.state.demo_user_ids: set[str] = set()
+    app.state.non_demo_user_ids: set[str] = set()
     app.state.chat_store = demo_backend.ChatStore(app.state.dsn)
     app.state.approval_store = demo_backend.ApprovalStore(app.state.dsn)
     app.state.demo_rate_limiter = demo_backend.RateLimiter(
@@ -249,6 +250,38 @@ def create_app(
 
     serve_mode = resolve_serve_mode()
     app.state.serve_mode = serve_mode.value
+    # Startup fail-fast konfigurasi mode (DeploymentMode satu
+    # sumber kebenaran): showcase + seam matikan-guard-SSRF =
+    # menolak start. Private/hosted tanpa vault key = error jelas
+    # di log operator saat startup (dan menolak start bila
+    # PUSPA_REQUIRE_VAULT_KEY=1), bukan error bocor saat simpan.
+    # Showcase tanpa vault key boleh jalan: key ditolak di sana.
+    from puspa.pwa.deployment_mode import startup_config_problems
+    from puspa.pwa.model_settings import vault_ready as _vault_ready_at_startup
+
+    app.state.config_problems = startup_config_problems(
+        demo_mode=app.state.demo_mode,
+        serve_mode=app.state.serve_mode,
+        vault_ready=_vault_ready_at_startup(),
+    )
+    if app.state.config_problems:
+        import logging
+
+        _startup_log = logging.getLogger("puspa.pwa.startup")
+        for _problem in app.state.config_problems:
+            _startup_log.error("Konfigurasi mode: %s", _problem)
+        _fatal = any(p.startswith("FATAL:") for p in app.state.config_problems)
+        _require_vault = os.environ.get("PUSPA_REQUIRE_VAULT_KEY", "").strip().lower() in (
+            "1",
+            "true",
+            "yes",
+            "on",
+        )
+        if _fatal or _require_vault:
+            raise RuntimeError(
+                "Konfigurasi mode tidak konsisten, server menolak start: "
+                + " ".join(app.state.config_problems)
+            )
     app.state.pairing_store = PairingStore()
     app.state.gateway_log = GatewayDecisionLog()
 
@@ -328,9 +361,65 @@ def create_app(
         try:
             from puspa.accounts.ports import validate_session
 
-            return validate_session(token, dsn=app.state.dsn)
+            user_id = validate_session(token, dsn=app.state.dsn)
         except Exception:
             return None
+        if _session_expired(token, user_id):
+            # Sesi kedaluwarsa dicabut server-side, bukan hanya
+            # cookie yang habis: token lama tidak bisa dipakai lagi.
+            with contextlib.suppress(Exception):
+                from puspa.accounts.ports import revoke_session
+
+                revoke_session(token, dsn=app.state.dsn)
+            return None
+        return user_id
+
+    def _session_expired(token: str, user_id) -> bool:
+        """Umur sesi maksimum dari ``sessions.created_at``.
+
+        Default 30 hari (cookie login Google), 7 hari untuk user
+        demo (cookie demo). Bisa diatur operator lewat
+        PUSPA_SESSION_MAX_AGE_DAYS. Gagal membaca baris sesi =
+        tidak kedaluwarsa di sini (validate_session sudah
+        membuktikan token sah); jangan kunci user keluar karena
+        error baca sesaat."""
+        try:
+            import hashlib
+            from datetime import UTC, datetime
+
+            from puspa.accounts.ports import _connect
+
+            with _connect(app.state.dsn) as conn, conn.cursor() as cur:
+                cur.execute(
+                    "SELECT created_at FROM sessions WHERE token_hash = %s",
+                    (hashlib.sha256(token.encode()).hexdigest(),),
+                )
+                row = cur.fetchone()
+            if not row or row[0] is None:
+                return False
+            created = row[0]
+            if isinstance(created, str):
+                created = datetime.fromisoformat(created.replace("Z", "+00:00"))
+            if created.tzinfo is None:
+                created = created.replace(tzinfo=UTC)
+            try:
+                max_days = float(os.environ.get("PUSPA_SESSION_MAX_AGE_DAYS", "30"))
+            except ValueError:
+                max_days = 30.0
+            if demo_backend.is_demo_user(user_id, dsn=app.state.dsn):
+                max_days = min(max_days, 7.0)
+            return (datetime.now(UTC) - created).total_seconds() > max_days * 86400
+        except Exception:
+            return False
+
+    def _client_ip(request: Request) -> str:
+        """IP klien untuk rate limit: entri pertama X-Forwarded-For
+        (proxy Render menaruh IP asli di sana), jatuh ke alamat
+        koneksi langsung bila header tidak ada."""
+        forwarded = request.headers.get("x-forwarded-for", "")
+        if forwarded.strip():
+            return forwarded.split(",")[0].strip() or "unknown"
+        return request.client.host if request.client else "unknown"
 
     def need_user(request: Request):
         user_id = user(request)
@@ -369,24 +458,156 @@ def create_app(
             return False
         if str(user_id) in app.state.demo_user_ids:
             return True
+        if str(user_id) in app.state.non_demo_user_ids:
+            return False
         if demo_backend.is_demo_user(user_id, dsn=app.state.dsn):
             app.state.demo_user_ids.add(str(user_id))
             return True
+        app.state.non_demo_user_ids.add(str(user_id))
         return False
 
+    def _capabilities(user_id=None):
+        """Capability DeploymentMode untuk user ini (satu sumber
+        kebenaran: private/showcase/hosted). Semua guard di app
+        membaca dari sini, bukan cek flag tersebar."""
+        from puspa.pwa.deployment_mode import capabilities_for_user
+
+        return capabilities_for_user(
+            user_id,
+            dsn=app.state.dsn,
+            demo_mode=app.state.demo_mode,
+            serve_mode=app.state.serve_mode,
+            is_demo_user=_is_demo(user_id) if user_id else False,
+        )
+
+    def _vault_ready() -> bool:
+        try:
+            from puspa.pwa.model_settings import vault_ready
+
+            return bool(vault_ready())
+        except Exception:
+            return False
+
+    def _vault_not_ready_response() -> JSONResponse:
+        """Error vault jujur untuk user, tanpa nama env/detail internal."""
+        return JSONResponse(
+            {
+                "ok": False,
+                "error_kind": "vault_not_ready",
+                "vault_ready": False,
+                "error": (
+                    "Penyimpanan key terenkripsi di server belum siap, jadi "
+                    "key belum bisa disimpan. Ini masalah konfigurasi server, "
+                    "bukan key kamu. Coba lagi nanti atau hubungi pengelola server."
+                ),
+            },
+            status_code=503,
+        )
+
+    # -- Allowlist user demo (deny-by-default) ---------------------------
+    # User demo hanya boleh: layar dasar 5 tab, chat, model-settings
+    # BYOK miliknya, approval demo, audit miliknya, memori miliknya,
+    # bahasa/profil dasar, dan logout. Semua endpoint lain (admin,
+    # operator, computer, settings global, diagnostics, connectors
+    # OAuth, rooms, missions, hub, voice, routing, ...) = 403,
+    # termasuk endpoint yang belum ada hari ini. Berlaku kapan pun
+    # user-nya user demo, mode serve apa pun (local/hosted).
+    _DEMO_ALLOWED_EXACT = {
+        ("GET", "/"),
+        ("GET", "/app"),
+        ("GET", "/masuk"),
+        ("GET", "/health"),
+        ("GET", "/manifest.json"),
+        ("GET", "/sw.js"),
+        ("GET", "/favicon.ico"),
+        ("GET", "/chat"),
+        ("GET", "/tasks"),
+        ("GET", "/memory"),
+        ("GET", "/modules"),
+        ("GET", "/settings"),
+        ("GET", "/demo"),
+        ("POST", "/demo"),
+        ("GET", "/demo/start"),
+        ("POST", "/demo/start"),
+        ("POST", "/api/logout"),
+        ("POST", "/api/auth/logout"),
+        ("POST", "/api/chat"),
+        ("POST", "/api/chat/stream"),
+        ("GET", "/api/chat/messages"),
+        ("GET", "/api/audit/verify"),
+        ("GET", "/api/audit/entries"),
+        ("GET", "/api/model-settings"),
+        ("POST", "/api/model-settings"),
+        ("POST", "/api/model-settings/byok-key"),
+        ("DELETE", "/api/model-settings/byok-key"),
+        ("POST", "/api/model-settings/test-connection"),
+        ("POST", "/api/model-settings/test"),
+        ("GET", "/api/model-settings/pool-quota"),
+        ("GET", "/api/language"),
+        ("POST", "/api/language"),
+        ("GET", "/api/i18n/catalog"),
+        ("GET", "/api/profile/display-name"),
+        ("POST", "/api/profile/display-name"),
+        ("GET", "/api/agent/avatar"),
+        ("GET", "/api/memory"),
+        ("GET", "/api/graph"),
+    }
+    _DEMO_ALLOWED_PREFIXES = (
+        ("GET", "/static/"),
+        ("GET", "/assets/"),
+        ("GET", "/api/chat/attachments/"),
+        ("GET", "/api/demo/"),
+        ("POST", "/api/demo/"),
+        ("POST", "/api/persetujuan/"),
+        ("GET", "/api/memory/"),
+        ("POST", "/api/memory/"),
+        ("PATCH", "/api/memory/"),
+        ("DELETE", "/api/memory/"),
+        ("GET", "/api/graph/"),
+        ("POST", "/api/graph/"),
+        ("PATCH", "/api/graph/"),
+        ("DELETE", "/api/graph/"),
+    )
+
+    def _demo_path_allowed(method: str, path: str) -> bool:
+        if method == "HEAD":
+            method = "GET"
+        if (method, path) in _DEMO_ALLOWED_EXACT:
+            return True
+        # Memori ruangan bersama bukan memori sendiri.
+        if path.startswith("/api/memory/rooms/"):
+            return False
+        return any(
+            method == allowed_method and path.startswith(prefix)
+            for allowed_method, prefix in _DEMO_ALLOWED_PREFIXES
+        )
+
     @app.middleware("http")
-    async def _demo_operator_guard(request: Request, call_next):
-        # User demo tidak pernah menyentuh panel operator/admin, mode
-        # serve apa pun. User operator asli tidak terpengaruh.
-        path = request.url.path
-        if path == "/admin" or path.startswith(("/api/admin", "/api/operator")):
-            user_id = user(request)
-            if user_id and _is_demo(user_id):
-                return JSONResponse(
-                    {"error": "Panel operator tidak tersedia untuk user demo."},
-                    status_code=403,
-                )
-        return await call_next(request)
+    async def _demo_guard_and_security_headers(request: Request, call_next):
+        user_id = user(request)
+        if user_id and _is_demo(user_id) and not _capabilities(user_id).can_operator_admin and not _demo_path_allowed(
+            request.method, request.url.path
+        ):
+            response = JSONResponse(
+                {
+                    "error": (
+                        "Fitur ini tidak tersedia untuk user demo. "
+                        "Mode demo hanya untuk chat, pengaturan model BYOK, "
+                        "persetujuan demo, audit, dan memori milikmu sendiri."
+                    )
+                },
+                status_code=403,
+            )
+        else:
+            response = await call_next(request)
+        # Header keamanan dasar di semua respons. CSP hanya
+        # frame-ancestors (anti-clickjacking) supaya tidak merusak
+        # PWA/SPA yang memuat aset dan script-nya sendiri.
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "same-origin")
+        response.headers.setdefault("Content-Security-Policy", "frame-ancestors 'self'")
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        return response
 
     def _chat_history(user_id) -> list[dict]:
         try:
@@ -434,10 +655,21 @@ def create_app(
         if selection.source == "byok" and selection.has_byok_key:
             return selection, True, "byok"
         if selection.source == "local":
+            # Model lokal = server menghubungi jaringan internal;
+            # capability showcase/hosted melarangnya.
+            if not _capabilities(user_id).local_model_allowed:
+                return selection, False, "none"
             return selection, True, "local"
-        if selection.source == "hosted" and not app.state.demo_mode:
+        if selection.source == "hosted" and _capabilities(user_id).mode.value != "showcase":
+            # Hosted memakai key server; showcase/user demo tidak
+            # pernah boleh membakar key operator.
             return selection, True, "hosted"
         return selection, False, "none"
+
+    def _no_key_reply(demo_user: bool) -> str:
+        if app.state.demo_mode or demo_user:
+            return demo_backend.SHOWCASE_NO_KEY_REPLY
+        return demo_backend.NO_KEY_REPLY
 
     def _build_model_messages(user_id, history: list[dict]) -> list[dict]:
         facts = _memory_facts(user_id)
@@ -460,9 +692,14 @@ def create_app(
                 messages.append({"role": role, "content": message["text"]})
         return messages
 
-    def _register_approval_card(card: dict) -> None:
+    def _register_approval_card(card: dict, user_id=None) -> None:
+        now = time.time()
         app.state.approval[card["id"]] = {
             "request_id": card["id"],
+            # Pemilik + kedaluwarsa untuk jalur legacy
+            # /api/persetujuan/{id}: hanya pemilik yang boleh
+            # memutuskan, dan hanya sebelum expires_at.
+            "user_id": str(user_id) if user_id is not None else None,
             "status": card["status"],
             "kind": card["kind"],
             "target": card["target"],
@@ -472,7 +709,8 @@ def create_app(
             "demo": True,
             "simulated": True,
             "label": demo_backend.DEMO_LABEL,
-            "presented_at": time.time(),
+            "presented_at": now,
+            "expires_at": now + 24 * 3600,
         }
 
     def _chat_turn(user_id, text, attachments=None, on_status=None, on_token=None, streaming=False):
@@ -529,7 +767,7 @@ def create_app(
                         amount_rp=spec["amount_rp"],
                         content=spec["content"],
                     )
-                    _register_approval_card(card)
+                    _register_approval_card(card, user_id)
                     demo_backend.audit_append(
                         app.state.dsn,
                         user_id,
@@ -579,7 +817,7 @@ def create_app(
             reply = _persist_message(
                 user_id,
                 "puspa",
-                demo_backend.NO_KEY_REPLY,
+                _no_key_reply(demo_user),
                 {"demo": app.state.demo_mode, "simulated": False, "needs_key": True},
             )
             demo_backend.audit_append(
@@ -634,7 +872,7 @@ def create_app(
             reply = _persist_message(
                 user_id,
                 "puspa",
-                demo_backend.NO_KEY_REPLY,
+                _no_key_reply(demo_user),
                 {"demo": app.state.demo_mode, "simulated": False, "needs_key": True},
             )
             status("selesai")
@@ -741,7 +979,7 @@ def create_app(
         if approval_id in app.state.approval:
             app.state.approval[approval_id]["status"] = card["status"]
         else:
-            _register_approval_card(card)
+            _register_approval_card(card, user_id)
         app.state.fatigue_tracker.record_decision(approval_id, approved=approve)
         demo_backend.audit_append(
             app.state.dsn,
@@ -858,7 +1096,7 @@ def create_app(
             return JSONResponse(
                 {"error": "Mode demo tidak aktif di server ini."}, status_code=404
             )
-        client_ip = request.client.host if request.client else "unknown"
+        client_ip = _client_ip(request)
         if not app.state.demo_rate_limiter.allow(client_ip):
             return JSONResponse(
                 {"error": "Terlalu banyak percobaan masuk demo. Tunggu sebentar lalu coba lagi."},
@@ -892,7 +1130,8 @@ def create_app(
             "akun Google dan tanpa API key. Coba tiga alur ini: bandingkan "
             "harga Sony WF-1000XM5, cek tagihan PLN/PDAM, atau lihat "
             "keamanan & audit ledger. Untuk chat dengan model AI asli, "
-            "pasang API key milikmu sendiri (BYOK) di Pengaturan."
+            "Showcase ini simulasi bersama: jangan masukkan key asli di sini; "
+            "model asli hanya di instance privat milikmu sendiri."
         )
         _persist_message(
             user_id,
@@ -932,8 +1171,41 @@ def create_app(
         )
         return response
 
+    def _demo_start_confirm_page(request: Request):
+        """GET tidak membuat sesi (POST-only untuk efek samping).
+
+        Tombol frontend adalah link GET /demo/start, jadi GET
+        menampilkan halaman konfirmasi berisi form POST yang
+        terkirim otomatis: alur tetap satu klik dari layar masuk,
+        tapi GET polos (prefetch, img tag, crawler) tidak pernah
+        membuat user/sesi demo. Tanpa JavaScript, tombol manual
+        yang sama tetap bekerja."""
+        if not app.state.demo_mode:
+            return JSONResponse(
+                {"error": "Mode demo tidak aktif di server ini."}, status_code=404
+            )
+        if user(request):
+            return RedirectResponse("/chat", status_code=303)
+        html = (
+            "<!doctype html><html lang=\"id\"><head><meta charset=\"utf-8\">"
+            "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+            "<title>Masuk Mode Demo — PuspaBot</title></head><body>"
+            "<main><h1>Mode Demo — data simulasi</h1>"
+            "<p>Kamu akan masuk sebagai tamu demo tanpa akun Google dan "
+            "tanpa API key. Data demo diberi label simulasi yang jelas.</p>"
+            "<form id=\"demo-start\" method=\"post\" action=\"/demo/start\">"
+            "<button type=\"submit\">Masuk Mode Demo</button></form>"
+            "<script>document.getElementById('demo-start').submit();</script>"
+            "</main></body></html>"
+        )
+        return HTMLResponse(html)
+
     @app.get("/demo")
     def demo_entry(request: Request):
+        return _demo_start_confirm_page(request)
+
+    @app.post("/demo")
+    def demo_entry_post(request: Request):
         return _demo_start(request)
 
     @app.post("/demo/start")
@@ -942,7 +1214,24 @@ def create_app(
 
     @app.get("/demo/start")
     def demo_start_get(request: Request):
-        return _demo_start(request)
+        return _demo_start_confirm_page(request)
+
+    @app.post("/api/logout")
+    @app.post("/api/auth/logout")
+    def logout(request: Request):
+        """Keluar: cabut sesi server-side + hapus cookie.
+
+        Idempoten: tanpa sesi pun balas ok, supaya UI tidak
+        terjebak. Token lama tidak bisa dipakai lagi setelah ini."""
+        token = request.cookies.get("puspa_sesi")
+        if token:
+            with contextlib.suppress(Exception):
+                from puspa.accounts.ports import revoke_session
+
+                revoke_session(token, dsn=app.state.dsn)
+        response = JSONResponse({"ok": True})
+        response.delete_cookie("puspa_sesi", httponly=True, samesite="lax")
+        return response
 
     @app.get("/api/demo/status")
     def demo_status(request: Request):
@@ -955,6 +1244,9 @@ def create_app(
             "label": demo_backend.DEMO_LABEL,
             "model_ready": ready,
             "has_byok_key": bool(selection and selection.has_byok_key),
+            "vault_ready": _vault_ready(),
+            "byok_storage_enabled": _capabilities(user_id).can_store_byok_key,
+            "deployment_mode": _capabilities(user_id).mode.value,
             "memory_facts": demo_backend.DEMO_MEMORY_FACTS if _is_demo(user_id) else [],
             "intents": [
                 {"id": "price", "label": "Bandingkan harga Sony WF-1000XM5"},
@@ -1120,7 +1412,13 @@ def create_app(
                 e for e in app.state.event if e.get("type", "").startswith("handoff_")
             ]
         elif screen == "tasks":
-            ctx["approval"] = list(app.state.approval.values())
+            # Hanya kartu milik user ini; daftar approval in-memory
+            # global tidak boleh bocor antar user lewat bootstrap.
+            ctx["approval"] = [
+                item
+                for item in app.state.approval.values()
+                if isinstance(item, dict) and str(item.get("user_id") or "") == str(user_id)
+            ]
             # E-10: first showing of each card starts the fatigue
             # clock. The timestamp is stamped on the item (so a
             # decision without a live tracker still has it) and
@@ -1414,11 +1712,17 @@ def create_app(
         block = None
         with contextlib.suppress(Exception):
             block = observability_block()
-        return build_health_payload(
+        payload = build_health_payload(
             app.state.embedding_health,
             serve_mode=app.state.serve_mode,
             observability=block,
         )
+        # Mode + kesiapan vault sebagai boolean saja; detail
+        # konfigurasi hanya di log operator, bukan health publik.
+        payload["deployment_mode"] = _capabilities(None).mode.value
+        payload["vault_ready"] = _vault_ready()
+        payload["byok_storage_enabled"] = _capabilities(None).can_store_byok_key
+        return payload
 
     # -- end E-14 --------------------------------------------------------
 
@@ -1448,7 +1752,7 @@ def create_app(
 
     # -- API -------------------------------------------------------------
     def _chat_rate_limited(request: Request):
-        client_ip = request.client.host if request.client else "unknown"
+        client_ip = _client_ip(request)
         if app.state.chat_rate_limiter.allow(client_ip):
             return None
         return JSONResponse(
@@ -1500,7 +1804,7 @@ def create_app(
                 return JSONResponse({"error": str(exc)}, status_code=400)
             attachments.append(attachment.to_public_dict())
         if not text.strip() and not attachments:
-            return JSONResponse({"error": "empty message"}, status_code=400)
+            return JSONResponse({"error": "Pesan kosong. Tulis pesan dulu, lalu kirim."}, status_code=400)
         from starlette.concurrency import run_in_threadpool
 
         return await run_in_threadpool(_chat_turn, user_id, text, attachments)
@@ -1530,7 +1834,7 @@ def create_app(
             form = await request.form()
             text = str(form.get("text") or "")
         if not text.strip():
-            return JSONResponse({"error": "empty message"}, status_code=400)
+            return JSONResponse({"error": "Pesan kosong. Tulis pesan dulu, lalu kirim."}, status_code=400)
 
         import queue
         import threading
@@ -1778,9 +2082,35 @@ def create_app(
                 return JSONResponse({"error": str(exc)}, status_code=exc.status)
             return {"ok": True, "status": card["status"], "approval": card}
         item = app.state.approval.get(request_id)
-        if item is None:
+        # Owner-check jalur legacy: kartu tanpa pemilik tercatat,
+        # atau milik user lain, terbaca sama seperti tidak ada
+        # (404) supaya id kartu tidak bisa diprobe antar user.
+        if item is None or str(item.get("user_id") or "") != str(user_id):
             return JSONResponse(
                 {"error": user_error("error.unknown_request", user_id)}, status_code=404
+            )
+        expires_at = item.get("expires_at")
+        if expires_at is None and item.get("presented_at"):
+            expires_at = float(item["presented_at"]) + 24 * 3600
+        if expires_at is not None and time.time() > float(expires_at):
+            return JSONResponse(
+                {
+                    "error": (
+                        "Kartu persetujuan ini sudah kedaluwarsa dan tidak "
+                        "bisa diputuskan. Minta kartu baru."
+                    )
+                },
+                status_code=409,
+            )
+        if item.get("status") not in (None, "pending"):
+            return JSONResponse(
+                {
+                    "error": (
+                        f"Kartu ini sudah diputuskan ({item.get('status')}) "
+                        "dan tidak bisa diubah."
+                    )
+                },
+                status_code=409,
             )
         item["status"] = "approved" if approve == "ya" else "rejected"
         # E-10: record the decision latency for the fatigue signal.
@@ -1881,9 +2211,15 @@ def create_app(
         from puspa.pwa.model_settings import get_selection
 
         try:
-            return get_selection(user_id, dsn=app.state.dsn).to_public_dict()
-        except Exception as exc:
-            return JSONResponse({"error": str(exc)}, status_code=400)
+            selection = get_selection(user_id, dsn=app.state.dsn).to_public_dict()
+            selection["vault_ready"] = _vault_ready()
+            selection["byok_storage_enabled"] = _capabilities(user_id).can_store_byok_key
+            return selection
+        except Exception:
+            return JSONResponse(
+                {"error": "Pengaturan model belum bisa dibaca. Coba lagi sebentar."},
+                status_code=400,
+            )
 
     @app.post("/api/model-settings")
     async def api_save_model_settings(request: Request):
@@ -1916,11 +2252,19 @@ def create_app(
                 },
                 dsn=app.state.dsn,
             )
-            return saved.to_public_dict()
+            result = saved.to_public_dict()
+            result["vault_ready"] = _vault_ready()
+            result["byok_storage_enabled"] = _capabilities(user_id).can_store_byok_key
+            return result
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
-        except Exception as exc:
-            return JSONResponse({"error": str(exc)}, status_code=400)
+        except Exception:
+            if not _vault_ready():
+                return _vault_not_ready_response()
+            return JSONResponse(
+                {"error": "Pengaturan model belum bisa disimpan. Coba lagi sebentar."},
+                status_code=400,
+            )
 
     @app.post("/api/model-settings/byok-key")
     async def api_save_byok_key(request: Request):
@@ -1929,23 +2273,47 @@ def create_app(
             return JSONResponse(
                 {"error": render_server_line("error.not_logged_in")}, status_code=401
             )
-        from puspa.pwa.model_settings import save_byok_key
+        from puspa.pwa.model_settings import SHOWCASE_BYOK_MESSAGE, save_byok_key
 
+        if not _capabilities(user_id).can_store_byok_key:
+            # Showcase publik = simulasi bersama: tidak ada key
+            # asli yang disimpan di sini, titik.
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "error_kind": "showcase_byok_disabled",
+                    "byok_storage_enabled": False,
+                    "error": SHOWCASE_BYOK_MESSAGE,
+                },
+                status_code=403,
+            )
         try:
             data = await request.json()
             if not isinstance(data, dict):
-                raise ValueError("BYOK key body must be a JSON object")
+                raise ValueError("Body key BYOK harus objek JSON.")
             save_byok_key(
                 user_id,
                 str(data.get("provider", "")),
                 str(data.get("key", "")),
                 dsn=app.state.dsn,
             )
-            return {"ok": True}
+            return {"ok": True, "vault_ready": True}
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
-        except Exception as exc:
-            return JSONResponse({"error": str(exc)}, status_code=400)
+        except Exception:
+            # Vault belum siap (konfigurasi server) dan kegagalan
+            # simpan lain sama-sama tidak membocorkan detail
+            # internal (nama env, pesan library) ke user.
+            if not _vault_ready():
+                return _vault_not_ready_response()
+            return JSONResponse(
+                {
+                    "ok": False,
+                    "error_kind": "vault_error",
+                    "error": "Key belum bisa disimpan. Coba lagi sebentar.",
+                },
+                status_code=400,
+            )
 
     @app.delete("/api/model-settings/byok-key")
     async def api_delete_byok_key(request: Request, provider: str = ""):
@@ -1958,9 +2326,14 @@ def create_app(
 
         try:
             delete_byok_key(user_id, provider, dsn=app.state.dsn)
-            return {"ok": True}
-        except Exception as exc:
-            return JSONResponse({"error": str(exc)}, status_code=400)
+            return {"ok": True, "vault_ready": _vault_ready()}
+        except Exception:
+            if not _vault_ready():
+                return _vault_not_ready_response()
+            return JSONResponse(
+                {"ok": False, "error": "Key belum bisa dihapus. Coba lagi sebentar."},
+                status_code=400,
+            )
 
     @app.post("/api/model-settings/test-connection")
     @app.post("/api/model-settings/test")
@@ -1984,25 +2357,79 @@ def create_app(
         provider = str(data.get("provider") or "").strip().lower()
         model = str(data.get("model") or "").strip()
         key = str(data.get("key") or "")
-        from puspa.pwa.model_settings import KNOWN_BYOK_BASE_URLS, validate_base_url
+        from puspa.pwa.model_settings import (
+            KNOWN_BYOK_BASE_URLS,
+            byok_strict_context,
+            validate_base_url,
+            validate_provider_base_url,
+        )
 
-        base_url = str(data.get("base_url") or "").strip() or KNOWN_BYOK_BASE_URLS.get(provider, "")
-        if not base_url:
+        raw_base_url = str(data.get("base_url") or "").strip()
+        strict = (
+            app.state.demo_mode
+            or app.state.serve_mode == "hosted"
+            or _is_demo(user_id)
+            or byok_strict_context(user_id, dsn=app.state.dsn)
+        )
+        if strict:
+            # Guard SSRF: provider dikenal wajib host resmi https,
+            # custom wajib https publik, local/Ollama dilarang,
+            # provider tak dikenal tanpa base URL = error jelas.
+            try:
+                base_url = validate_provider_base_url(
+                    provider, raw_base_url, allow_local=False
+                ).rstrip("/")
+            except ValueError as exc:
+                return JSONResponse(
+                    {
+                        "ok": False,
+                        "status": "error",
+                        "error_kind": "invalid_base_url",
+                        "error": str(exc),
+                    },
+                    status_code=400,
+                )
+        else:
+            base_url = raw_base_url or KNOWN_BYOK_BASE_URLS.get(provider, "")
+            if not base_url:
+                return JSONResponse(
+                    {
+                        "ok": False,
+                        "status": "error",
+                        "error_kind": "missing_base_url",
+                        "error": "Base URL provider belum diisi dan provider ini tidak dikenal.",
+                    },
+                    status_code=400,
+                )
+            try:
+                base_url = validate_base_url(base_url).rstrip("/")
+            except ValueError as exc:
+                return JSONResponse(
+                    {
+                        "ok": False,
+                        "status": "error",
+                        "error_kind": "invalid_base_url",
+                        "error": str(exc),
+                    },
+                    status_code=400,
+                )
+        if not _capabilities(user_id).can_test_byok_key:
+            # Showcase: test-connection juga ditolak. Key sekali
+            # pakai memang tidak disimpan, tapi tetap transit dan
+            # mendorong user menempel key asli ke server bersama;
+            # pesan showcase adalah jangan masukkan key apa pun
+            # di sini. Validasi SSRF di atas tetap jalan dulu.
+            from puspa.pwa.model_settings import SHOWCASE_BYOK_MESSAGE
+
             return JSONResponse(
                 {
                     "ok": False,
                     "status": "error",
-                    "error_kind": "missing_base_url",
-                    "error": "Base URL provider belum diisi dan provider ini tidak dikenal.",
+                    "error_kind": "showcase_byok_disabled",
+                    "byok_storage_enabled": False,
+                    "error": SHOWCASE_BYOK_MESSAGE,
                 },
-                status_code=400,
-            )
-        try:
-            base_url = validate_base_url(base_url).rstrip("/")
-        except ValueError as exc:
-            return JSONResponse(
-                {"ok": False, "status": "error", "error_kind": "invalid_base_url", "error": str(exc)},
-                status_code=400,
+                status_code=403,
             )
         if not key and provider:
             with contextlib.suppress(Exception):
@@ -2034,6 +2461,7 @@ def create_app(
                     timeout=10.0,
                     proxy=proxy_for_url(base_url),
                     trust_env=False,
+                    follow_redirects=False,
                     verify=ssl.create_default_context(),
                 ) as client:
                     if model:

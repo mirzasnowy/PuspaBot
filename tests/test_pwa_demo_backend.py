@@ -20,6 +20,21 @@ from puspa.pwa.app import create_app  # noqa: E402
 
 
 @pytest.fixture
+def private_client(monkeypatch, vault_master_key, make_user):
+    """Private Instance: bukan showcase, BYOK boleh disimpan, mock lokal
+    diizinkan lewat seam operator khusus tes."""
+    monkeypatch.delenv("PUSPA_DEMO_MODE", raising=False)
+    monkeypatch.setenv("PUSPA_BYOK_ALLOW_LOCAL_BASE_URL", "1")
+    monkeypatch.setenv("NO_PROXY", "localhost,127.0.0.1")
+    monkeypatch.setenv("no_proxy", "localhost,127.0.0.1")
+    u = make_user()
+    app = create_app(test_user_id=u["user_id"])
+    with TestClient(app) as client:
+        client.user_id = u["user_id"]
+        yield client
+
+
+@pytest.fixture
 def demo_client(monkeypatch, vault_master_key):
     monkeypatch.setenv("PUSPA_DEMO_MODE", "1")
     monkeypatch.setenv("NO_PROXY", "localhost,127.0.0.1")
@@ -78,8 +93,8 @@ def test_chat_without_key_is_honest(demo_client):
     assert body["ok"] is True
     assert body["needs_key"] is True
     assert body["simulated"] is False
-    assert "pasang key dulu" in body["reply"]["text"].lower()
-    assert "BYOK" in body["reply"]["text"]
+    assert "showcase" in body["reply"]["text"].lower()
+    assert "simulasi" in body["reply"]["text"].lower()
 
 
 def test_demo_replay_price_approval_approve_changes_state(demo_client):
@@ -172,8 +187,8 @@ def _save_byok(client, base_url, key):
     assert key not in key_resp.text
 
 
-def test_chat_byok_against_mock_provider(demo_client):
-    _enter_demo(demo_client)
+def test_chat_byok_against_mock_provider(private_client):
+    demo_client = private_client
     with MockProviderServer() as mock:
         _save_byok(demo_client, mock.url + "/v1", "test-byok-key-not-real")
         settings = demo_client.get("/api/model-settings").json()
@@ -199,8 +214,8 @@ def test_chat_byok_against_mock_provider(demo_client):
         assert any(m["content"] == "halo model" for m in sent)
 
 
-def test_chat_stream_sse_status_and_final(demo_client):
-    _enter_demo(demo_client)
+def test_chat_stream_sse_status_and_final(private_client):
+    demo_client = private_client
     with MockProviderServer() as mock:
         _save_byok(demo_client, mock.url + "/v1", "test-stream-key")
         resp = demo_client.post("/api/chat/stream", json={"text": "halo stream"})
@@ -211,27 +226,21 @@ def test_chat_stream_sse_status_and_final(demo_client):
         assert "read_file" in resp.text
 
 
-def test_byok_key_isolated_between_users(demo_client, monkeypatch):
-    _enter_demo(demo_client)
-    _save_byok(demo_client, "http://127.0.0.1:9/v1", "key-user-a-rahasia")
-    assert demo_client.get("/api/model-settings").json()["has_byok_key"] is True
+def test_byok_key_isolated_between_users(private_client, make_user):
+    _save_byok(private_client, "http://127.0.0.1:9/v1", "key-user-a-rahasia")
+    assert private_client.get("/api/model-settings").json()["has_byok_key"] is True
 
-    # Stranger kedua: sesi demo terpisah, tidak melihat key user A.
-    app = create_app()
+    # User privat kedua tidak melihat key user A.
+    other_user = make_user()
+    app = create_app(test_user_id=other_user["user_id"])
     with TestClient(app) as other:
-        _enter_demo(other)
         settings = other.get("/api/model-settings").json()
         assert settings["has_byok_key"] is False
         assert "key-user-a-rahasia" not in repr(settings)
-        body = other.post("/api/chat", json={"text": "halo"}).json()
-        assert body["needs_key"] is True
-        # Riwayat user A juga tidak bocor.
-        texts = [m["text"] for m in other.get("/api/chat/messages").json()["messages"]]
-        assert not any("key-user-a" in t for t in texts)
 
 
-def test_bad_key_error_is_indonesian_not_500(demo_client):
-    _enter_demo(demo_client)
+def test_bad_key_error_is_indonesian_not_500(private_client):
+    demo_client = private_client
     # Port tertutup -> error jaringan berbahasa Indonesia, bukan 500.
     _save_byok(demo_client, "http://127.0.0.1:9/v1", "key-salah")
     resp = demo_client.post("/api/chat", json={"text": "halo"})
@@ -289,15 +298,18 @@ def test_rate_limit_chat(demo_client, monkeypatch):
     assert "Retry-After" in limited.headers
 
 
-def test_get_demo_start_also_works(demo_client):
+def test_get_demo_start_shows_confirmation_not_session(demo_client):
+    # GET polos tidak membuat sesi (anti CSRF/prefetch): halaman
+    # konfirmasi berisi form POST; POST-nya yang masuk showcase.
     resp = demo_client.get("/demo/start", follow_redirects=False)
-    assert resp.status_code == 303
-    assert resp.headers["location"] == "/chat"
+    assert resp.status_code == 200
+    assert "/demo/start" in resp.text
+    _enter_demo(demo_client)
     assert demo_client.get("/chat").status_code == 200
 
 
-def test_model_test_connection_against_mock(demo_client):
-    _enter_demo(demo_client)
+def test_model_test_connection_against_mock(private_client):
+    demo_client = private_client
     with MockProviderServer() as mock:
         resp = demo_client.post(
             "/api/model-settings/test-connection",

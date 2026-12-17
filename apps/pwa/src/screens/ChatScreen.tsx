@@ -86,7 +86,7 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
         payload.replyText ??
         (payload.prices.length > 0 || payload.bills.length > 0 || payload.approval
           ? "Ini hasilnya. Periksa kartu di bawah sebelum menyetujui apa pun."
-          : "Pesan diterima. Balasan model belum tersedia di server ini — masukkan API key di Pengaturan, atau tetap di Mode Demo untuk melihat alurnya.");
+          : "Pesan diterima. Balasan model belum tersedia di server ini — di Public Showcase memang tidak ada model asli — deploy Private Instance sendiri untuk BYOK, atau tetap di showcase untuk melihat alurnya.");
       const reply: ChatMessage = {
         sender: "puspa",
         text: replyText,
@@ -118,13 +118,15 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
       <h1>Beranda</h1>
       {mode === "demo" ? (
         <section className="demo-banner" aria-label="Mode demo">
-          <strong>Mode Demo (Tanpa API Key)</strong>
+          <strong>Showcase Simulasi (Tanpa API Key)</strong>
           <p>
-            Kamu bisa mencoba alur lengkapnya sekarang. Data demo diberi label simulasi;
-            tidak ada pembayaran nyata. Untuk balasan model asli, masukkan API key milikmu.
+            Ini showcase bersama untuk mencoba alurnya: data diberi label simulasi dan
+            tidak ada pembayaran nyata. Jangan masukkan API key asli atau data pribadi
+            di sini, dan server showcase menolak menyimpan key. PuspaBot yang
+            sebenarnya adalah Private Instance milikmu sendiri.
           </p>
           <a className="button-primary" href="/settings#byok">
-            Masukkan API Key
+            Cara Deploy Instance Sendiri
           </a>
         </section>
       ) : null}
@@ -188,7 +190,7 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
       {error ? (
         <p role="alert" className="error">
           {error}{" "}
-          <a href="/demo/start">Kembali ke Mode Demo</a>
+          <a href="/demo/start">Kembali ke Public Showcase</a>
         </p>
       ) : null}
 

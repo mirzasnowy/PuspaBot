@@ -28,6 +28,13 @@ services:
         value: "1"
       - key: PUSPA_SERVE_MODE
         value: local
+      # Vault master key: WAJIB diisi operator di dashboard Render
+      # (acak kuat, base64url 32 byte). sync:false = blueprint tidak
+      # membawa nilainya dan tidak menimpa yang sudah dipasang.
+      # Tanpa ini BYOK key pengunjung tidak bisa disimpan dan API
+      # menjawab vault_ready:false secara jujur.
+      - key: PUSPA_VAULT_MASTER_KEY
+        sync: false
       # PORT is assigned by Render; the Dockerfile CMD honours it.
       # PUSPA_SQLITE_PATH / PUSPA_HOME keep their image defaults
       # (/home/puspa/.puspa) on the ephemeral disk.

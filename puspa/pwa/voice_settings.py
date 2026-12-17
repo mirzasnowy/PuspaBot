@@ -354,7 +354,11 @@ def save_voice_key(user_id, kind: str, provider: str, key: str, dsn=None) -> Non
     the key value is never logged or returned.
     """
     from puspa.accounts.vault import put as vault_put
+    from puspa.pwa.model_settings import SHOWCASE_BYOK_MESSAGE, showcase_byok_blocked
 
+    if showcase_byok_blocked(user_id, dsn=dsn):
+        # Showcase publik: tidak ada key apa pun yang disimpan.
+        raise ValueError(SHOWCASE_BYOK_MESSAGE)
     if kind not in ("asr", "tts"):
         raise ValueError(f"voice key kind must be 'asr' or 'tts', not {kind!r}")
     if not isinstance(provider, str) or not provider.strip():

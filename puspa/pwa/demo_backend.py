@@ -37,6 +37,19 @@ NO_KEY_REPLY = (
     "bukan harga atau tagihan live."
 )
 
+#: Balasan tanpa-key di showcase publik: key asli TIDAK dipasang di
+#: sini (simulasi bersama); model asli hanya di instance privat.
+SHOWCASE_NO_KEY_REPLY = (
+    "Di showcase demo ini saya menjawab dengan alur simulasi berlabel, "
+    "bukan model AI asli. Showcase ini simulasi bersama, jadi jangan "
+    "pasang key asli di sini; key asli hanya dipakai di instance "
+    "privat milikmu sendiri.\n\n"
+    "Coba tiga alur demo berlabel simulasi: bandingkan harga Sony "
+    "WF-1000XM5, cek tagihan PLN/PDAM, atau lihat keamanan & audit "
+    "ledger. Angka di alur demo adalah data simulasi, bukan harga "
+    "atau tagihan live."
+)
+
 #: Fakta memori contoh untuk user demo (seed Gemini). Berlabel simulasi
 #: di payload; dipakai sebagai konteks dasar chat dan ditampilkan UI.
 DEMO_MEMORY_FACTS = [
@@ -598,17 +611,32 @@ def _ledger(dsn):
     return ledger
 
 
+def _cap_audit_value(value, limit: int = 500):
+    """Potong string payload audit ke ``limit`` karakter (rekursif).
+
+    Audit adalah bukti kejadian, bukan tempat menyimpan isi chat
+    utuh; cap ini mencegah payload raksasa masuk ledger."""
+    if isinstance(value, str):
+        return value[:limit]
+    if isinstance(value, dict):
+        return {key: _cap_audit_value(item, limit) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_cap_audit_value(item, limit) for item in value]
+    return value
+
+
 def audit_append(dsn, user_id, event_type: str, content: dict) -> dict | None:
     """Catat satu kejadian ke ledger hash-chain user. Gagal audit tidak
-    boleh menjatuhkan chat, tapi kegagalan tidak disembunyikan dari
-    pemanggil yang memeriksa nilai kembali (None = tidak tercatat)."""
+    boleh menjatuhkan request (fail-open), tapi kegagalan tidak
+    disembunyikan dari pemanggil yang memeriksa nilai kembali
+    (None = tidak tercatat). String payload dipotong 500 karakter."""
     try:
         ledger = _ledger(dsn)
         return ledger.append_event(
             task_id=audit_task_id(user_id),
             agent_id=audit_agent_id(user_id),
             event_type=event_type,
-            content=content,
+            content=_cap_audit_value(content or {}),
         )
     except Exception:
         return None
@@ -760,9 +788,18 @@ def stream_completion(kwargs: dict, messages: list[dict], *, on_token=None, time
 
     from puspa.router.complete import CompletionError
 
-    base_url = (kwargs.get("base_url") or "https://openrouter.ai/api/v1").rstrip("/")
     model = kwargs.get("model") or ""
     provider = kwargs.get("provider") or "provider"
+    # Guard SSRF yang sama dengan jalur non-stream: di konteks
+    # demo/hosted base URL wajib lolos validate_provider_base_url.
+    # (Kwargs dari resolve_completion_kwargs sudah tervalidasi;
+    # cek ulang di sini menutup pemanggil langsung.)
+    from puspa.pwa.model_settings import byok_strict_context, validate_provider_base_url
+
+    raw_base_url = kwargs.get("base_url") or "https://openrouter.ai/api/v1"
+    if byok_strict_context():
+        raw_base_url = validate_provider_base_url(provider, raw_base_url, allow_local=False)
+    base_url = str(raw_base_url).rstrip("/")
     body = {
         "model": model,
         "messages": messages,
@@ -789,6 +826,7 @@ def stream_completion(kwargs: dict, messages: list[dict], *, on_token=None, time
             timeout=timeout,
             proxy=proxy_for_url(url),
             trust_env=False,
+            follow_redirects=False,
             verify=ssl.create_default_context(),
         ) as response:
             if response.status_code < 200 or response.status_code >= 300:
