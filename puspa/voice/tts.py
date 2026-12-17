@@ -65,10 +65,15 @@ def _post_audio(
     """One audio POST; builds a short-lived client when none is injected."""
     if client is not None:
         return client.post(
-            url, headers=headers, json=json, content=content, timeout=timeout_seconds
+            url,
+            headers=headers,
+            json=json,
+            content=content,
+            timeout=timeout_seconds,
+            follow_redirects=False,
         )
-    with httpx.Client(timeout=timeout_seconds) as owned:
-        return owned.post(url, headers=headers, json=json, content=content)
+    with httpx.Client(timeout=timeout_seconds, follow_redirects=False) as owned:
+        return owned.post(url, headers=headers, json=json, content=content, follow_redirects=False)
 
 
 def _check_audio_response(response: httpx.Response, engine: str) -> bytes:
@@ -154,6 +159,11 @@ class OpenAICompatibleTTS:
             raise ValueError("TTS base_url must be a non-empty string")
         if not isinstance(api_key, str) or not api_key.strip():
             raise ValueError("TTS api_key must be a non-empty string")
+        from urllib.parse import urlparse as _urlparse
+
+        from puspa.router.complete import reject_non_global_literal_host
+
+        reject_non_global_literal_host(_urlparse(base_url).hostname)
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.voice = voice

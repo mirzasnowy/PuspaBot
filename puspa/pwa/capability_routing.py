@@ -622,6 +622,12 @@ def resolve_capability(user_id, capability: str, dsn=None) -> dict:
         from puspa.pwa.model_settings import GEMINI_NATIVE_BASE_URL
 
         base_url = GEMINI_NATIVE_BASE_URL
+    if base_url:
+        # Legacy/hand-edited rows: literal metadata/private IPs are
+        # rejected in every mode before a vault key is resolved.
+        from puspa.pwa.model_settings import validate_base_url as _validate_model_base_url
+
+        base_url = _validate_model_base_url(base_url)
     return {
         "provider": provider,
         "model": route.model,
@@ -695,6 +701,8 @@ def complete_vision_for_user(
             "Pengaturan model tidak boleh ditimpa pemanggil: " + ", ".join(sorted(forbidden))
         )
     resolved = resolve_capability(user_id, "vision", dsn=dsn)
+    if resolved["provider"] != "hosted" and "key_resolver" in kwargs:
+        raise ValueError("Pengaturan model tidak boleh ditimpa pemanggil: key_resolver")
     if resolved["provider"] == "hosted":
         merged = dict(kwargs)
     else:
@@ -786,13 +794,14 @@ def generate_image(
     http = client
     if http is None:
         if transport is not None:
-            http = httpx.Client(transport=transport, timeout=timeout)
+            http = httpx.Client(transport=transport, timeout=timeout, follow_redirects=False)
         else:
             http = httpx.Client(
                 proxy=_proxy_from_env(),
                 trust_env=False,
                 verify=ssl.create_default_context(),
                 timeout=timeout,
+                follow_redirects=False,
             )
     try:
         try:
@@ -801,14 +810,20 @@ def generate_image(
                 json={"model": model, "prompt": prompt.strip(), "size": size},
                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
                 timeout=timeout,
+                follow_redirects=False,
             )
         except httpx.TimeoutException as exc:
             raise RuntimeError(
                 f"{provider}/{model} image request timed out after {timeout}s"
             ) from exc
         except httpx.HTTPError as exc:
+            from puspa.router.complete import _redact
+
             raise RuntimeError(
-                f"{provider}/{model} image request failed: {type(exc).__name__}: {exc}"
+                _redact(
+                    f"{provider}/{model} image request failed: {type(exc).__name__}: {exc}",
+                    [key],
+                )
             ) from exc
         if response.status_code < 200 or response.status_code >= 300:
             detail = ""
@@ -818,9 +833,11 @@ def generate_image(
                 ) or response.text[:300]
             except ValueError:
                 detail = response.text[:300]
+            from puspa.router.complete import _redact
+
             raise RuntimeError(
                 f"{provider}/{model} rejected the image request"
-                + (f": {detail}" if detail else ""),
+                + (f": {_redact(detail, [key])}" if detail else ""),
             )
         try:
             payload = response.json()

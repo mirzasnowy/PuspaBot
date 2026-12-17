@@ -704,16 +704,38 @@ def stream_completion(
     yang sama dengan jalur non-stream: auth header/scheme + custom
     headers berlaku, redirect tidak diikuti, error teredaksi.
     ``kwargs`` dari ``resolve_completion_kwargs``."""
-    from puspa.router.complete import stream_messages
+    from puspa.router.complete import STREAM_API_FORMATS, stream_messages, validate_auth
 
     kwargs = dict(kwargs)
     transport = kwargs.pop("transport", None)
+    if "key_resolver" in kwargs or "client" in kwargs:
+        raise ValueError("Pengaturan model tidak boleh ditimpa pemanggil.")
+    api_format = kwargs.get("api_format") or "openai_chat"
+    if api_format not in STREAM_API_FORMATS:
+        raise ValueError("Format API itu belum tersedia untuk streaming.")
+    # Auth header/scheme are honoured exactly like the non-stream
+    # path (shared validator); scheme none drops the key entirely so
+    # it cannot be sent by any downstream default.
+    auth_header, auth_scheme = validate_auth(
+        kwargs.get("auth_header"), kwargs.get("auth_scheme"), api_format=api_format
+    )
+    kwargs["api_format"] = api_format
+    kwargs["auth_header"] = auth_header
+    kwargs["auth_scheme"] = auth_scheme
+    if auth_scheme == "none":
+        kwargs["api_key"] = ""
     provider = kwargs.get("provider") or "provider"
-    from puspa.pwa.model_settings import byok_strict_context, validate_provider_base_url
+    from puspa.pwa.model_settings import (
+        byok_strict_context,
+        validate_base_url,
+        validate_provider_base_url,
+    )
 
-    if byok_strict_context() and kwargs.get("base_url"):
-        kwargs["base_url"] = validate_provider_base_url(
-            provider, kwargs["base_url"], allow_local=False
+    if kwargs.get("base_url"):
+        kwargs["base_url"] = (
+            validate_provider_base_url(provider, kwargs["base_url"], allow_local=False)
+            if byok_strict_context()
+            else validate_base_url(kwargs["base_url"])
         )
     result = stream_messages(
         messages,

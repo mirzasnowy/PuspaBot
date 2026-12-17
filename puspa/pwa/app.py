@@ -3061,7 +3061,7 @@ def create_app(
         api_format = str(data.get("api_format") or "openai_chat").strip().lower()
         auth_header = str(data.get("auth_header") or "").strip() or None
         auth_scheme = str(data.get("auth_scheme") or "").strip().lower() or None
-        from puspa.router.complete import API_FORMATS, api_auth_headers
+        from puspa.router.complete import API_FORMATS, validate_auth, validate_custom_headers
 
         custom_headers = data.get("custom_headers")
         if api_format not in API_FORMATS:
@@ -3070,12 +3070,12 @@ def create_app(
                 status_code=400,
             )
         try:
-            api_auth_headers(
-                "probe",
-                api_format=api_format,
-                auth_header=auth_header,
-                auth_scheme=auth_scheme,
-                custom_headers=custom_headers,
+            # Same shared validator as save + completion/stream.
+            auth_header, auth_scheme = validate_auth(
+                auth_header, auth_scheme, api_format=api_format
+            )
+            custom_headers = validate_custom_headers(
+                custom_headers, auth_header=auth_header, api_format=api_format
             )
         except ValueError as exc:
             return JSONResponse(
@@ -3173,12 +3173,14 @@ def create_app(
                 },
                 status_code=403,
             )
-        if not key and provider:
+        if not key and provider and auth_scheme != "none":
             with contextlib.suppress(Exception):
                 from puspa.accounts.vault import get as vault_get
 
                 key = vault_get(user_id, f"byok:{provider}", dsn=app.state.dsn)
-        if not key:
+        if auth_scheme == "none":
+            key = ""  # no key is sent, even if one was pasted/stored
+        if not key and auth_scheme != "none":
             return JSONResponse(
                 {
                     "ok": False,
@@ -3230,7 +3232,9 @@ def create_app(
                         follow_redirects=False,
                         verify=ssl.create_default_context(),
                     ) as client:
-                        response = client.get(f"{base_url}/models", headers=headers)
+                        response = client.get(
+                            f"{base_url}/models", headers=headers, follow_redirects=False
+                        )
                 except httpx.TimeoutException:
                     return done(
                         False,

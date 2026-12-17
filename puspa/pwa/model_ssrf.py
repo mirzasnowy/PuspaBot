@@ -65,6 +65,15 @@ def validate_base_url(base_url: str) -> str:
         raise ValueError(f"base URL {cleaned!r} has no host")
     if parsed.username or parsed.password:
         raise ValueError("base URL must not contain credentials (userinfo)")
+    if parsed.query or parsed.fragment:
+        raise ValueError("base URL must not contain a query or fragment")
+    try:
+        _ = parsed.port
+    except ValueError as exc:
+        raise ValueError("base URL tidak valid") from exc
+    from puspa.router.complete import reject_non_global_literal_host
+
+    reject_non_global_literal_host(parsed.hostname)
     hostname = (parsed.hostname or "").lower()
     if hostname in ("metadata.google.internal", "metadata"):
         raise ValueError("Base URL tidak boleh menunjuk alamat metadata cloud.")
@@ -111,6 +120,11 @@ def _host_resolves_public(hostname: str) -> bool:
         except ValueError:
             return False
         if not address.is_global:
+            return False
+        from puspa.router.complete import _embedded_ipv4
+
+        embedded = _embedded_ipv4(address)
+        if embedded is not None and not embedded.is_global:
             return False
     return True
 
@@ -178,7 +192,7 @@ def validate_provider_base_url(
         )
     cleaned = validate_base_url(raw)
     parsed = urlparse(cleaned)
-    hostname = (parsed.hostname or "").lower()
+    hostname = (parsed.hostname or "").lower().rstrip(".")
     if parsed.scheme != "https" or parsed.query or parsed.fragment:
         raise ValueError("Base URL provider custom harus https tanpa query/fragment.")
     if (
@@ -234,7 +248,7 @@ def assert_public_https_url(base_url: str) -> str:
     """
     cleaned = validate_base_url(base_url)
     parsed = urlparse(cleaned)
-    hostname = (parsed.hostname or "").lower()
+    hostname = (parsed.hostname or "").lower().rstrip(".")
     if parsed.scheme != "https" or parsed.query or parsed.fragment:
         raise ValueError("Base URL harus https tanpa query/fragment di mode ini.")
     if (

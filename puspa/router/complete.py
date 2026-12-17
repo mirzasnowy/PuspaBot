@@ -59,6 +59,7 @@ __all__ = [
     "API_FORMATS",
     "OPENROUTER_API_BASE",
     "ROLE_ALIASES",
+    "STREAM_API_FORMATS",
     "CompletionError",
     "CompletionResult",
     "api_auth_headers",
@@ -69,10 +70,12 @@ __all__ = [
     "default_llm_complete",
     "make_call_fn",
     "proxy_for_url",
+    "reject_non_global_literal_host",
     "resolve_api_key",
     "resolve_llm_complete",
     "resolve_role",
     "stream_messages",
+    "validate_auth",
     "validate_custom_headers",
 ]
 
@@ -403,6 +406,11 @@ def _parse_tool_calls(raw, *, provider: str, model: str) -> list[dict]:
 
 API_FORMATS = ("openai_chat", "anthropic_messages", "gemini_native", "openai_responses")
 
+#: Formats whose SSE streaming adapter is proven; stream entry points
+#: reject anything else instead of silently sending OpenAI-shaped SSE.
+STREAM_API_FORMATS = API_FORMATS
+AUTH_SCHEMES = ("bearer", "raw", "none")
+
 _DEFAULT_AUTH = {
     "openai_chat": ("Authorization", "bearer"),
     "anthropic_messages": ("x-api-key", "raw"),
@@ -440,6 +448,119 @@ def _check_header_name(name, *, what="header"):
     return cleaned
 
 
+def validate_auth(auth_header=None, auth_scheme=None, *, api_format="openai_chat"):
+    """THE shared auth validator: save-selection, test-connection and
+    every completion/stream call go through here, so a forbidden
+    header (Host/Cookie/Content-Length/Proxy-Authorization/...) or an
+    unknown scheme is rejected on every path, never treated as raw.
+    Returns ``(header|None, scheme|None)`` normalised; ``None`` means
+    "use the format default". Non-string values are rejected, not
+    silently dropped to the default (which would send the key)."""
+    if api_format not in API_FORMATS:
+        raise ValueError("api_format is not available yet")
+    if auth_header is None or (isinstance(auth_header, str) and not auth_header.strip()):
+        header = None
+    else:
+        header = _check_header_name(auth_header, what="header kunci")
+    if auth_scheme is None or (isinstance(auth_scheme, str) and not auth_scheme.strip()):
+        scheme = None
+    elif isinstance(auth_scheme, str) and auth_scheme.strip().lower() in AUTH_SCHEMES:
+        scheme = auth_scheme.strip().lower()
+    else:
+        raise ValueError("auth_scheme is not available yet")
+    return header, scheme
+
+
+def _inet_aton_literal(hostname: str):
+    """Decode inet_aton-style IPv4 literals (``2852039166``,
+    ``0xa9fea9fe``, ``0251.0376.0251.0376``, ``169.254.43518``) that
+    ``ipaddress`` rejects but the system resolver happily connects
+    to. Returns an IPv4Address or None when not such a literal."""
+    import ipaddress as _ip
+
+    parts = hostname.split(".")
+    if not 1 <= len(parts) <= 4:
+        return None
+    values = []
+    for part in parts:
+        if not part:
+            return None
+        try:
+            if part.lower().startswith("0x"):
+                value = int(part, 16)
+            elif len(part) > 1 and part.startswith("0") and part.isdigit():
+                value = int(part, 8)
+            elif part.isdigit():
+                value = int(part, 10)
+            else:
+                return None
+        except ValueError:
+            return None
+        values.append(value)
+    # inet_aton: leading parts are single bytes, the last part fills
+    # the remaining bytes.
+    if any(v > 255 for v in values[:-1]):
+        return None
+    last_bits = 8 * (5 - len(values))
+    if values[-1] >= 1 << last_bits:
+        return None
+    packed = 0
+    for value in values[:-1]:
+        packed = (packed << 8) | value
+    packed = (packed << last_bits) | values[-1]
+    return _ip.IPv4Address(packed)
+
+
+def _embedded_ipv4(address):
+    """IPv4 embedded in an IPv6 literal (mapped / 6to4 / Teredo /
+    NAT64 well-known prefix), else None."""
+    import ipaddress as _ip
+
+    if not isinstance(address, _ip.IPv6Address):
+        return None
+    if address.ipv4_mapped is not None:
+        return address.ipv4_mapped
+    if address.sixtofour is not None:
+        return address.sixtofour
+    if address.teredo is not None:
+        return address.teredo[1]
+    if address in _ip.IPv6Network("64:ff9b::/96"):
+        return _ip.IPv4Address(int(address) & 0xFFFFFFFF)
+    return None
+
+
+def reject_non_global_literal_host(hostname) -> None:
+    """Reject literal metadata/link-local/private/non-global hosts in
+    EVERY mode (incl. private non-strict): canonical IPs, inet_aton
+    encodings, IPv4-mapped/embedded IPv6, zone ids, trailing dots and
+    metadata hostnames. Explicit loopback (127.0.0.0/8, ::1, and its
+    mapped form) stays allowed for a local Ollama. Hostnames that are
+    not literals pass here; strict modes additionally require public
+    DNS resolution."""
+    import ipaddress as _ip
+
+    host = str(hostname or "").strip().lower().rstrip(".")
+    if host in ("metadata.google.internal", "metadata"):
+        raise ValueError("Base URL tidak boleh menunjuk alamat metadata cloud.")
+    literal = None
+    candidate = host.split("%", 1)[0]  # strip IPv6 zone id (%25eth0)
+    try:
+        literal = _ip.ip_address(candidate)
+    except ValueError:
+        literal = _inet_aton_literal(candidate)
+    if literal is None:
+        return
+    embedded = _embedded_ipv4(literal)
+    effective = embedded if embedded is not None else literal
+    if effective.is_loopback:
+        return
+    if not effective.is_global or not literal.is_global:
+        raise ValueError(
+            "Base URL tidak boleh menunjuk alamat IP private, "
+            "link-local, atau metadata. Loopback lokal tetap boleh."
+        )
+
+
 def validate_custom_headers(custom_headers, *, auth_header=None, api_format="openai_chat"):
     """Validate non-auth custom headers; returns a clean dict. Values
     live only in memory/vault, never logged. Max 8, no CRLF/NUL, no
@@ -461,9 +582,10 @@ def validate_custom_headers(custom_headers, *, auth_header=None, api_format="ope
         raise ValueError("Header tambahan tidak valid.")
     if len(items) > 8:
         raise ValueError("Header tambahan maksimal 8.")
-    default_header = _DEFAULT_AUTH.get(api_format, ("Authorization", "bearer"))[0]
+    clean_auth_header, _ = validate_auth(auth_header, None, api_format=api_format)
+    default_header = _DEFAULT_AUTH[api_format][0]
     reserved = {
-        (auth_header or default_header).lower(),
+        (clean_auth_header or default_header).lower(),
         "authorization",
         "x-api-key",
         "x-goog-api-key",
@@ -491,14 +613,13 @@ def api_auth_headers(
     auth_scheme=None,
     custom_headers=None,
 ):
-    """Headers for one call: content-type, custom, then auth last."""
-    if api_format not in API_FORMATS:
-        raise ValueError("api_format is not available yet")
-    if auth_scheme not in (None, "bearer", "raw", "none"):
-        raise ValueError("auth_scheme is not available yet")
+    """Headers for one call: content-type, custom, then auth last.
+    Scheme ``none`` sends no key header at all (the header name is
+    still validated, so ``none`` + ``Host`` is rejected, not sent)."""
+    clean_header, clean_scheme = validate_auth(auth_header, auth_scheme, api_format=api_format)
     default_header, default_scheme = _DEFAULT_AUTH[api_format]
-    header = _check_header_name(auth_header, what="header kunci") if auth_header else default_header
-    scheme = auth_scheme or default_scheme
+    header = clean_header or default_header
+    scheme = clean_scheme or default_scheme
     headers = {"Content-Type": "application/json"}
     if api_format == "anthropic_messages":
         headers["anthropic-version"] = "2023-06-01"
@@ -540,11 +661,23 @@ def api_endpoint_url(base_url, *, api_format="openai_chat", model="", stream=Fal
 
 
 def _redact(text, secrets):
+    """Strip key/custom-header values (exact, Bearer-prefixed, and
+    generic credential patterns a provider might echo back) from any
+    provider error detail before it reaches a caller or a log."""
+    import re as _re
+
     out = str(text or "")
     for secret in secrets or []:
-        if secret and len(str(secret)) >= 4:
+        if secret and len(str(secret)) >= 2:
             out = out.replace(f"Bearer {secret}", "Bearer [redacted]")
             out = out.replace(str(secret), "[redacted]")
+    out = _re.sub(r"(?i)\bBearer\s+\S+", "Bearer [redacted]", out)
+    out = _re.sub(
+        r"(?i)\b(authorization|x-api-key|x-goog-api-key|api[_-]?key|cookie)"
+        r"(\s*[:=]\s*)\S+",
+        r"\1\2[redacted]",
+        out,
+    )
     return out[:300]
 
 
@@ -962,39 +1095,63 @@ def _prepare(
             raise ValueError(f"messages[{i}] must be a dict with 'role' and 'content'")
     if max_tokens < 1:
         raise ValueError("max_tokens must be at least 1")
-    if api_format not in API_FORMATS:
-        raise ValueError("api_format is not available yet")
-    # Fail-closed: an explicit non-OpenRouter provider without a base URL
-    # must never receive its key at the OpenRouter default endpoint.
-    if provider and provider.strip().lower() not in ("openrouter", "hosted") and not base_url:
+    if stream and api_format not in STREAM_API_FORMATS:
+        raise ValueError("api_format is not available for streaming yet")
+    # Shared validator first: forbidden header / unknown scheme is
+    # rejected before any key is resolved or any request is built.
+    clean_auth_header, clean_auth_scheme = validate_auth(
+        auth_header, auth_scheme, api_format=api_format
+    )
+    clean_custom = validate_custom_headers(
+        custom_headers, auth_header=clean_auth_header, api_format=api_format
+    )
+    provider_name = provider.strip().lower() if isinstance(provider, str) else ""
+    if provider is not None and not isinstance(provider, str):
+        raise ValueError("provider tidak valid")
+    # Fail-closed endpoint: the OpenRouter default is ONLY for the
+    # hosted/OpenRouter path in plain OpenAI-chat shape. A custom
+    # provider, a non-OpenAI format, or custom auth/headers without a
+    # base URL must never fall through to it with a key attached.
+    if not base_url and (
+        provider_name not in ("", "openrouter", "hosted")
+        or api_format != "openai_chat"
+        or clean_auth_header is not None
+        or clean_auth_scheme not in (None, "bearer")
+        or clean_custom
+    ):
         raise ValueError(
             "Base URL wajib diisi untuk provider ini; kunci tidak dikirim ke endpoint bawaan."
         )
-    choice = _resolve_choice(role, model, provider)
-    key = resolve_api_key(
-        choice.provider,
-        api_key=api_key,
-        user_id=user_id,
-        dsn=dsn,
-        key_resolver=key_resolver,
-    )
-    base = (base_url or OPENROUTER_API_BASE).rstrip("/")
     if base_url:
-        import ipaddress as _ip
         from urllib.parse import urlparse as _urlparse
 
-        _host = (_urlparse(base).hostname or "").lower()
-        if _host in ("metadata.google.internal", "metadata"):
-            raise ValueError("Base URL tidak boleh menunjuk alamat metadata cloud.")
+        if not isinstance(base_url, str):
+            raise ValueError("Base URL tidak valid.")
+        _parsed = _urlparse(base_url.strip())
+        if _parsed.scheme not in ("http", "https") or not _parsed.hostname:
+            raise ValueError("Base URL harus http(s) dengan host yang jelas.")
+        if _parsed.username or _parsed.password or _parsed.query or _parsed.fragment:
+            raise ValueError("Base URL tidak boleh berisi kredensial, query, atau fragment.")
         try:
-            _literal = _ip.ip_address(_host)
-        except ValueError:
-            _literal = None
-        if _literal is not None and not _literal.is_global and not _literal.is_loopback:
-            raise ValueError(
-                "Base URL tidak boleh menunjuk alamat IP private, "
-                "link-local, atau metadata. Loopback lokal tetap boleh."
-            )
+            _ = _parsed.port
+        except ValueError as exc:
+            raise ValueError("Base URL tidak valid.") from exc
+        reject_non_global_literal_host(_parsed.hostname)
+    choice = _resolve_choice(role, model, provider)
+    if clean_auth_scheme == "none":
+        # No key is sent, so none is resolved/read either.
+        key = ""
+    else:
+        key = resolve_api_key(
+            choice.provider,
+            api_key=api_key,
+            user_id=user_id,
+            dsn=dsn,
+            key_resolver=key_resolver,
+        )
+    base = (
+        base_url.strip() if isinstance(base_url, str) and base_url.strip() else OPENROUTER_API_BASE
+    ).rstrip("/")
     canonical = {
         "model": choice.model,
         "messages": messages,
@@ -1010,16 +1167,11 @@ def _prepare(
     headers = api_auth_headers(
         key,
         api_format=api_format,
-        auth_header=auth_header,
-        auth_scheme=auth_scheme,
-        custom_headers=custom_headers,
+        auth_header=clean_auth_header,
+        auth_scheme=clean_auth_scheme,
+        custom_headers=clean_custom,
     )
-    secrets = [
-        key,
-        *validate_custom_headers(
-            custom_headers, auth_header=auth_header, api_format=api_format
-        ).values(),
-    ]
+    secrets = [key, api_key, *clean_custom.values()]
     return choice, key, url, body, headers, secrets
 
 
@@ -1251,9 +1403,14 @@ def stream_messages(
                             f"{choice.provider}/{choice.model} returned a reply "
                             "that is not valid JSON"
                         ) from exc
-                    parsed = _parse_payload(
-                        payload, api_format, provider=choice.provider, model=choice.model
-                    )
+                    try:
+                        parsed = _parse_payload(
+                            payload, api_format, provider=choice.provider, model=choice.model
+                        )
+                    except CompletionError as exc:
+                        raise CompletionError(
+                            _redact(exc.message, secrets), status=exc.status
+                        ) from exc
                     if parsed[0]:
                         emit(parsed[0])
                     return _result(choice, parsed)

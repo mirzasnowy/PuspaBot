@@ -347,26 +347,27 @@ def _normalize(selection: ModelSelection, *, strict: bool = False) -> ModelSelec
     model = model or None
     provider = selection.provider.strip().lower() if isinstance(selection.provider, str) else None
     provider = provider or None
-    api_format = (selection.api_format or "openai_chat").strip().lower()
+    api_format = (
+        selection.api_format.strip().lower()
+        if isinstance(selection.api_format, str) and selection.api_format.strip()
+        else "openai_chat"
+        if selection.api_format is None
+        else ""
+    )
     if api_format not in API_FORMATS:
         raise ValueError(
             "Format API itu belum tersedia. Pilih OpenAI Chat, Anthropic "
             "Messages, Gemini, atau OpenAI Responses."
         )
-    auth_header = selection.auth_header.strip() if isinstance(selection.auth_header, str) else None
-    auth_header = auth_header or None
-    if auth_header is not None:
-        if not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}", auth_header):
-            raise ValueError("Nama header kunci tidak valid.")
-        if auth_header.lower() in _FORBIDDEN_AUTH_HEADERS:
-            raise ValueError("Header itu tidak boleh dipakai untuk kunci.")
-    auth_scheme = (
-        selection.auth_scheme.strip().lower() if isinstance(selection.auth_scheme, str) else None
+    # One shared validator with test-connection + completion/stream:
+    # forbidden headers and unknown schemes die here too, and a
+    # non-string value is rejected instead of dropped to a default
+    # that would send the key.
+    from puspa.router.complete import validate_auth, validate_custom_headers
+
+    auth_header, auth_scheme = validate_auth(
+        selection.auth_header, selection.auth_scheme, api_format=api_format
     )
-    auth_scheme = auth_scheme or None
-    if auth_scheme is not None and auth_scheme not in AUTH_SCHEMES:
-        raise ValueError("Cara kirim kunci belum tersedia.")
-    from puspa.router.complete import validate_custom_headers
 
     raw_names = selection.custom_header_names or ()
     if isinstance(raw_names, str):
@@ -418,7 +419,10 @@ def _normalize(selection: ModelSelection, *, strict: bool = False) -> ModelSelec
     allowed_formats = KNOWN_PROVIDER_FORMATS.get(provider)
     if allowed_formats and api_format not in allowed_formats:
         official_host = urlparse(KNOWN_BYOK_BASE_URLS[provider]).hostname
-        if base_url is None or (urlparse(base_url).hostname or "").lower() == official_host:
+        if (
+            base_url is None
+            or (urlparse(base_url).hostname or "").lower().rstrip(".") == official_host
+        ):
             raise ValueError(
                 f"Provider {provider} tidak memakai format itu di endpoint "
                 "resminya. Pilih format resminya, atau pakai provider custom "
@@ -613,6 +617,15 @@ def resolve_completion_kwargs(user_id, selection: ModelSelection | None = None, 
     if selection.source == "hosted":
         return {}
     strict = byok_strict_context(user_id, dsn=dsn)
+    # Stored rows predate guards / can be hand-edited: re-validate
+    # auth + endpoint here, before any vault key is read.
+    from puspa.router.complete import validate_auth
+
+    auth_header, auth_scheme = validate_auth(
+        selection.auth_header,
+        selection.auth_scheme,
+        api_format=selection.api_format or "openai_chat",
+    )
     if selection.source == "local":
         if strict and not _allow_local_base_url_env():
             raise ValueError(
@@ -620,35 +633,45 @@ def resolve_completion_kwargs(user_id, selection: ModelSelection | None = None, 
                 "Pakai BYOK dengan key milikmu sendiri."
             )
         return {
-            "base_url": selection.base_url or DEFAULT_LOCAL_BASE_URL,
-            "api_key": LOCAL_DUMMY_KEY,
+            "base_url": validate_base_url(selection.base_url or DEFAULT_LOCAL_BASE_URL),
+            "api_key": "" if auth_scheme == "none" else LOCAL_DUMMY_KEY,
             "model": selection.model or DEFAULT_LOCAL_MODEL,
             "provider": "ollama",
             "api_format": selection.api_format,
-            "auth_header": selection.auth_header,
-            "auth_scheme": selection.auth_scheme,
+            "auth_header": auth_header,
+            "auth_scheme": auth_scheme,
             "custom_headers": _load_custom_headers(user_id, selection, dsn=dsn),
         }
     if selection.source == "byok":
         from puspa.accounts.vault import get as vault_get
 
-        provider = selection.provider or "openrouter"
-        try:
-            key = vault_get(user_id, _byok_vault_name(provider), dsn=dsn)
-        except KeyError as exc:
-            raise KeyError(
-                f"no BYOK key stored for provider {provider!r}: "
-                "save one in Settings first (it lives in the vault only)"
-            ) from exc
+        provider = (selection.provider or "openrouter").strip().lower()
+        base_url = selection.base_url or KNOWN_BYOK_BASE_URLS.get(provider)
+        if provider in LOCAL_PROVIDERS and not base_url:
+            base_url = DEFAULT_LOCAL_BASE_URL
+        if not base_url:
+            # Custom/unknown without a base URL: fail here, before
+            # the vault key is even read; never the OpenRouter default.
+            raise ValueError("Base URL wajib diisi untuk provider custom atau yang tidak dikenal.")
+        base_url = validate_base_url(base_url)
+        if auth_scheme == "none":
+            key = ""
+        else:
+            try:
+                key = vault_get(user_id, _byok_vault_name(provider), dsn=dsn)
+            except KeyError as exc:
+                raise KeyError(
+                    f"no BYOK key stored for provider {provider!r}: "
+                    "save one in Settings first (it lives in the vault only)"
+                ) from exc
         kwargs: dict = {
             "api_key": key,
             "provider": provider,
             "api_format": selection.api_format,
-            "auth_header": selection.auth_header,
-            "auth_scheme": selection.auth_scheme,
+            "auth_header": auth_header,
+            "auth_scheme": auth_scheme,
             "custom_headers": _load_custom_headers(user_id, selection, dsn=dsn),
         }
-        base_url = selection.base_url or KNOWN_BYOK_BASE_URLS.get(provider)
         if (
             selection.api_format == "gemini_native"
             and provider
@@ -731,6 +754,11 @@ def complete_with_selection(
             "Pengaturan model tidak boleh ditimpa pemanggil: " + ", ".join(sorted(forbidden))
         )
     resolved = resolve_completion_kwargs(user_id, selection, dsn=dsn)
+    if resolved and "key_resolver" in kwargs:
+        # key_resolver wins over the vault key inside the router, so
+        # it is a key override whenever a selection is stored. (The
+        # hosted path has no stored key/endpoint to override.)
+        raise ValueError("Pengaturan model tidak boleh ditimpa pemanggil: key_resolver")
     merged = {**resolved, **kwargs}
     if messages is not None:
         return complete_messages(messages, role=role, user_id=user_id, dsn=dsn, **merged)

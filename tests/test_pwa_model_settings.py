@@ -278,17 +278,25 @@ def test_byok_selection_without_key_fails_loudly(user, test_dsn, vault_master_ke
 def test_llm_complete_for_user_uses_selection_on_each_call(user, test_dsn):
     save_selection(user["user_id"], {"source": "local"}, dsn=test_dsn)
     transport = CapturingTransport()
+    # No key_resolver: with a stored selection it would be a key
+    # override and is rejected; the local dummy key is used instead.
     complete = llm_complete_for_user(
+        user_id=user["user_id"],
+        dsn=test_dsn,
+        transport=transport,
+    )
+    assert complete("hi") == "hello from the model"
+    assert str(transport.requests[0].url).startswith(DEFAULT_LOCAL_BASE_URL)
+    # A Settings change takes effect on the next call; hosted has no
+    # stored key, so its key seam is bound on a fresh callable.
+    save_selection(user["user_id"], {"source": "hosted"}, dsn=test_dsn)
+    hosted = llm_complete_for_user(
         user_id=user["user_id"],
         dsn=test_dsn,
         transport=transport,
         key_resolver=lambda provider: FAKE_BYOK_KEY,
     )
-    assert complete("hi") == "hello from the model"
-    assert str(transport.requests[0].url).startswith(DEFAULT_LOCAL_BASE_URL)
-    # A Settings change takes effect without rebuilding the callable.
-    save_selection(user["user_id"], {"source": "hosted"}, dsn=test_dsn)
-    assert complete("hi") == "hello from the model"
+    assert hosted("hi") == "hello from the model"
     assert str(transport.requests[1].url) == OPENROUTER_API_BASE + "/chat/completions"
 
 
