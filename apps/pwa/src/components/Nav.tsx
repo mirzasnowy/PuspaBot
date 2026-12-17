@@ -45,10 +45,12 @@ export function Nav({
   current,
   botName,
   pendingApprovals = 0,
+  deploymentMode,
 }: {
   current: ScreenName;
   botName?: string;
   pendingApprovals?: number;
+  deploymentMode?: string;
 }) {
   const { t } = useLanguage();
   if (current === "login") return null;
@@ -85,7 +87,7 @@ export function Nav({
                 {s.name === "tasks" && pendingApprovals > 0 ? (
                   <span
                     className="nav-dot"
-                    aria-label={`${pendingApprovals} persetujuan menunggu`}
+                    aria-label={t("ui.nav.pending_label", "{count} perlu izinmu", { count: pendingApprovals })}
                   />
                 ) : null}
               </a>
@@ -93,9 +95,11 @@ export function Nav({
           ))}
         </ul>
       </nav>
-      <div className="nav-foot">
-        <StopAllButton />
-      </div>
+      {deploymentMode === "private" ? (
+        <div className="nav-foot">
+          <StopAllButton />
+        </div>
+      ) : null}
     </header>
   );
 }

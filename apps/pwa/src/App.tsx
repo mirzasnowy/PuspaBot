@@ -17,7 +17,7 @@ import { OfflinePill } from "./components/Nav";
  */
 export function App({ bootstrap, screen }: { bootstrap: PuspaBootstrap; screen: ScreenName }) {
   if (screen === "login") {
-    return <LoginScreen />;
+    return <LoginScreen bootstrap={bootstrap} />;
   }
   let content;
   switch (screen) {

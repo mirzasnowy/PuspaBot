@@ -26,7 +26,7 @@ describe("Nav 5 tab demo", () => {
       "Modul",
       "Pengaturan",
     ]);
-    expect(screen.getByLabelText("2 persetujuan menunggu")).toBeTruthy();
+    expect(screen.getByLabelText("2 perlu izinmu")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Beranda/ }).getAttribute("aria-current")).toBe(
       "page",
     );
@@ -35,5 +35,15 @@ describe("Nav 5 tab demo", () => {
   it("hides navigation on the login screen", () => {
     const { container } = render(<Nav current="login" />);
     expect(container.firstChild).toBeNull();
+  });
+});
+
+describe("Nav StopAll gate", () => {
+  it("hidden in showcase and unknown, shown in private", () => {
+    const { unmount } = render(<Nav current="chat" deploymentMode="showcase" />);
+    expect(screen.queryByText(/Hentikan semua/)).toBeNull();
+    unmount();
+    render(<Nav current="chat" deploymentMode="private" />);
+    expect(screen.getByText(/Hentikan semua/)).toBeTruthy();
   });
 });

@@ -1,3 +1,4 @@
+import { translate as t } from "../state/language";
 import { useEffect, useState } from "react";
 import {
   addComputerAllowlistApp,
@@ -140,7 +141,7 @@ export function ComputerPanel({
     try {
       const state = await requestStop("dihentikan dari panel komputer");
       setStop(state);
-      setStatus("Tangan komputer dihentikan.");
+      setStatus(t("ui.panel.stopped", "Berhenti."));
     } catch (err) {
       setError(
         `Gagal menghentikan: ${err instanceof Error ? err.message : "error tak dikenal"}`,
@@ -157,7 +158,7 @@ export function ComputerPanel({
     try {
       const state = await clearStop("dijalankan lagi dari panel komputer");
       setStop(state);
-      setStatus("Tangan komputer jalan lagi.");
+      setStatus(t("ui.panel.running_again", "Jalan lagi."));
     } catch (err) {
       setError(
         `Gagal menjalankan lagi: ${err instanceof Error ? err.message : "error tak dikenal"}`,
@@ -184,7 +185,7 @@ export function ComputerPanel({
   if (loading) {
     return (
       <div className="card">
-        <strong>Tangan komputer</strong>
+        <strong>{t("ui.panel.computer", "Tangan komputer")}</strong>
         <p className="muted">Memuat…</p>
       </div>
     );
@@ -192,7 +193,7 @@ export function ComputerPanel({
 
   return (
     <div className="card">
-      <strong>Tangan komputer</strong>
+      <strong>{t("ui.panel.computer", "Tangan komputer")}</strong>
       <p>
         Klik biasa gratis di aplikasi yang diizinkan; yang merusak (tulis papan klip, seret,
         tutup jendela) selalu tanya dulu. Semua tindakan tercatat di audit.
@@ -204,9 +205,9 @@ export function ComputerPanel({
       ) : null}
       {status ? <p aria-live="polite">{status}</p> : null}
 
-      <strong>Aplikasi yang diizinkan</strong>
+      <strong>{t("ui.modules.connectors", "Aplikasi terhubung")}</strong>
       {apps.length === 0 ? (
-        <p className="muted">Belum ada: semua klik masih tanya dulu.</p>
+        <p className="muted">{t("ui.panel.ask_first", "Tanya dulu")}</p>
       ) : (
         <ul>
           {apps.map((app) => (
@@ -232,7 +233,7 @@ export function ComputerPanel({
         Tambah
       </button>
 
-      <strong>Berhenti darurat</strong>
+      <strong>{t("ui.panel.stop_computer", "Hentikan tangan komputer")}</strong>
       {stop?.active ? (
         <p aria-live="polite">
           Dihentikan{stop.reason ? `: ${stop.reason}` : ""}.{" "}
@@ -248,7 +249,7 @@ export function ComputerPanel({
             onClick={() => void pressStop()}
             disabled={busy}
           >
-            {busy ? "Menghentikan…" : confirmingStop ? "Yakin hentikan tangan komputer?" : "Hentikan tangan komputer"}
+            {busy ? t("ui.panel.stopping", "Menghentikan…") : confirmingStop ? t("ui.panel.confirm_stop", "Yakin hentikan?") : t("ui.panel.stop_computer", "Hentikan tangan komputer")}
           </button>{" "}
           {confirmingStop && !busy ? (
             <button type="button" className="button-secondary" onClick={() => setConfirmingStop(false)}>
@@ -258,12 +259,12 @@ export function ComputerPanel({
         </p>
       )}
 
-      <strong>Audit terakhir</strong>
+      <strong>{t("ui.audit.title", "Riwayat aman")}</strong>
       <button type="button" onClick={() => void reloadAudit()} disabled={busy}>
         Muat ulang
       </button>
       {entries.length === 0 ? (
-        <p className="muted">Belum ada tindakan tercatat.</p>
+        <p className="muted">{t("ui.audit.empty", "Belum ada riwayat.")}</p>
       ) : (
         <ul>
           {entries.slice(0, 20).map((entry, index) => (

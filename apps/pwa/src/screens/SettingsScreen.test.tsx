@@ -42,10 +42,10 @@ describe("SettingsScreen model picker", () => {
     vi.stubGlobal("fetch", fetchMock);
     try {
       render(<SettingsScreen bootstrap={privateBootstrap} />);
-      expect(await screen.findByText("Model")).toBeTruthy();
+      expect(await screen.findByText("AI")).toBeTruthy();
       expect(screen.getByText(/Bawaan Puspa/)).toBeTruthy();
-      expect(screen.getByText(/Kunci sendiri \(BYOK\)/)).toBeTruthy();
-      expect(screen.getByText(/Model lokal \(Ollama\)/)).toBeTruthy();
+      expect(screen.getByText(/Kunci AI sendiri/)).toBeTruthy();
+      expect(screen.getByText(/AI di komputer ini/)).toBeTruthy();
       expect(fetchMock).toHaveBeenCalledWith("/api/model-settings", {
         credentials: "same-origin",
       });
@@ -58,9 +58,9 @@ describe("SettingsScreen model picker", () => {
     vi.stubGlobal("fetch", mockFetch(hostedSettings));
     try {
       render(<SettingsScreen bootstrap={privateBootstrap} />);
-      await screen.findByText("Model");
+      await screen.findByText("AI");
       const user = userEvent.setup();
-      await user.click(screen.getByRole("radio", { name: /Model lokal/ }));
+      await user.click(screen.getByRole("radio", { name: /AI di komputer ini/ }));
       expect(screen.getByPlaceholderText("http://localhost:11434/v1")).toBeTruthy();
       expect(screen.getByPlaceholderText("llama3.1")).toBeTruthy();
     } finally {
@@ -73,12 +73,12 @@ describe("SettingsScreen model picker", () => {
     vi.stubGlobal("fetch", fetchMock);
     try {
       render(<SettingsScreen bootstrap={privateBootstrap} />);
-      await screen.findByText("Model");
+      await screen.findByText("AI");
       const user = userEvent.setup();
-      await user.click(screen.getByRole("radio", { name: /Model lokal/ }));
+      await user.click(screen.getByRole("radio", { name: /AI di komputer ini/ }));
       await user.type(screen.getByPlaceholderText("http://localhost:11434/v1"), "ftp://x/v1");
       const callsBefore = fetchMock.mock.calls.length;
-      await user.click(screen.getByRole("button", { name: "Simpan pilihan model" }));
+      await user.click(screen.getByRole("button", { name: "Simpan pilihan AI" }));
       expect(await screen.findByText(/http atau https/)).toBeTruthy();
       expect(fetchMock.mock.calls.length).toBe(callsBefore);
     } finally {
@@ -93,8 +93,8 @@ describe("SettingsScreen model picker", () => {
     );
     try {
       render(<SettingsScreen bootstrap={privateBootstrap} />);
-      await screen.findByText("Model");
-      expect(screen.getByPlaceholderText("tempel kunci, lalu simpan")).toBeTruthy();
+      await screen.findByText("AI");
+      expect(screen.getAllByPlaceholderText("Tempel kunci, lalu simpan").length).toBeGreaterThan(0);
       expect(screen.queryByText(/sk-/)).toBeNull();
     } finally {
       vi.unstubAllGlobals();
@@ -120,7 +120,7 @@ describe("SettingsScreen model picker", () => {
     vi.stubGlobal("fetch", fetchMock);
     try {
       render(<SettingsScreen bootstrap={privateBootstrap} />);
-      expect(await screen.findByText("Login Langganan")).toBeTruthy();
+      expect(await screen.findByText("Masuk langganan")).toBeTruthy();
       expect(screen.getByRole("button", { name: "Logout xAI (Grok)" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "Login GitHub Copilot" })).toBeTruthy();
       expect(screen.getByRole("button", { name: "Login Codex" })).toHaveProperty("disabled", true);
@@ -179,9 +179,9 @@ describe("SettingsScreen telemetry toggle", () => {
     vi.stubGlobal("fetch", fetchMock);
     try {
       render(<SettingsScreen bootstrap={privateBootstrap} />);
-      expect(await screen.findByText("Statistik pemakaian (telemetri)")).toBeTruthy();
-      const toggle = screen.getByRole("checkbox", { name: /Kirim statistik pemakaian anonim/ });
-      const saveButton = screen.getByRole("button", { name: "Simpan pilihan telemetri" });
+      expect(await screen.findByText("Statistik pemakaian")).toBeTruthy();
+      const toggle = screen.getByRole("checkbox", { name: /Kirim statistik tanpa nama/ });
+      const saveButton = screen.getByRole("button", { name: "Simpan pilihan" });
       await waitFor(() => expect(saveButton).toHaveProperty("disabled", false));
       expect(toggle).toHaveProperty("checked", false);
       expect(screen.getByText(/Mati \(default untuk self-host\)/)).toBeTruthy();
@@ -189,7 +189,7 @@ describe("SettingsScreen telemetry toggle", () => {
       await user.click(toggle);
       expect(toggle).toHaveProperty("checked", true);
       await user.click(saveButton);
-      expect(await screen.findByText("Pilihan telemetri tersimpan.")).toBeTruthy();
+      expect(await screen.findByText("Pilihan statistik tersimpan.")).toBeTruthy();
       expect(toggle).toHaveProperty("checked", true);
       const postCall = fetchMock.mock.calls.find(
         ([url, init]) =>
@@ -214,10 +214,10 @@ describe("SettingsScreen telemetry toggle", () => {
     vi.stubGlobal("fetch", fetchMock);
     try {
       render(<SettingsScreen bootstrap={privateBootstrap} />);
-      expect(await screen.findByText("Statistik pemakaian (telemetri)")).toBeTruthy();
-      const toggle = screen.getByRole("checkbox", { name: /Kirim statistik pemakaian anonim/ });
+      expect(await screen.findByText("Statistik pemakaian")).toBeTruthy();
+      const toggle = screen.getByRole("checkbox", { name: /Kirim statistik tanpa nama/ });
       await waitFor(() => expect(toggle).toHaveProperty("disabled", true));
-      expect(screen.getByRole("button", { name: "Simpan pilihan telemetri" })).toHaveProperty(
+      expect(screen.getByRole("button", { name: "Simpan pilihan" })).toHaveProperty(
         "disabled",
         true,
       );
@@ -236,8 +236,8 @@ describe("SettingsScreen telemetry toggle", () => {
     vi.stubGlobal("fetch", fetchMock);
     try {
       render(<SettingsScreen bootstrap={privateBootstrap} />);
-      expect(await screen.findByText("Statistik pemakaian (telemetri)")).toBeTruthy();
-      const toggle = screen.getByRole("checkbox", { name: /Kirim statistik pemakaian anonim/ });
+      expect(await screen.findByText("Statistik pemakaian")).toBeTruthy();
+      const toggle = screen.getByRole("checkbox", { name: /Kirim statistik tanpa nama/ });
       await waitFor(() => expect(toggle).toHaveProperty("disabled", true));
       expect(toggle).toHaveProperty("checked", true);
       expect(screen.getByText(/Diaktifkan oleh operator lewat PUSPA_TELEMETRY=1/)).toBeTruthy();
@@ -298,7 +298,7 @@ describe("SettingsScreen per-capability routing", () => {
     vi.stubGlobal("fetch", fetchMock);
     try {
       render(<SettingsScreen bootstrap={privateBootstrap} />);
-      expect(await screen.findByText("Model per kemampuan")).toBeTruthy();
+      expect(await screen.findByText("AI per tugas")).toBeTruthy();
       for (const capability of ["chat", "vision", "image", "speech", "embeddings"]) {
         expect(screen.getByText(capability, { exact: true })).toBeTruthy();
       }
@@ -315,7 +315,7 @@ describe("SettingsScreen per-capability routing", () => {
     vi.stubGlobal("fetch", fetchMock);
     try {
       render(<SettingsScreen bootstrap={privateBootstrap} />);
-      await screen.findByText("Model per kemampuan");
+      await screen.findByText("AI per tugas");
       await waitFor(() =>
         expect(screen.getByRole("button", { name: "Simpan chat" })).toHaveProperty(
           "disabled",
@@ -324,12 +324,12 @@ describe("SettingsScreen per-capability routing", () => {
       );
       const user = userEvent.setup();
       const selects = screen.getAllByRole("combobox");
-      const chatSelect = selects[0];
+      const chatSelect = selects.find((el) => el.id !== "language-select")!;
       await user.selectOptions(chatSelect, "groq");
-      const modelInputs = screen.getAllByPlaceholderText("nama model di provider itu");
+      const modelInputs = screen.getAllByPlaceholderText("Nama model, kosongkan untuk bawaan");
       await user.type(modelInputs[0], "llama-3.3-70b-versatile");
       await user.click(screen.getByRole("button", { name: "Simpan chat" }));
-      expect(await screen.findByText("Routing chat tersimpan: groq.")).toBeTruthy();
+      expect((await screen.findAllByText("Tersimpan: groq.")).length).toBeGreaterThan(0);
       const postCall = fetchMock.mock.calls.find(
         ([url, init]) =>
           url === "/api/routing/chat" &&
@@ -362,12 +362,12 @@ describe("SettingsScreen showcase gate (deny-by-default)", () => {
     try {
       render(<SettingsScreen bootstrap={showcaseBootstrap} />);
       // Sinkron, sebelum fetch apa pun selesai: tidak ada form key.
-      expect(screen.queryByPlaceholderText("tempel API key")).toBeNull();
-      expect(screen.queryByPlaceholderText("tempel kunci, lalu simpan")).toBeNull();
+      expect(screen.queryByPlaceholderText("Tempel kunci AI kamu")).toBeNull();
+      expect(screen.queryByPlaceholderText("Tempel kunci, lalu simpan")).toBeNull();
       expect(screen.queryByPlaceholderText("tempel kunci routing, lalu simpan")).toBeNull();
       expect(screen.queryByRole("radio", { name: /Kunci sendiri/ })).toBeNull();
-      expect(screen.queryByText("Model per kemampuan")).toBeNull();
-      expect(screen.getByText(/Public Showcase: form key disembunyikan/)).toBeTruthy();
+      expect(screen.queryByText("AI per tugas")).toBeNull();
+      expect(screen.getAllByText(/Contoh saja. Kunci AI hanya di Puspa punyamu/).length).toBeGreaterThan(0);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -378,10 +378,10 @@ describe("SettingsScreen showcase gate (deny-by-default)", () => {
     vi.stubGlobal("fetch", vi.fn().mockReturnValue(new Promise(() => {})));
     try {
       render(<SettingsScreen bootstrap={{}} />);
-      expect(screen.queryByPlaceholderText("tempel API key")).toBeNull();
+      expect(screen.queryByPlaceholderText("Tempel kunci AI kamu")).toBeNull();
       expect(screen.queryByPlaceholderText("tempel kunci routing, lalu simpan")).toBeNull();
       expect(screen.queryByRole("radio", { name: /Kunci sendiri/ })).toBeNull();
-      expect(screen.getAllByText(/Memeriksa mode instance/).length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/Memeriksa/).length).toBeGreaterThan(0);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -405,8 +405,8 @@ describe("SettingsScreen showcase gate (deny-by-default)", () => {
     vi.stubGlobal("fetch", fetchMock);
     try {
       render(<SettingsScreen bootstrap={{}} />);
-      expect(screen.queryByPlaceholderText("tempel API key")).toBeNull();
-      expect(await screen.findByPlaceholderText("tempel API key")).toBeTruthy();
+      expect(screen.queryByPlaceholderText("Tempel kunci AI kamu")).toBeNull();
+      expect(await screen.findByPlaceholderText("Tempel kunci AI kamu")).toBeTruthy();
     } finally {
       vi.unstubAllGlobals();
     }

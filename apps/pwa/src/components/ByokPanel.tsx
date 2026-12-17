@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getModelSettings, saveByokKey, saveModelSettings } from "../api/client";
 import { testByokConnection, type ConnectionState } from "../api/demo";
 import type { DeploymentGate } from "../api/bootstrap";
+import { translate, useLanguage } from "../state/language";
 
 const PROVIDERS: { id: string; label: string; baseUrl: string; model: string }[] = [
   { id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "" },
@@ -10,18 +11,13 @@ const PROVIDERS: { id: string; label: string; baseUrl: string; model: string }[]
   { id: "gemini", label: "Gemini", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", model: "" },
   { id: "groq", label: "Groq", baseUrl: "https://api.groq.com/openai/v1", model: "" },
   { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", model: "" },
-  { id: "ollama", label: "Ollama (lokal)", baseUrl: "http://localhost:11434/v1", model: "llama3.1" },
-  { id: "custom", label: "Kustom", baseUrl: "", model: "" },
+  { id: "ollama", label: "Ollama", baseUrl: "http://localhost:11434/v1", model: "llama3.1" },
+  { id: "custom", label: "Custom", baseUrl: "", model: "" },
 ];
 
-const STATE_LABEL: Record<ConnectionState, string> = {
-  idle: "Belum diuji",
-  testing: "Menguji koneksi…",
-  success: "Koneksi berhasil",
-  invalid: "Key atau model ditolak",
-  timeout: "Provider tidak menjawab",
-  error: "Uji koneksi gagal",
-};
+function stateLabel(state: ConnectionState): string {
+  return translate(`ui.ai.state_${state}`, state);
+}
 
 /**
  * BYOK: provider grid + base URL + model + key + uji koneksi.
@@ -29,6 +25,7 @@ const STATE_LABEL: Record<ConnectionState, string> = {
  * dan tidak pernah ditampilkan lagi setelah disimpan.
  */
 export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
+  const { t, locale } = useLanguage();
   const [provider, setProvider] = useState("openrouter");
   const [baseUrl, setBaseUrl] = useState(PROVIDERS[0].baseUrl);
   const [model, setModel] = useState("");
@@ -75,7 +72,7 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
   async function onTest() {
     if (!key.trim() && !hasKey) {
       setState("invalid");
-      setMessage("Isi API key dulu untuk menguji koneksi, atau kembali ke Mode Demo.");
+      setMessage(t("ui.ai.key_first", "Isi kunci AI dulu."));
       return;
     }
     setState("testing");
@@ -87,7 +84,7 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
       key: key.trim(),
     });
     setState(result.state);
-    setMessage(result.message);
+    setMessage(locale === "id" ? result.message : "");
   }
 
   async function onSave() {
@@ -105,38 +102,28 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
         base_url: baseUrl.trim() || null,
         model: model.trim() || null,
       });
-      setMessage("Tersimpan aman.");
+      setMessage(t("ui.ai.key_saved", "Kunci tersimpan aman."));
     } catch (err) {
       setState("error");
-      setMessage(
-        err instanceof Error
-          ? `Gagal menyimpan: ${err.message}`
-          : "Gagal menyimpan. Coba lagi, atau kembali ke Mode Demo.",
-      );
+setMessage(t("ui.ai.save_failed", "Gagal menyimpan kunci."));
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <section className="card" id="byok" aria-label="API key sendiri">
-      <h2>Kunci AI kamu</h2>
-      <p className="muted">
-        Pakai key provider milikmu untuk balasan model asli. Key disimpan di vault
-        instance ini, tidak pernah ditampilkan lagi, dan tidak masuk log percakapan.
-        Di Public Showcase bersama, server menolak menyimpan key apa pun —
-        jangan masukkan key asli di sana. Key hanya disimpan di Private
-        Instance PuspaBot milikmu sendiri.
-      </p>
+    <section className="card" id="byok" aria-label={t("ui.ai.title", "Kunci AI kamu")}>
+      <h2>{t("ui.ai.title", "Kunci AI kamu")}</h2>
+<p className="muted">{gate === "private" ? t("ui.ai.note2", "Pakai kunci AI milikmu.") : t("ui.ai.example_note", "Contoh saja. Kunci AI hanya di Puspa punyamu.")}</p>
       {gate !== "private" ? (
         <p className="muted">
           {gate === "blocked"
-            ? "Kamu sedang di Public Showcase: form key disembunyikan dan server menolak menyimpan key. Deploy Private Instance PuspaBot sendiri (Docker satu perintah, lihat README) untuk memakai BYOK dengan key aslimu."
-            : "Memeriksa mode instance… form key hanya tampil di Private Instance."}
+            ? t("ui.ai.example_note", "Contoh saja. Kunci AI hanya di Puspa punyamu.")
+            : t("ui.settings.checking_mode", "Memeriksa…")}
         </p>
       ) : (
       <>
-      <div className="provider-grid" role="radiogroup" aria-label="Provider">
+      <div className="provider-grid" role="radiogroup" aria-label={t("ui.ai.service_label", "Layanan AI")}>
         {PROVIDERS.map((p) => (
           <button
             key={p.id}
@@ -146,13 +133,13 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
             className={provider === p.id ? "provider active" : "provider"}
             onClick={() => pickProvider(p.id)}
           >
-            {p.label}
+            {p.id === "custom" ? t("ui.ai.custom", "Kustom") : p.id === "ollama" ? `Ollama (${t("ui.ai.local", "Di komputer ini")})` : p.label}
           </button>
         ))}
       </div>
       <div className="stacked-form">
         <label>
-          Base URL
+          {t("ui.ai.address", "Alamat layanan")}
           <input
             type="url"
             value={baseUrl}
@@ -161,28 +148,28 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
           />
         </label>
         <label>
-          Nama model
+          {t("ui.settings.model_name", "Nama model")}
           <input
             type="text"
             value={model}
-            placeholder="nama model, kosongkan untuk bawaan provider"
+            placeholder={t("ui.ai.model_placeholder2", "Kosongkan untuk bawaan")}
             onChange={(e) => setModel(e.target.value)}
           />
         </label>
         <label>
-          API Key
+          {t("ui.ai.key_label", "Kunci AI")}
           <input
             type="password"
             value={key}
             autoComplete="off"
-            placeholder={hasKey ? "key sudah tersimpan — isi untuk mengganti" : "tempel API key"}
+            placeholder={hasKey ? t("ui.ai.key_replace_placeholder", "Kunci tersimpan.") : t("ui.ai.key_placeholder", "Tempel kunci AI kamu")}
             onChange={(e) => setKey(e.target.value)}
           />
         </label>
       </div>
       <p className="muted" role="status">
-        Status: {STATE_LABEL[state]}
-        {hasKey ? " · key tersimpan di vault" : " · belum ada key tersimpan"}
+        {t("ui.ai.status", "Status: {value}", { value: stateLabel(state) })}
+        {hasKey ? ` · ${t("ui.ai.key_saved", "Kunci tersimpan aman.")}` : ` · ${t("ui.ai.key_none", "Belum ada kunci.")}`}
       </p>
       {message ? (
         <p role={state === "success" ? "status" : "alert"} className={state === "success" ? "success-text" : "error"}>
@@ -196,7 +183,7 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
           disabled={state === "testing"}
           onClick={() => void onTest()}
         >
-          {state === "testing" ? "Menguji…" : "Uji Koneksi"}
+          {state === "testing" ? t("ui.ai.testing2", "Mengetes…") : t("ui.ai.test2", "Tes")}
         </button>
         <button
           type="button"
@@ -204,11 +191,8 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
           disabled={saving}
           onClick={() => void onSave()}
         >
-          {saving ? "Menyimpan…" : "Simpan"}
+          {saving ? t("ui.common.saving", "Menyimpan…") : t("ui.common.save", "Simpan")}
         </button>
-        <a className="button-secondary" href="/demo/start">
-          Kembali ke Public Showcase
-        </a>
       </div>
       </>
       )}

@@ -27,7 +27,7 @@ export function TasksScreen({ bootstrap }: { bootstrap: Bootstrap }) {
       setApprovals((prev) => ({
         ...prev,
         deciding: { ...prev.deciding, [requestId]: false },
-        error: err instanceof Error ? err.message : t("ui.tasks.decide_failed", "Gagal menyimpan keputusan."),
+        error: t("ui.tasks.decide_failed", "Gagal menyimpan keputusan."),
       }));
     }
   }
@@ -39,13 +39,10 @@ export function TasksScreen({ bootstrap }: { bootstrap: Bootstrap }) {
     <div>
       <h1>{t("ui.nav.activity", "Aktivitas")}</h1>
       <p className="muted">{t("ui.tasks.subtitle", "Tugas yang berjalan dan persetujuan yang menunggumu.")}</p>
-      <p className="muted">Buat tugas: belum tersedia.</p>
+      <p className="muted">{t("ui.tasks.create_unavailable2", "Buat tugas: belum tersedia.")}</p>
 
       <h2>{t("ui.tasks.approvals", "Antrean persetujuan")}</h2>
-      <p className="muted">
-        Semua tindakan keluar menunggu di sini. Persetujuan terikat isi: kalau isi berubah setelah
-        disetujui, persetujuan batal dan diminta ulang.
-      </p>
+<p className="muted">{t("ui.tasks.approval_note", "Puspa bertanya dulu sebelum bertindak.")}</p>
       {approvals.error ? <p role="alert" className="error">{approvals.error}</p> : null}
       {pending.length === 0 ? (
         <p className="muted">{t("ui.tasks.no_pending", "Tidak ada persetujuan menunggu.")}</p>

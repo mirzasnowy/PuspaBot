@@ -1,3 +1,4 @@
+import { translate as t } from "../state/language";
 import { useEffect, useRef, useState } from "react";
 import type {
   ProviderLoginStart,
@@ -56,10 +57,10 @@ const PROVIDER_LABELS: Record<string, string> = {
 };
 
 const STATE_LABELS: Record<string, string> = {
-  logged_in: "Masuk",
-  expiring: "Segera kedaluwarsa",
-  expired: "Kedaluwarsa",
-  not_logged_in: "Belum masuk",
+  logged_in: "logged_in",
+  expiring: "expiring",
+  expired: "expired",
+  not_logged_in: "not_signed_in",
 };
 
 export function providerLabel(provider: string): string {
@@ -241,13 +242,13 @@ export function ProviderLoginPanel({
 
   return (
     <section aria-labelledby="provider-login-heading">
-      <h3 id="provider-login-heading">Login Langganan</h3>
+      <h3 id="provider-login-heading">{t("ui.panel.subscription", "Masuk langganan")}</h3>
       <p>
         Masuk ke langganan AI tanpa nanobot. Token hanya tersimpan di vault kamu, tidak pernah
         ditampilkan di sini. Login langganan hanya untuk pemakaian sendiri (local): di deployment
         hosted, login langganan ditolak supaya host tidak pernah memakai paket langganan orang lain.
       </p>
-      {loading ? <p>Memuat status login...</p> : null}
+      {loading ? <p>{t("ui.panel.loading", "Memuat…")}</p> : null}
       {error ? (
         <p role="alert">Status login belum bisa dimuat: {error}</p>
       ) : null}
@@ -265,7 +266,7 @@ export function ProviderLoginPanel({
           return (
             <li key={entry.provider}>
               <span>
-                {providerLabel(entry.provider)}: {STATE_LABELS[entry.state] ?? entry.state}
+                {providerLabel(entry.provider)}: {t(`ui.panel.${STATE_LABELS[entry.state] ?? "not_signed_in"}`, entry.state === "logged_in" ? "Masuk" : entry.state === "expired" ? "Kedaluwarsa" : entry.state === "expiring" ? "Segera habis" : "Belum masuk")}
               </span>
               {entry.expires_at ? <span> (berlaku sampai {entry.expires_at})</span> : null}
               {!entry.login_ready && entry.state === "not_logged_in" ? (
@@ -339,7 +340,7 @@ export function ProviderLoginPanel({
                   />
                   {pasteError ? <p role="alert">{pasteError}</p> : null}
                   <button type="submit" disabled={pasteBusy}>
-                    {pasteBusy ? "Menyimpan..." : "Simpan token"}
+                    {pasteBusy ? t("ui.panel.saving", "Menyimpan…") : t("ui.panel.save_code", "Simpan kode")}
                   </button>
                 </form>
               ) : null}

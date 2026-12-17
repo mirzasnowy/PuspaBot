@@ -37,7 +37,7 @@ describe("ProviderLoginPanel", () => {
         {...defaultProps()}
       />,
     );
-    expect(screen.getByText("Login Langganan")).toBeTruthy();
+    expect(screen.getByText("Masuk langganan")).toBeTruthy();
     expect(screen.getByText(/xAI \(Grok\): Masuk/)).toBeTruthy();
     expect(screen.getByText(/GitHub Copilot: Belum masuk/)).toBeTruthy();
     expect(screen.getByText(/Codex: Belum masuk/)).toBeTruthy();
@@ -180,7 +180,7 @@ describe("ProviderLoginPanel", () => {
     expect(input.getAttribute("type")).toBe("password");
     expect(input.getAttribute("autocomplete")).toBe("off");
     await userEvent.setup().type(input, "sk-ant-oat01-FAKE-TOKEN");
-    await userEvent.setup().click(screen.getByRole("button", { name: "Simpan token" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Simpan kode" }));
     expect(onFinishToken).toHaveBeenCalledWith("claude", "sk-ant-oat01-FAKE-TOKEN");
     await waitFor(() => expect(onRefresh).toHaveBeenCalled(), { timeout: 3000 });
     expect(screen.getByText(/Login Claude berhasil/)).toBeTruthy();
@@ -208,7 +208,7 @@ describe("ProviderLoginPanel", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: "Login Claude" }));
     const input = await screen.findByLabelText(/Token Claude/);
     await userEvent.setup().type(input, "wrong-token");
-    await userEvent.setup().click(screen.getByRole("button", { name: "Simpan token" }));
+    await userEvent.setup().click(screen.getByRole("button", { name: "Simpan kode" }));
     expect(await screen.findByText(/Login gagal: wrong token prefix/)).toBeTruthy();
     expect(input).toBeTruthy();
   });

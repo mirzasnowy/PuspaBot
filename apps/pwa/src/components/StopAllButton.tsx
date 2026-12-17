@@ -33,13 +33,9 @@ export function StopAllButton() {
     try {
       const report = await stopAll();
       const agents = report.agents_stopped.length;
-      setResult(
-        `Semua dihentikan: ${agents} agen, ${report.subagents_stopped} subagen.`,
-      );
+      setResult(t("ui.stopall.done2", "Semua berhenti: {agents} agen, {tasks} tugas.", { agents, tasks: report.subagents_stopped }));
     } catch (err) {
-      setError(
-        `Gagal menghentikan semua: ${err instanceof Error ? err.message : "error tak dikenal"}`,
-      );
+      setError(t("ui.stopall.failed2", "Gagal menghentikan. Coba lagi."));
     } finally {
       setBusy(false);
       setConfirming(false);
@@ -62,7 +58,7 @@ export function StopAllButton() {
       {result ? (
         <span aria-live="polite">
           {result}{" "}
-          <a href="/api/proof/audit-trail">{t("ui.stopall.audit", "Lihat audit")}</a>
+          <a href="/api/proof/audit-trail">{t("ui.stopall.audit", "Lihat riwayat")}</a>
         </span>
       ) : null}
       {error ? (

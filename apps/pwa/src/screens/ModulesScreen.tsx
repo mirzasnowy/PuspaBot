@@ -5,28 +5,21 @@ import { translate, useLanguage } from "../state/language";
 
 type Segment = "modul" | "alur" | "konektor";
 
-const WORKFLOWS: { name: string; steps: string[] }[] = [
-  {
-    name: translate("ui.modules.flow_price", "Bandingkan harga"),
-    steps: [
-      "Kamu menyebut produknya di Beranda",
-      "Puspa membaca harga dari toko dengan bukti sumber",
-      "Harga tampil sebagai kartu dengan penilaian",
-      "Kamu memutuskan; tidak ada pembelian otomatis",
-    ],
-  },
-  {
-    name: translate("ui.modules.flow_bills", "Siapkan pembayaran tagihan"),
-    steps: [
-      "Puspa memeriksa nominal dan jatuh tempo",
-      "Kenaikan tidak wajar ditandai untuk diperiksa",
-      "Kartu persetujuan exact-content muncul",
-      "Pembayaran hanya jalan setelah kamu menekan Setujui",
-    ],
-  },
-];
+function workflows() {
+  return [
+    { name: translate("ui.modules.flow_price", "Bandingkan harga"),
+      steps: [1,2,3,4].map((n) => translate(`ui.modules.flow_price_${n}`, "")) },
+    { name: translate("ui.modules.flow_bills", "Siapkan pembayaran tagihan"),
+      steps: [1,2,3,4].map((n) => translate(`ui.modules.flow_bills_${n}`, "")) },
+  ];
+}
+const MODULE_KEYS: Record<string, string> = {
+  price_compare: "ui.modules.price_name2",
+  bill_autopilot: "ui.modules.bills_name2",
+};
 
-export function ModulesScreen({ bootstrap: _bootstrap }: { bootstrap: Bootstrap }) {
+export function ModulesScreen({ bootstrap }: { bootstrap: Bootstrap & { demo?: { deployment_mode?: string } } }) {
+  const showcase = bootstrap.demo?.deployment_mode === "showcase";
   const { t } = useLanguage();
   const [segment, setSegment] = useState<Segment>("modul");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -40,7 +33,6 @@ export function ModulesScreen({ bootstrap: _bootstrap }: { bootstrap: Bootstrap 
           [
             ["modul", t("ui.nav.modules2", "Modul")],
             ["alur", t("ui.modules.flows", "Alur")],
-            ["konektor", t("ui.modules.connectors", "Konektor")],
           ] as [Segment, string][]
         ).map(([value, label]) => (
           <button
@@ -67,30 +59,29 @@ export function ModulesScreen({ bootstrap: _bootstrap }: { bootstrap: Bootstrap 
                 onClick={() => setOpenId(openId === m.id ? null : m.id)}
                 aria-expanded={openId === m.id}
               >
-                <span>{m.name}</span>
-                <span className="badge">{t("ui.common.not_available", "Belum tersedia.")}</span>
+                <span>{t(MODULE_KEYS[m.id] ?? "", m.name)}</span>
+                <span className="badge">{showcase ? t("ui.modules.badge_example", "Contoh") : t("ui.common.not_available", "Belum tersedia.")}</span>
                 <span aria-hidden="true">›</span>
               </button>
             ))}
           </div>
           {open ? (
-            <section className="card" aria-label={`Detail ${open.name}`}>
-              <h2>{open.name}</h2>
-              <p>{open.description}</p>
-              <p className="muted">
-                Modul berjalan lewat Beranda. Pembayaran dan tindakan keluar selalu menunggu
-                persetujuanmu di Aktivitas.
-              </p>
-              <a className="button-primary" href="/chat">{t("ui.modules.use_home", "Pakai di Beranda")}</a>
+            <section className="card" aria-label={t(MODULE_KEYS[open.id] ?? "", open.name)}>
+              <h2>{t(MODULE_KEYS[open.id] ?? "", open.name)}</h2>
+              <p>{showcase ? t("ui.modules.detail_example", "Contoh saja. Uang tidak bergerak.") : t("ui.modules.detail_private", "Belum tersedia di Puspa punyamu.")}</p>
+              {showcase ? (
+                <a className="button-primary" href={`/chat?intent=${open.id === "price_compare" ? "price_compare" : "bill_check"}`}>{t("ui.modules.cta_example", "Lihat contoh di Beranda")}</a>
+              ) : null}
             </section>
           ) : null}
-          <p className="muted">{SKILLS_NOTE}</p>
+          <p className="muted">{t("ui.common.not_available", SKILLS_NOTE)}</p>
         </>
       ) : null}
 
       {segment === "alur" ? (
         <>
-          {WORKFLOWS.map((flow) => (
+          <p className="muted">{t("ui.modules.example_note", "Contoh saja. Belum tersedia.")}</p>
+          {workflows().map((flow) => (
             <section key={flow.name} className="card" aria-label={flow.name}>
               <h2>{flow.name}</h2>
               <ol className="timeline">
@@ -103,7 +94,7 @@ export function ModulesScreen({ bootstrap: _bootstrap }: { bootstrap: Bootstrap 
         </>
       ) : null}
 
-      {segment === "konektor" ? <p className="muted">Konektor: belum tersedia.</p> : null}
+      
     </div>
   );
 }

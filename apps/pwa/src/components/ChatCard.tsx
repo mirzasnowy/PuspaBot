@@ -21,6 +21,7 @@
 import { useState } from "react";
 import { formatRupiah, type CardOption, type ChatCard } from "../api/client";
 import { mapTiles, projectPoint } from "../state/chatCards";
+import { translate as t } from "../state/language";
 
 export interface ChatCardProps {
   card: ChatCard;
@@ -68,12 +69,12 @@ function DraftCardView({ card }: { card: Extract<ChatCard, { kind: "draft" }> })
   return (
     <article className="card chat-card chat-card-draft" data-testid="chat-card-draft">
       <strong>{card.title}</strong>
-      {card.recipient ? <p className="muted">Ke: {card.recipient}</p> : null}
-      {card.subject ? <p className="muted">Perihal: {card.subject}</p> : null}
+      {card.recipient ? <p className="muted">{t("ui.chatcard.to", "Ke")}: {card.recipient}</p> : null}
+      {card.subject ? <p className="muted">{t("ui.chatcard.subject", "Perihal")}: {card.subject}</p> : null}
       <pre>{card.body}</pre>
       <div className="approval-actions">
         <button type="button" onClick={onCopy}>
-          {copied ? "Disalin" : "Salin draft"}
+          {copied ? t("ui.chatcard.copied", "Tersalin") : t("ui.chatcard.copy_draft", "Salin draf")}
         </button>
         {card.mailto ? (
           <a className="button-secondary" href={card.mailto}>
@@ -123,7 +124,7 @@ function OptionsCardView({
         ))}
       </div>
       {pickedId !== null ? (
-        <p className="muted">Dipilih: {card.options.find((o) => o.id === pickedId)?.label}</p>
+        <p className="muted">{t("ui.chatcard.picked", "Dipilih")}: {card.options.find((o) => o.id === pickedId)?.label}</p>
       ) : null}
     </article>
   );
@@ -243,7 +244,7 @@ function MapCardView({ card }: { card: Extract<ChatCard, { kind: "map" }> }) {
       </div>
       <p className="muted">
         Peta: OpenStreetMap (tile gratis). {card.markers.length} marker
-        {card.route.length >= 2 ? `, rute ${card.route.length} titik` : ""}.
+        {card.route.length >= 2 ? `, ${t("ui.chatcard.route", "rute {count} titik", { count: card.route.length })}` : ""}.
       </p>
     </article>
   );

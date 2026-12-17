@@ -7,7 +7,7 @@ export interface BuiltinModule {
   id: string;
   name: string;
   description: string;
-  status: "available";
+  status: "example_only" | "unavailable";
   prompt: string;
 }
 
@@ -17,7 +17,7 @@ export const BUILTIN_MODULES: BuiltinModule[] = [
     name: "Bandingkan Harga",
     description:
       "Contoh saja di demo. Belum tersedia di punya sendiri.",
-    status: "available",
+    status: "example_only",
     prompt: "Bandingkan harga TWS Sony WF-1000XM5",
   },
   {
@@ -25,7 +25,7 @@ export const BUILTIN_MODULES: BuiltinModule[] = [
     name: "Tagihan Otomatis",
     description:
       "Contoh saja di demo. Belum tersedia di punya sendiri.",
-    status: "available",
+    status: "example_only",
     prompt: "Cek & siapkan bayar tagihan PLN/PDAM",
   },
 ];

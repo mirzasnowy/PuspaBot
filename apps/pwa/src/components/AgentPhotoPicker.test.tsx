@@ -45,7 +45,7 @@ describe("AgentPhotoPicker", () => {
     await waitFor(() => expect(mockedFetch).toHaveBeenCalled());
     const img = screen.getByAltText("Foto agen Puspa") as HTMLImageElement;
     expect(img.src).toContain("/static/puspa-logo.png");
-    expect(screen.getByText("Belum ada foto kustom; logo default Puspa dipakai (/static/puspa-logo.png).")).toBeTruthy();
+    expect(screen.getByText("Belum ada foto. Logo Puspa dipakai.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Hapus foto/ })).toBeNull();
   });
 
@@ -59,7 +59,7 @@ describe("AgentPhotoPicker", () => {
     await user.upload(input, file);
     await waitFor(() => expect(mockedUpload).toHaveBeenCalled());
     expect(mockedUpload.mock.calls[0][0]).toBe(file);
-    await waitFor(() => expect(screen.getByText("Foto agen tersimpan.")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Foto tersimpan.")).toBeTruthy());
     const img = screen.getByAltText("Foto agen Puspa") as HTMLImageElement;
     expect(img.src).toContain("/api/agent/avatar/photo?v=1780000000");
   });
@@ -73,7 +73,7 @@ describe("AgentPhotoPicker", () => {
       type: "image/png",
     });
     await user.upload(input, big);
-    await waitFor(() => expect(screen.getByText("Foto terlalu besar; maksimal 2 MB.")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Foto terlalu besar. Maksimal 2 MB.")).toBeTruthy());
     expect(mockedUpload).not.toHaveBeenCalled();
   });
 
@@ -85,7 +85,7 @@ describe("AgentPhotoPicker", () => {
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
     await user.upload(input, new File(["x"], "puspa.png", { type: "image/png" }));
     await waitFor(() =>
-      expect(screen.getByText("Gagal menyimpan foto: unsupported photo type")).toBeTruthy(),
+      expect(screen.getByText("Foto gagal disimpan. Coba lagi.")).toBeTruthy(),
     );
   });
 
@@ -94,11 +94,11 @@ describe("AgentPhotoPicker", () => {
     mockedDelete.mockResolvedValue({ ok: true, has_photo: false });
     const user = userEvent.setup();
     render(<AgentPhotoPicker />);
-    await waitFor(() => expect(screen.getByText("Foto agen kustom terpasang.")).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Foto Puspa terpasang.")).toBeTruthy());
     await user.click(screen.getByRole("button", { name: /Hapus foto/ }));
     await waitFor(() => expect(mockedDelete).toHaveBeenCalled());
     await waitFor(() =>
-      expect(screen.getByText("Foto agen dihapus; logo default dipakai lagi.")).toBeTruthy(),
+      expect(screen.getByText("Foto dihapus. Logo dipakai lagi.")).toBeTruthy(),
     );
     const img = screen.getByAltText("Foto agen Puspa") as HTMLImageElement;
     expect(img.src).toContain("/static/puspa-logo.png");

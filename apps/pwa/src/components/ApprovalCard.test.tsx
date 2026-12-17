@@ -23,7 +23,7 @@ describe("ApprovalCard", () => {
     expect(screen.getByText("Pay Rp50.000 to PLN")).toBeTruthy();
     expect(screen.getByText("Rp50.000")).toBeTruthy();
     expect(screen.getByText("PLN")).toBeTruthy();
-    expect(screen.getByTestId("approval-hash").textContent).toBe("abc123hashva…");
+    expect(screen.getByTestId("approval-hash").textContent).toContain("abc123hashva…");
     expect(screen.getByTestId("approval-status").textContent).toBe("Perlu izin");
   });
 

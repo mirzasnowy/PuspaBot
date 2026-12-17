@@ -28,7 +28,17 @@ export function ApprovalCard({ item, deciding, simulated, onDecide }: ApprovalCa
             ? t("ui.state.need_permission", "Perlu izin")
             : item.status === "approved"
               ? t("ui.state.approved_not_run", "Disetujui, belum dijalankan")
-              : t("ui.state.rejected", "Ditolak")}
+              : item.status === "rejected"
+                ? t("ui.state.rejected", "Ditolak")
+                : item.status === "running"
+                  ? t("ui.approval.running", "Sedang berjalan")
+                  : item.status === "completed" || item.status === "done"
+                    ? t("ui.approval.done", "Selesai")
+                    : item.status === "failed"
+                      ? t("ui.approval.failed", "Gagal")
+                      : item.status === "expired"
+                        ? t("ui.approval.expired2", "Kedaluwarsa")
+                        : t("ui.approval.unknown_status", "Belum jelas")}
         </span>
       </div>
       {simulated ? (
@@ -48,21 +58,18 @@ export function ApprovalCard({ item, deciding, simulated, onDecide }: ApprovalCa
             <dd className="tabular">{formatRupiah(item.amount_rp)}</dd>
           </>
         ) : null}
-        {item.task_id ? (
-          <>
-            <dt>{t("ui.approval.task", "Tugas")}</dt>
-            <dd>{item.task_id}</dd>
-          </>
-        ) : null}
-        <dt>{t("ui.approval.hash", "Hash isi")}</dt>
-        <dd data-testid="approval-hash">
-          <code>{shortHash(item.content_hash)}</code>
-        </dd>
       </dl>
+      <details>
+        <summary>{t("ui.approval.details", "Lihat detail")}</summary>
+        <p className="muted" data-testid="approval-hash">
+          {t("ui.approval.hash", "Hash isi")}: <code>{shortHash(item.content_hash)}</code>
+          {item.task_id ? <> · {t("ui.approval.task", "Tugas")}: <code>{item.task_id}</code></> : null}
+        </p>
+      </details>
       <p className="muted">
         {item.status === "approved"
-          ? "Disetujui. Belum dijalankan."
-          : "Kalau isi berubah, izin diminta lagi."}
+          ? t("ui.approval.not_run_yet", "Disetujui, belum dijalankan.")
+          : t("ui.approval.changed_note", "Kalau isi berubah, izin diminta lagi.")}
       </p>
       {!decided ? (
         <div className="approval-actions">

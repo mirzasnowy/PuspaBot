@@ -25,6 +25,7 @@ if (root) {
           current={screen}
           botName={requiredAgentName(bootstrap.agents ?? [])}
           pendingApprovals={pendingApprovals}
+          deploymentMode={bootstrap.demo?.deployment_mode}
         />
         <main>
           <App bootstrap={bootstrap} screen={screen} />

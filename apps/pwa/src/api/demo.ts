@@ -170,11 +170,11 @@ export interface ChatSendResult {
 }
 
 /** Kirim chat dan baca balasan + payload demo-nya sekaligus. */
-export async function sendChatWithPayload(text: string): Promise<ChatSendResult> {
+export async function sendChatWithPayload(text: string, intentId?: string): Promise<ChatSendResult> {
   const http = await fetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ text }),
+    body: new URLSearchParams(intentId ? { text, intent: intentId } : { text }),
     credentials: "same-origin",
   });
   const response = (await http.json().catch(() => ({}))) as Rec;

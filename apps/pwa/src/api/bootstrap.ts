@@ -81,6 +81,9 @@ export interface BootstrapDemo {
   label?: string;
   deployment_mode?: "private" | "showcase" | "hosted";
   byok_storage_enabled?: boolean;
+  google_login_enabled?: boolean;
+  password_auth_enabled?: boolean;
+  registration_open?: boolean;
 }
 
 export type PuspaBootstrap = Bootstrap & { demo?: BootstrapDemo };

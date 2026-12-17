@@ -61,9 +61,9 @@ describe("ChatCard draft", () => {
     // fireEvent, not userEvent: userEvent.setup() replaces
     // navigator.clipboard with its own stub, so the mock above
     // would never be called.
-    fireEvent.click(screen.getByRole("button", { name: "Salin draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salin draf" }));
     expect(writeText).toHaveBeenCalledWith("Halo Sari, barang sudah sampai.");
-    expect(await screen.findByRole("button", { name: "Disalin" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Tersalin" })).toBeTruthy();
   });
 
   it("a message draft has no Mail link", () => {

@@ -2,22 +2,24 @@ import { useState } from "react";
 import { formatRupiah, type ApprovalRequest } from "../api/client";
 import { decideApprovalCard, type DemoPayload as Payload, type PriceItem } from "../api/demo";
 import { ApprovalCard } from "./ApprovalCard";
+import { translate, useLanguage } from "../state/language";
 
 function verdictLabel(verdict?: string): { text: string; className: string } {
   const v = (verdict ?? "").toLowerCase();
   if (v.includes("verif") || v.includes("terverifikasi") || v === "ok") {
-    return { text: "Harga terverifikasi", className: "badge badge-green" };
+    return { text: translate("ui.payload.verified", "Harga terverifikasi"), className: "badge badge-green" };
   }
   if (v.includes("exclud") || v.includes("over") || v.includes("lewat") || v.includes("budget") || v.includes("anggaran")) {
-    return { text: "Di luar anggaran", className: "badge badge-gray" };
+    return { text: translate("ui.payload.over_budget", "Di luar anggaran"), className: "badge badge-gray" };
   }
   if (v.includes("check") || v.includes("periksa") || v.includes("review")) {
-    return { text: "Perlu pemeriksaan", className: "badge badge-peach" };
+    return { text: translate("ui.payload.check", "Perlu diperiksa"), className: "badge badge-peach" };
   }
-  return { text: "Belum dapat dipastikan", className: "badge badge-gray" };
+  return { text: translate("ui.payload.unknown", "Belum pasti"), className: "badge badge-gray" };
 }
 
 function PriceCard({ item, simulated }: { item: PriceItem; simulated: boolean }) {
+  const { t } = useLanguage();
   const verdict = verdictLabel(item.verdict);
   const total = item.total_rp ?? item.price_rp;
   return (
@@ -33,24 +35,24 @@ function PriceCard({ item, simulated }: { item: PriceItem; simulated: boolean })
       {total !== null ? (
         <p className="price-total tabular">{formatRupiah(total)}</p>
       ) : (
-        <p className="price-total">Harga belum dapat dipastikan</p>
+        <p className="price-total">{t("ui.payload.price_unknown2", "Harga belum pasti")}</p>
       )}
       {item.price_rp !== null && item.total_rp !== null && item.total_rp !== item.price_rp ? (
         <p className="muted tabular">
-          Harga {formatRupiah(item.price_rp)}
-          {item.shipping_rp !== null ? ` · ongkir ${formatRupiah(item.shipping_rp)}` : ""} ·
-          total {formatRupiah(item.total_rp)}
+          {t("ui.payload.price", "Harga")} {formatRupiah(item.price_rp)}
+          {item.shipping_rp !== null ? ` · ${t("ui.payload.shipping", "ongkir")} ${formatRupiah(item.shipping_rp)}` : ""} ·
+          {t("ui.payload.total2", "total")} {formatRupiah(item.total_rp)}
         </p>
       ) : null}
       {item.note ? <p className="muted">{item.note}</p> : null}
       <p className="muted">
-        {simulated ? "Data simulasi demo" : "Sumber"}
-        {item.captured_at ? ` · diambil ${item.captured_at}` : ""}
+        {simulated ? t("ui.payload.example_data", "Data contoh") : t("ui.payload.source", "Sumber")}
+        {item.captured_at ? ` · ${t("ui.payload.captured", "diambil {date}", { date: item.captured_at })}` : ""}
         {item.url && !simulated ? (
           <>
             {" · "}
             <a href={item.url} target="_blank" rel="noreferrer">
-              Lihat sumber
+              {t("ui.payload.view_source", "Lihat sumber")}
             </a>
           </>
         ) : null}
@@ -61,6 +63,7 @@ function PriceCard({ item, simulated }: { item: PriceItem; simulated: boolean })
 
 /** Payload terstruktur dari balasan chat: harga, tagihan, approval, biaya. */
 export function DemoPayloadView({ payload }: { payload: Payload }) {
+  const { t, locale } = useLanguage();
   const [approval, setApproval] = useState<ApprovalRequest | null>(payload.approval);
   const [deciding, setDeciding] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,11 +80,7 @@ export function DemoPayloadView({ payload }: { payload: Payload }) {
       );
       setApproval((prev) => (prev ? { ...prev, status: result.status } : prev));
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? `Keputusan belum tersimpan: ${err.message}`
-          : "Keputusan belum tersimpan. Coba lagi.",
-      );
+setError(t("ui.payload.decide_failed2", "Keputusan belum tersimpan. Coba lagi."));
     } finally {
       setDeciding(false);
     }
@@ -95,7 +94,7 @@ export function DemoPayloadView({ payload }: { payload: Payload }) {
     <div className="demo-payload">
       {payload.simulated ? (
         <p className="simulated-banner" role="note">
-          SIMULASI DEMO — data contoh, bukan harga/tagihan asli dan tidak ada pembayaran nyata.
+{t("ui.payload.simulated", "Contoh saja. Data contoh. Uang tidak bergerak.")}
         </p>
       ) : null}
       {payload.prices.map((item, i) => (
@@ -107,13 +106,13 @@ export function DemoPayloadView({ payload }: { payload: Payload }) {
             <strong>{bill.name}</strong>
             {bill.anomaly ? <span className="badge badge-peach">{bill.anomaly}</span> : null}
           </div>
-          {bill.masked_id ? <p className="muted">ID pelanggan {bill.masked_id}</p> : null}
+          {bill.masked_id ? <p className="muted">{t("ui.payload.customer_id", "ID pelanggan {id}", { id: bill.masked_id })}</p> : null}
           {bill.amount_rp !== null ? (
             <p className="price-total tabular">{formatRupiah(bill.amount_rp)}</p>
           ) : (
-            <p className="price-total">Nominal belum dapat dipastikan</p>
+            <p className="price-total">{t("ui.payload.amount_unknown", "Jumlah belum pasti")}</p>
           )}
-          {bill.due ? <p className="muted">Jatuh tempo {bill.due}</p> : null}
+          {bill.due ? <p className="muted">{t("ui.payload.due2", "Jatuh tempo {date}", { date: bill.due })}</p> : null}
           {bill.note ? <p className="muted">{bill.note}</p> : null}
         </article>
       ))}
@@ -130,15 +129,15 @@ export function DemoPayloadView({ payload }: { payload: Payload }) {
           {error}
         </p>
       ) : null}
-      {payload.auditNote ? <p className="muted">{payload.auditNote}</p> : null}
+      {payload.auditNote && locale === "id" ? <details><summary>{t("ui.common.details", "Lihat detail")}</summary><p className="muted">{payload.auditNote}</p></details> : null}
       {payload.costRp !== null || payload.latencyMs !== null ? (
         <p className="cost-pill tabular">
           {payload.costRp !== null
-            ? `Biaya run ini ${payload.costRp === 0 ? "Rp0 (demo)" : formatRupiah(payload.costRp)}`
+            ? t("ui.payload.cost", "Biaya {value}", { value: payload.costRp === 0 ? t("ui.payload.cost_example", "Rp0 (contoh)") : formatRupiah(payload.costRp) })
             : null}
           {payload.costRp !== null && payload.latencyMs !== null ? " · " : null}
           {payload.latencyMs !== null
-            ? `${(payload.latencyMs / 1000).toFixed(1).replace(".", ",")} detik`
+            ? t("ui.payload.seconds", "{value} detik", { value: (payload.latencyMs / 1000).toFixed(1) })
             : null}
         </p>
       ) : null}
