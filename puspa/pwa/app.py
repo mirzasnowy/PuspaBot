@@ -838,8 +838,11 @@ def create_app(
             return selection, True, "local"
         if selection.source == "hosted" and _capabilities(user_id).mode.value == "hosted":
             # Hosted memakai key server; showcase/user demo tidak
-            # pernah boleh membakar key operator.
-            return selection, True, "hosted"
+            # pernah boleh membakar key operator. Ready hanya bila
+            # operator memasang provider free + secret env.
+            from puspa.pwa.model_settings import hosted_model_configured
+
+            return selection, hosted_model_configured(), "hosted"
         return selection, False, "none"
 
     def _no_key_reply(demo_user: bool, locale: str | None = None) -> str:
@@ -3402,7 +3405,7 @@ def create_app(
 
                 try:
                     complete_messages(
-                        [{"role": "user", "content": "ping"}],
+                        [{"role": "user", "content": "Reply with OK only."}],
                         model=model,
                         provider=provider or "custom",
                         api_key=key,
@@ -3411,7 +3414,7 @@ def create_app(
                         auth_header=auth_header,
                         auth_scheme=auth_scheme,
                         custom_headers=custom_headers,
-                        max_tokens=1,
+                        max_tokens=256,
                         timeout=10.0,
                     )
                     return done(True, "success", http_status=200)

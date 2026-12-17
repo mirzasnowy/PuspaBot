@@ -1002,6 +1002,7 @@ def _prepare(
         auth_scheme=clean_auth_scheme,
         custom_headers=clean_custom,
     )
+    headers.setdefault("User-Agent", "PuspaBot/1.0")
     secrets = [key, api_key, *clean_custom.values()]
     return choice, key, url, body, headers, secrets
 

@@ -316,3 +316,18 @@ def test_explicit_caller_kwargs_win_over_selection(user, test_dsn):
             base_url="http://localhost:9999/v1",
         )
     assert transport.requests == []
+
+
+def test_hosted_live_chat_groq_env():
+    from puspa.pwa.model_settings import hosted_completion_kwargs, hosted_model_configured
+
+    assert hosted_model_configured({}) is False
+    assert hosted_completion_kwargs({}) == {}
+    kw = hosted_completion_kwargs({"PUSPA_HOSTED_PROVIDER": "groq", "GROQ_API_KEY": "test-key"})
+    assert kw["provider"] == "groq"
+    assert kw["model"] == "openai/gpt-oss-20b"
+    assert kw["base_url"] == "https://api.groq.com/openai/v1"
+    assert (
+        hosted_model_configured({"PUSPA_HOSTED_PROVIDER": "groq", "GROQ_API_KEY": "test-key"})
+        is True
+    )

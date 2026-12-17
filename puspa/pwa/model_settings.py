@@ -39,6 +39,7 @@ smuggled into the stored URL.
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
@@ -73,6 +74,8 @@ __all__ = [
     "delete_byok_key",
     "get_selection",
     "has_byok_key",
+    "hosted_completion_kwargs",
+    "hosted_model_configured",
     "llm_complete_for_user",
     "pool_quota_bars",
     "resolve_completion_kwargs",
@@ -590,6 +593,50 @@ def _load_custom_headers(user_id, selection, dsn=None) -> dict:
     return {n: stored[n] for n in selection.custom_header_names if n in stored}
 
 
+HOSTED_FREE_MODELS = {
+    "groq": "openai/gpt-oss-20b",
+    "openrouter": "liquid/lfm-3-1.7b:free",
+}
+_HOSTED_KEY_ENV = {"groq": "GROQ_API_KEY", "openrouter": "OPENROUTER_API_KEY"}
+
+
+def hosted_completion_kwargs(env=None) -> dict:
+    """Server-key live chat for hosted mode only.
+
+    Operator sets PUSPA_HOSTED_PROVIDER=groq|openrouter plus the
+    matching GROQ_API_KEY / OPENROUTER_API_KEY secret env. The key
+    is read at call time, never stored in DB, never returned to UI.
+    Showcase/demo never calls this path.
+    """
+    environ = env if env is not None else os.environ
+    provider = str(environ.get("PUSPA_HOSTED_PROVIDER", "")).strip().lower()
+    if not provider:
+        return {}
+    if provider not in HOSTED_FREE_MODELS:
+        raise KeyError("hosted live chat belum dikonfigurasi operator")
+    key = str(environ.get(_HOSTED_KEY_ENV[provider], "")).strip()
+    if not key:
+        raise KeyError(f"hosted live chat: {_HOSTED_KEY_ENV[provider]} belum dipasang")
+    model = str(environ.get("PUSPA_HOSTED_MODEL", "")).strip() or HOSTED_FREE_MODELS[provider]
+    return {
+        "api_key": key,
+        "provider": provider,
+        "model": model,
+        "base_url": KNOWN_BYOK_BASE_URLS[provider],
+        "api_format": "openai_chat",
+        "auth_header": None,
+        "auth_scheme": "bearer",
+        "custom_headers": {},
+    }
+
+
+def hosted_model_configured(env=None) -> bool:
+    try:
+        return bool(hosted_completion_kwargs(env=env))
+    except KeyError:
+        return False
+
+
 def resolve_completion_kwargs(user_id, selection: ModelSelection | None = None, dsn=None) -> dict:
     """Resolve a stored selection to router completion arguments.
 
@@ -615,7 +662,7 @@ def resolve_completion_kwargs(user_id, selection: ModelSelection | None = None, 
     if selection is None:
         selection = get_selection(user_id, dsn=dsn)
     if selection.source == "hosted":
-        return {}
+        return hosted_completion_kwargs()
     strict = byok_strict_context(user_id, dsn=dsn)
     # Stored rows predate guards / can be hand-edited: re-validate
     # auth + endpoint here, before any vault key is read.
