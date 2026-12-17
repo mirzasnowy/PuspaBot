@@ -262,6 +262,7 @@ function ComparisonWidgetView({
       data-testid="chat-widget-comparison"
     >
       <strong>{widget.title}</strong>
+      <div className="table-wrap">
       <table>
         <thead>
           <tr>
@@ -294,6 +295,7 @@ function ComparisonWidgetView({
           ))}
         </tbody>
       </table>
+      </div>
     </article>
   );
 }
@@ -314,26 +316,28 @@ function DiagramWidgetView({
   return (
     <article className="card chat-card chat-widget-diagram" data-testid="chat-widget-diagram">
       <strong>{widget.title}</strong>
-      <ol>
-        {widget.nodes.map((node) => (
-          <li key={node.id}>
+      <div className="diagram-flow">
+        {widget.nodes.map((node, nodeIndex) => (
+          <span key={node.id} className="md-diagram-step">
+            {nodeIndex > 0 ? (
+              <span className="md-diagram-arrow" aria-hidden="true">↓</span>
+            ) : null}
             <button
               type="button"
-              className="button-secondary"
+              className="diagram-node"
               aria-pressed={selectedId === node.id}
               onClick={() => setSelectedId(node.id)}
             >
               {node.label}
             </button>
-            {(outgoing.get(node.id) ?? []).length > 0 ? (
+            {(outgoing.get(node.id) ?? []).length > 1 ? (
               <span className="muted">
-                {" "}
-                → {(outgoing.get(node.id) ?? []).map((id) => labelById.get(id)).join(", ")}
+                ke {(outgoing.get(node.id) ?? []).map((id) => labelById.get(id)).join(", ")}
               </span>
             ) : null}
-          </li>
+          </span>
         ))}
-      </ol>
+      </div>
       {selected ? (
         <p data-testid="diagram-detail">
           <strong>{selected.label}:</strong> {selected.detail ?? "Tidak ada detail."}
