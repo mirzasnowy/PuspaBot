@@ -5,7 +5,7 @@ import { LoginScreen } from "./LoginScreen";
 describe("LoginScreen mode gate", () => {
   it("showcase: unavailable, no demo CTA, no Google, no password", () => {
     render(<LoginScreen bootstrap={{ demo: { deployment_mode: "showcase", google_login_enabled: false, password_auth_enabled: false, registration_open: false } }} />);
-    expect(screen.getByText("Belum tersedia di sini. Masuk di Puspa punyamu.")).toBeTruthy();
+    expect(screen.getByText("Belum tersedia. Jangan masukkan data pribadi.")).toBeTruthy();
     expect(screen.queryByText("Coba contoh")).toBeNull();
     expect(screen.queryByText(/Google/)).toBeNull();
     expect(screen.queryByLabelText(/Kata sandi/)).toBeNull();

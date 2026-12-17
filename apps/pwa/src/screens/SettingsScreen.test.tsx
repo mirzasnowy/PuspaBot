@@ -367,7 +367,7 @@ describe("SettingsScreen showcase gate (deny-by-default)", () => {
       expect(screen.queryByPlaceholderText("tempel kunci routing, lalu simpan")).toBeNull();
       expect(screen.queryByRole("radio", { name: /Kunci sendiri/ })).toBeNull();
       expect(screen.queryByText("AI per tugas")).toBeNull();
-      expect(screen.getAllByText(/Belum tersedia di sini. Kunci AI hanya di Puspa punyamu/).length).toBe(1);
+      expect(screen.getAllByText(/Belum tersedia. Kunci AI hanya di Puspa punyamu/).length).toBe(1);
     } finally {
       vi.unstubAllGlobals();
     }
