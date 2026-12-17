@@ -888,7 +888,12 @@ def create_app(
             "tidak tahu, katakan tidak tahu. Jangan pernah mengarang harga, "
             "tagihan, atau status pembayaran. Aksi yang menggerakkan uang "
             "atau mengirim pesan keluar selalu butuh persetujuan user lewat "
-            "kartu persetujuan, tidak pernah kamu jalankan sendiri."
+            "kartu persetujuan, tidak pernah kamu jalankan sendiri. "
+            "Bila user harus memilih di antara beberapa pilihan, atau user "
+            "minta option/pilihan, panggil tool ask_options dengan pertanyaan "
+            "dan 2-8 pilihan singkat; UI menampilkan tombol pilihan plus "
+            "Lainnya dengan input bebas. Jangan tulis pilihan sebagai daftar "
+            "teks biasa bila ask_options bisa dipakai."
         )
         if facts:
             system += "\nFakta memori user:\n" + "\n".join(
@@ -981,6 +986,30 @@ def create_app(
                 "type": "object",
                 "properties": {"query": {"type": "string", "minLength": 1, "maxLength": 500}},
                 "required": ["query"],
+                "additionalProperties": False,
+            },
+        },
+    }
+
+    _ASK_OPTIONS_TOOL = {
+        "type": "function",
+        "function": {
+            "name": "ask_options",
+            "description": (
+                "Show tappable choice buttons plus an 'Other' free-text "
+                "input in chat. Use when the user must pick one of 2-8 "
+                "options, or asks for options/choices."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "question": {"type": "string", "minLength": 1, "maxLength": 300},
+                    "options": {
+                        "type": "array", "minItems": 2, "maxItems": 8,
+                        "items": {"type": "string", "minLength": 1, "maxLength": 120},
+                    },
+                },
+                "required": ["question", "options"],
                 "additionalProperties": False,
             },
         },
@@ -1235,6 +1264,20 @@ def create_app(
                 "simulated": False,
                 "needs_key": True,
             }
+        # User minta option eksplisit dengan daftarnya: card langsung
+        # tampil (tombol + Lainnya input bebas), tanpa menunggu model.
+        from puspa.pwa.chat_cards import parse_option_request
+
+        option_card = parse_option_request(text)
+        if option_card is not None:
+            reply = _persist_message(
+                user_id, "puspa", option_card["question"],
+                {"demo": False, "simulated": False, "card": option_card},
+            )
+            status("selesai")
+            return {"ok": True, "message": user_message, "reply": reply,
+                    "demo": False, "simulated": False, "card": option_card}
+
         intent = {"price_compare": "price", "bill_check": "bills", "safe_history": "audit"}.get(
             intent_id or ""
         ) or demo_backend.detect_intent(text)
@@ -1457,7 +1500,7 @@ def create_app(
             result = None
             for _iteration in range(3):
                 messages = _cap_model_messages(messages)
-                result = call_model_once(messages, [_MEMORY_RECALL_TOOL])
+                result = call_model_once(messages, [_MEMORY_RECALL_TOOL, _ASK_OPTIONS_TOOL])
                 calls = result.get("tool_calls") or []
                 if not calls or any(call.get("name") != "memory_recall" for call in calls):
                     break
@@ -1571,8 +1614,18 @@ def create_app(
         # nama tool + argumen persis dari model, terikat hash).
         # Keputusan user tercatat; eksekusi nyata butuh jalur
         # eksekutor sendiri di luar chat ini.
+        from puspa.pwa.chat_cards import options_card_from_args
+
+        options_card_payload = None
+        for call in tool_calls[:3]:
+            if isinstance(call, dict) and call.get("name") == "ask_options":
+                options_card_payload = options_card_from_args(call.get("arguments"))
+                if options_card_payload:
+                    break
         approval_cards = []
         for call in tool_calls[:3]:
+            if isinstance(call, dict) and call.get("name") == "ask_options":
+                continue
             if not isinstance(call, dict):
                 continue
             tool_name = str(call.get("name") or "tool")[:120]
@@ -1622,7 +1675,9 @@ def create_app(
                     "simulated": False,
                 },
             )
-        if not reply_text and tool_calls:
+        if options_card_payload and not reply_text:
+            reply_text = options_card_payload["question"]
+        if not reply_text and tool_calls and not options_card_payload:
             names = ", ".join(str(call.get("name") or "tool") for call in tool_calls)
             reply_text = (
                 f"Model meminta menjalankan tool: {names}. Saya buat kartu "
@@ -1645,6 +1700,8 @@ def create_app(
         from puspa.pwa.chat_components import components_for
 
         components = components_for(text, reply_text)
+        if options_card_payload:
+            components = {**components, "card": options_card_payload}
         latency_ms = int((time.time() - started) * 1000)
         usage = {
             "provider": result.get("provider"),

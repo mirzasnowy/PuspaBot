@@ -157,6 +157,19 @@ function parseGeneratedFile(raw: unknown): GeneratedFile | null {
   };
 }
 
+
+function parseOptionsCard(raw: unknown): ChatCard | null {
+  const r = rec(raw);
+  if (r.kind !== "options") return null;
+  const question = str(r.question);
+  const options = arr(r.options)
+    .map((o) => { const x = rec(o); const id = str(x.id); const label = str(x.label);
+      return id && label ? { id, label, detail: str(x.detail) } : null; })
+    .filter((o): o is { id: string; label: string; detail: string | undefined } => o !== null);
+  if (!question || options.length < 2) return null;
+  return { kind: "options", question, options } as ChatCard;
+}
+
 /** Baca payload demo dari respons POST /api/chat (field di mana pun). */
 export function parseDemoPayload(response: unknown): DemoPayload {
   const root = rec(response);
@@ -202,7 +215,8 @@ export function parseDemoPayload(response: unknown): DemoPayload {
     bills,
     approval: parseApproval(merged.approval ?? payload.approval),
     generatedFiles,
-    card: (merged.card ?? reply.card ?? message.card ?? null) as ChatCard | null,
+    card: parseOptionsCard(merged.card ?? reply.card ?? message.card)
+      ?? ((merged.card ?? reply.card ?? message.card ?? null) as ChatCard | null),
     widget: (merged.widget ?? reply.widget ?? message.widget ?? null) as ChatWidget | null,
     costRp: num(merged.cost_rp) ?? num(merged.cost) ?? num(rec(merged.usage).cost_rp),
     latencyMs: num(merged.latency_ms) ?? num(merged.latency) ?? num(merged.duration_ms),

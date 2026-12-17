@@ -200,6 +200,8 @@
   "ui.chatcard.draft": "Draft",
   "ui.chatcard.map": "Map",
   "ui.chatcard.options": "Options",
+  "ui.chatcard.other": "Other",
+  "ui.chatcard.other_placeholder": "Write your own choice…",
   "ui.chatcard.picked": "Picked",
   "ui.chatcard.route": "route of {count} points",
   "ui.chatcard.subject": "Subject",

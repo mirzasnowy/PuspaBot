@@ -99,11 +99,21 @@ function OptionsCardView({
   onPickOption?: (option: CardOption) => void;
 }) {
   const [pickedId, setPickedId] = useState<string | null>(null);
+  const [pickedLabel, setPickedLabel] = useState<string | null>(null);
+  const [showOther, setShowOther] = useState(false);
+  const [otherText, setOtherText] = useState("");
 
   function onPick(option: CardOption) {
     if (pickedId !== null) return;
     setPickedId(option.id);
+    setPickedLabel(option.label);
     onPickOption?.(option);
+  }
+
+  function onSendOther() {
+    const label = otherText.trim();
+    if (!label || pickedId !== null) return;
+    onPick({ id: "other", label });
   }
 
   return (
@@ -122,9 +132,31 @@ function OptionsCardView({
             {option.detail ? ` — ${option.detail}` : ""}
           </button>
         ))}
+        <button
+          type="button"
+          className="button-secondary"
+          disabled={pickedId !== null}
+          onClick={() => setShowOther(true)}
+        >
+          {t("ui.chatcard.other", "Lainnya")}
+        </button>
       </div>
+      {showOther && pickedId === null ? (
+        <div className="approval-actions">
+          <input
+            value={otherText}
+            onChange={(e) => setOtherText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") onSendOther(); }}
+            placeholder={t("ui.chatcard.other_placeholder", "Tulis pilihanmu sendiri…")}
+            aria-label={t("ui.chatcard.other", "Lainnya")}
+          />
+          <button type="button" className="button-primary" disabled={otherText.trim().length === 0} onClick={onSendOther}>
+            {t("ui.chat.send", "Kirim")}
+          </button>
+        </div>
+      ) : null}
       {pickedId !== null ? (
-        <p className="muted">{t("ui.chatcard.picked", "Dipilih")}: {card.options.find((o) => o.id === pickedId)?.label}</p>
+        <p className="muted">{t("ui.chatcard.picked", "Dipilih")}: {pickedLabel}</p>
       ) : null}
     </article>
   );

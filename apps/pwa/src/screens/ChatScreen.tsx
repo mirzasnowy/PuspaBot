@@ -192,7 +192,7 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
                 {m.card ? (
                   <ChatCard card={m.card} onPickOption={(option) => void sendText(option.label)} />
                 ) : null}
-                {payload?.card ? (
+                {payload?.card && !m.card ? (
                   <ChatCard card={payload.card} onPickOption={(option) => void sendText(option.label)} />
                 ) : null}
                 {payload?.widget ? <ChatWidget widget={payload.widget} /> : null}

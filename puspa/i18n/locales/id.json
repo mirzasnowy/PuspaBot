@@ -200,6 +200,8 @@
   "ui.chatcard.draft": "Draf",
   "ui.chatcard.map": "Peta",
   "ui.chatcard.options": "Pilihan",
+  "ui.chatcard.other": "Lainnya",
+  "ui.chatcard.other_placeholder": "Tulis pilihanmu sendiri…",
   "ui.chatcard.picked": "Dipilih",
   "ui.chatcard.route": "rute {count} titik",
   "ui.chatcard.subject": "Perihal",

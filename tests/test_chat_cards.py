@@ -295,3 +295,14 @@ def test_append_card_message_uses_current_time_by_default():
     assert message["created_at"] >= before
     assert message["created_at"] <= before + 1e9  # wall clock, not a fixed stamp
     assert math.isfinite(message["created_at"])
+
+
+def test_options_card_has_other_free_input():
+    from puspa.pwa.chat_cards import options_card_from_args, parse_option_request
+    card = parse_option_request("kasih option warna: merah, biru, hijau")
+    assert card["kind"] == "options" and card["allow_other"] is True
+    assert [o["label"] for o in card["options"]] == ["merah", "biru", "hijau"]
+    card2 = options_card_from_args({"question": "Lanjut?", "options": ["Ya", "Tidak"]})
+    assert card2["allow_other"] is True and len(card2["options"]) == 2
+    assert options_card_from_args({"question": "x", "options": ["satu"]}) is None
+    assert parse_option_request("halo apa kabar") is None
