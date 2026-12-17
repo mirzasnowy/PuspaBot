@@ -159,8 +159,11 @@ def parse_zapi(source: str, body: dict, query: str) -> list[dict]:
 
 def fetch_zapi(source: str, query: str, api_key: str) -> list[dict]:
     slug = source.lower()
+    # Zapi keyword param differs per source: Tokopedia uses q,
+    # Shopee and Blibli use query (docs checked 2026-12-18).
+    keyword = "q" if slug == "tokopedia" else "query"
     url = f"https://api.zapi.ink/v1/marketplace:{slug}/search?" + urllib.parse.urlencode(
-        {"query": query, "count": 10, "sort": "cheapest"}
+        {keyword: query, "count": 10, "sort": "cheapest"}
     )
     body = _get_json(url, {"x-api-key": api_key}, timeout=25)
     return parse_zapi(source, body, query)
