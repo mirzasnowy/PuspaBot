@@ -1,77 +1,583 @@
+/* Puspa design tokens (terkunci): red/petal/peach/cream/leaf/
+   charcoal/border, radius 10/16/24/pill. Light mode saja. */
+:root {
+  --red: #d7404d;
+  --petal: #f08ba0;
+  --peach: #f6c89f;
+  --cream: #fff5f2;
+  --leaf: #4caf50;
+  --charcoal: #1c1c1c;
+  --gray: #8f8a8f;
+  --border: #f0dde0;
+  --amber: #b45309;
+  --amber-bg: #fef3c7;
+  color-scheme: light;
+}
+* {
+  box-sizing: border-box;
+}
+html {
+  scroll-padding-bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+}
 body {
-  font-family: system-ui, sans-serif;
+  font-family: Geist, Inter, system-ui, sans-serif;
   margin: 0;
-  color: #1f2937;
+  background: var(--cream);
+  color: var(--charcoal);
+  font-size: 14px;
+  line-height: 22px;
+  overflow-wrap: break-word;
 }
-header {
-  background: #0f766e;
-  color: #fff;
-  padding: 12px 16px;
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+  line-height: 1.25;
 }
-header a {
-  color: #fff;
-  margin-right: 12px;
-  text-decoration: none;
+p,
+li {
+  text-wrap: pretty;
 }
-header a.active {
-  font-weight: bold;
-  text-decoration: underline;
+a {
+  color: var(--red);
+}
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Shell: mobile bottom nav, desktop sidebar 248px */
+.app-shell {
+  min-height: 100dvh;
 }
 main {
-  padding: 16px;
-  max-width: 720px;
+  padding: 16px 16px calc(96px + env(safe-area-inset-bottom, 0px));
+  max-width: 960px;
   margin: 0 auto;
 }
+.app-nav {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 20;
+  background: #fff;
+  border-top: 1px solid var(--border);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.nav-brand,
+.nav-foot {
+  display: none;
+}
+.nav-list {
+  display: flex;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.nav-list li {
+  flex: 1;
+}
+.nav-link {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 68px;
+  padding: 8px 4px;
+  color: var(--charcoal);
+  text-decoration: none;
+  font-size: 11px;
+  border-radius: 16px;
+}
+.nav-link.active {
+  background: color-mix(in srgb, var(--petal) 22%, white);
+  color: var(--red);
+  font-weight: 700;
+}
+.nav-dot {
+  position: absolute;
+  top: 10px;
+  right: calc(50% - 18px);
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--red);
+}
+@media (min-width: 900px) {
+  .app-shell {
+    display: grid;
+    grid-template-columns: 248px 1fr;
+  }
+  .app-nav {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    border-top: 0;
+    border-right: 1px solid var(--border);
+    padding: 20px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .nav-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 20px;
+  }
+  .nav-brand img {
+    border-radius: 10px;
+  }
+  .nav-list {
+    flex-direction: column;
+    gap: 4px;
+  }
+  .nav-link {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 12px;
+    min-height: 48px;
+    padding: 10px 12px;
+    font-size: 14px;
+  }
+  .nav-dot {
+    position: static;
+    margin-left: auto;
+  }
+  .nav-foot {
+    display: block;
+    margin-top: auto;
+  }
+  main {
+    padding: 28px 32px 48px;
+    width: 100%;
+  }
+}
+
+/* Komponen dasar */
 .card {
-  border: 1px solid #d1d5db;
-  border-radius: 8px;
-  padding: 12px;
-  margin: 8px 0;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px;
+  margin: 12px 0;
+  box-shadow: 0 2px 8px rgba(28, 28, 28, 0.035);
 }
 .badge {
-  background: #ecfdf5;
-  border: 1px solid #0f766e;
+  display: inline-block;
+  background: var(--cream);
+  border: 1px solid var(--border);
   border-radius: 999px;
-  padding: 2px 8px;
+  padding: 2px 10px;
   font-size: 12px;
+  font-weight: 600;
 }
-button {
-  background: #0f766e;
-  color: #fff;
-  border: 0;
-  border-radius: 6px;
-  padding: 8px 12px;
+.badge-amber {
+  background: var(--amber-bg);
+  border-color: var(--peach);
+  color: var(--amber);
+}
+.badge-green {
+  background: color-mix(in srgb, var(--leaf) 14%, white);
+  border-color: var(--leaf);
+  color: #2e7d32;
+}
+.badge-peach {
+  background: color-mix(in srgb, var(--peach) 35%, white);
+  border-color: var(--peach);
+  color: var(--amber);
+}
+.badge-gray {
+  background: #f3f0f1;
+  color: #5f5a5f;
+}
+button,
+.button-primary,
+.button-secondary {
+  font: inherit;
+  min-height: 44px;
+  border-radius: 999px;
+  padding: 10px 18px;
   cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-decoration: none;
+  transition: transform 140ms ease, background 140ms ease;
+}
+button:active,
+.button-primary:active,
+.button-secondary:active {
+  transform: scale(0.98);
+}
+button,
+.button-primary {
+  background: var(--red);
+  color: #fff;
+  border: 1px solid var(--red);
+  font-weight: 700;
+}
+.button-secondary,
+button.button-secondary {
+  background: #fff;
+  color: var(--red);
+  border: 1px solid var(--border);
+  font-weight: 600;
+}
+.button-danger {
+  background: #fff;
+  color: var(--red);
+  border: 1px solid var(--red);
 }
 button:disabled {
   opacity: 0.5;
   cursor: default;
 }
-.button-secondary {
-  background: #fff;
-  color: #0f766e;
-  border: 1px solid #0f766e;
-}
-.button-danger {
-  background: #b91c1c;
-  color: #fff;
+:focus-visible {
+  outline: 3px solid var(--petal);
+  outline-offset: 2px;
 }
 input,
-select {
-  padding: 8px;
-  border: 1px solid #d1d5db;
-  border-radius: 6px;
+select,
+textarea {
+  font: inherit;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--charcoal);
+  width: 100%;
+}
+label {
+  display: block;
+  margin: 10px 0;
+  font-weight: 600;
+}
+label input,
+label select {
+  margin-top: 4px;
+  font-weight: 400;
 }
 .muted {
-  opacity: 0.6;
+  color: #6d676d;
   font-size: 13px;
 }
-/* V2-40: quota bars next to the model choice (gsb /ui pattern). */
+.error {
+  color: #b3261e;
+  font-size: 13px;
+}
+.success-text {
+  color: #2e7d32;
+  font-weight: 600;
+}
+details.card > summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+/* Beranda */
+.demo-banner {
+  background: color-mix(in srgb, var(--peach) 38%, white);
+  border: 1px solid var(--peach);
+  border-radius: 24px;
+  padding: 18px;
+  margin: 12px 0;
+}
+.demo-banner strong {
+  font-size: 17px;
+}
+.intent-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0;
+}
+.chip {
+  background: #fff;
+  color: var(--charcoal);
+  border: 1px solid var(--border);
+  font-weight: 600;
+  text-align: left;
+}
+.chip:hover {
+  border-color: var(--petal);
+}
+.chat-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 16px 0;
+}
+.bubble {
+  max-width: min(88%, 720px);
+  padding: 12px 16px;
+  border-radius: 18px;
+  background: #fff;
+  border: 1px solid var(--border);
+}
+.bubble p {
+  margin: 4px 0;
+}
+.bubble-user {
+  align-self: flex-end;
+  background: color-mix(in srgb, var(--petal) 20%, white);
+  border-bottom-right-radius: 6px;
+}
+.bubble-agent {
+  align-self: flex-start;
+  border-bottom-left-radius: 6px;
+}
+.bubble-name {
+  font-weight: 700;
+  color: var(--red);
+  font-size: 12px;
+}
+.composer {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 8px;
+}
+.composer input {
+  flex: 1;
+  border: 0;
+  min-width: 0;
+}
+.progress-status {
+  color: #6d676d;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.progress-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--petal);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .progress-dot {
+    animation: puspa-pulse 1s ease-in-out infinite alternate;
+  }
+}
+@keyframes puspa-pulse {
+  from {
+    transform: scale(0.7);
+    opacity: 0.5;
+  }
+  to {
+    transform: scale(1.15);
+    opacity: 1;
+  }
+}
+.step-list {
+  margin: 8px 0;
+  padding-left: 20px;
+  color: #6d676d;
+  font-size: 13px;
+}
+
+/* Payload demo: harga/tagihan/approval */
+.simulated-banner {
+  background: var(--amber-bg);
+  border: 2px dashed var(--amber);
+  color: var(--amber);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+.simulated-label {
+  color: var(--amber);
+  font-weight: 700;
+  font-size: 13px;
+}
+.price-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.price-total {
+  font-size: 22px;
+  font-weight: 800;
+  margin: 6px 0;
+}
+.cost-pill {
+  display: inline-block;
+  background: var(--cream);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-size: 12px;
+  color: #6d676d;
+}
+.approval-card {
+  border-left: 5px solid var(--peach);
+  background: color-mix(in srgb, var(--peach) 10%, white);
+}
+.approval-approved {
+  border-left-color: var(--leaf);
+}
+.approval-rejected {
+  border-left-color: var(--red);
+}
+.approval-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.approval-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 14px;
+  margin: 10px 0;
+}
+.approval-facts dt {
+  font-weight: 700;
+}
+.approval-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.approval-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+/* Login */
+.login-screen {
+  max-width: 440px;
+  margin: 8dvh auto 0;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 24px;
+}
+.login-mascot {
+  border-radius: 24px;
+}
+.login-demo {
+  width: 100%;
+  min-height: 56px;
+  font-size: 17px;
+}
+.login-google {
+  width: 100%;
+}
+
+/* Modul / daftar gaya Muse-Cue: baris judul saja */
+.segmented {
+  display: flex;
+  gap: 6px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px;
+  margin: 12px 0;
+}
+.segment {
+  flex: 1;
+  background: transparent;
+  color: var(--charcoal);
+  border: 0;
+  min-height: 40px;
+}
+.segment.active {
+  background: color-mix(in srgb, var(--petal) 25%, white);
+  color: var(--red);
+  font-weight: 700;
+}
+.list-card {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  overflow: hidden;
+  margin: 12px 0;
+}
+.list-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #fff;
+  color: var(--charcoal);
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  min-height: 60px;
+  padding: 12px 16px;
+  font-weight: 600;
+  text-align: left;
+}
+.list-row:last-child {
+  border-bottom: 0;
+}
+.list-row > span:first-child {
+  flex: 1;
+}
+.timeline {
+  margin: 8px 0;
+  padding-left: 20px;
+}
+.timeline li {
+  margin: 8px 0;
+}
+.connector-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+/* Pengaturan BYOK */
+.provider-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+.provider {
+  background: #fff;
+  color: var(--charcoal);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  font-weight: 600;
+}
+.provider.active {
+  border-color: var(--red);
+  background: color-mix(in srgb, var(--petal) 18%, white);
+  color: var(--red);
+}
+.stacked-form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 520px;
+}
 .quota-bar {
   display: inline-block;
   width: 120px;
   height: 8px;
-  background: #e5e7eb;
+  background: var(--border);
   border-radius: 999px;
   overflow: hidden;
   vertical-align: middle;
@@ -79,140 +585,55 @@ select {
 .quota-bar > span {
   display: block;
   height: 100%;
-  background: #0f766e;
+  background: var(--petal);
 }
-.error {
-  color: #b91c1c;
-  font-size: 13px;
+
+/* Offline */
+.offline-pill {
+  position: sticky;
+  top: 10px;
+  z-index: 15;
+  background: var(--charcoal);
+  color: #fff;
+  border-radius: 999px;
+  padding: 8px 16px;
+  text-align: center;
+  font-weight: 600;
 }
-/* P-11: the highlighted target of a pending approval — the
-   frame row (or the overlay's target box) the action points
-   at. A visible outline, not a screenshot annotation: there is
-   no desktop image to draw on. */
+
+/* Sisa komponen lama (panel lanjutan) */
 .overlay-highlight {
-  outline: 2px solid #b45309;
+  outline: 2px solid var(--amber);
   outline-offset: 2px;
   background: #fffbeb;
 }
 .overlay-card {
-  border-color: #b45309;
+  border-color: var(--amber);
 }
 .overlay-target {
-  border: 1px dashed #b45309;
-  border-radius: 6px;
+  border: 1px dashed var(--amber);
+  border-radius: 10px;
   padding: 8px;
   margin: 8px 0;
   background: #fffbeb;
 }
-.composer {
-  display: flex;
-  gap: 8px;
-  margin: 12px 0;
-}
-.composer input {
-  flex: 1;
-}
-.stacked-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-width: 420px;
-}
-.approval-card {
-  border-left: 4px solid #d1d5db;
-}
-.approval-approved {
-  border-left-color: #0f766e;
-}
-.approval-rejected {
-  border-left-color: #b91c1c;
-}
-.approval-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.approval-facts {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 2px 12px;
-  margin: 8px 0;
-  font-size: 14px;
-}
-.approval-facts dt {
-  font-weight: 600;
-}
-.approval-facts dd {
-  margin: 0;
-}
-.approval-actions {
-  display: flex;
-  gap: 8px;
-}
-.connector-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 6px 0;
-  border-top: 1px solid #e5e7eb;
-}
 .work-strip {
-  background: #ecfdf5;
+  background: color-mix(in srgb, var(--leaf) 10%, white);
 }
-/* P-13: the chat thread and the running-task rail side by side;
-   the rail drops below the thread on narrow screens. */
 .chat-layout {
   display: flex;
   gap: 16px;
   align-items: flex-start;
 }
-.chat-thread {
-  flex: 1;
-  min-width: 0;
-}
 .task-rail {
   flex: 0 0 230px;
-  background: #f9fafb;
-}
-.task-rail h2 {
-  margin: 0 0 8px;
-  font-size: 15px;
-}
-.task-rail-row {
-  border-top: 1px solid #e5e7eb;
-  padding-top: 8px;
-}
-@media (max-width: 640px) {
-  .chat-layout {
-    flex-direction: column;
-  }
-  .task-rail {
-    flex: none;
-    width: 100%;
-  }
 }
 .panel {
-  background: #f9fafb;
+  background: var(--cream);
 }
-/* Artifacts browser tabs (modern-web-guidance "tabs"): the
-   selected tab is marked by an underline drawn with a border
-   on a pseudo-element — never by color alone — so the visual
-   state can never disagree with aria-selected. */
 [role="tab"] {
   position: relative;
 }
-[role="tab"][aria-selected="true"]::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 0;
-  border-block-end: 3px solid #fff;
-}
-/* V2-26: agent avatar. The photo breathes calmly and blinks
-   while idle, and bobs with a pulsing ring while working. All
-   animation is transform/opacity only (compositor thread) and
-   only under prefers-reduced-motion: no-preference, so the
-   static photo is the default; the pause button adds
-   .agent-avatar--paused, which cancels every animation. */
 .agent-avatar {
   display: flex;
   align-items: center;
@@ -240,68 +661,9 @@ select {
 .agent-avatar-pause {
   padding: 4px 8px;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .agent-avatar--idle .agent-avatar-photo {
-    animation: avatar-breathe 4s ease-in-out infinite;
-  }
-  .agent-avatar--idle .agent-avatar-frame {
-    animation: avatar-blink 5s ease-in-out infinite;
-  }
-  .agent-avatar--working .agent-avatar-photo {
-    animation: avatar-work 1.2s ease-in-out infinite;
-  }
-  .agent-avatar--working .agent-avatar-frame::after {
-    content: "";
-    position: absolute;
-    inset: -4px;
-    border: 2px solid #0f766e;
-    border-radius: 50%;
-    animation: avatar-ring 1.2s ease-out infinite;
-  }
-}
-.agent-avatar--paused .agent-avatar-photo,
-.agent-avatar--paused .agent-avatar-frame,
-.agent-avatar--paused .agent-avatar-frame::after {
-  animation: none;
-}
-@keyframes avatar-breathe {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.035);
-  }
-}
-@keyframes avatar-blink {
-  0%,
-  92%,
-  100% {
-    transform: scaleY(1);
-  }
-  94% {
-    transform: scaleY(0.9);
-  }
-  96% {
-    transform: scaleY(1);
-  }
-}
-@keyframes avatar-work {
-  0%,
-  100% {
-    transform: translateY(0) scale(1);
-  }
-  50% {
-    transform: translateY(-3px) scale(1.03);
-  }
-}
-@keyframes avatar-ring {
-  0% {
-    transform: scale(1);
-    opacity: 0.6;
-  }
-  100% {
-    transform: scale(1.3);
-    opacity: 0;
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
   }
 }

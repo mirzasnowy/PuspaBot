@@ -1,0 +1,396 @@
+/**
+ * Kontrak demo/BYOK/audit untuk shell 5 tab.
+ *
+ * Backend demo (PUSPA_DEMO_MODE=1):
+ * - GET/POST /demo/start membuat sesi demo lalu ke /chat.
+ * - POST /api/chat membalas model BYOK asli, atau balasan jujur
+ *   tanpa key, plus payload berlabel `simulated=true` untuk
+ *   demo replay (kartu harga/tagihan, approval, biaya/latensi).
+ * - Approval exact-content: POST /api/persetujuan/<id>.
+ * - Audit: verifikasi rantai hash + uji tamper.
+ *
+ * Bentuk payload dibaca longgar (beberapa nama field diterima)
+ * supaya UI tidak rapuh terhadap detail backend, tapi label
+ * simulasi tidak pernah disembunyikan.
+ */
+import { ApiError, type ApprovalRequest, type ChatMessage } from "./client";
+
+export interface PriceItem {
+  source: string;
+  title?: string;
+  variant?: string;
+  condition?: string;
+  price_rp: number | null;
+  total_rp: number | null;
+  shipping_rp: number | null;
+  url?: string;
+  captured_at?: string;
+  verdict?: string;
+  note?: string;
+}
+
+export interface BillItem {
+  name: string;
+  masked_id?: string;
+  amount_rp: number | null;
+  due?: string;
+  note?: string;
+  anomaly?: string;
+}
+
+export interface DemoPayload {
+  simulated: boolean;
+  replyText: string | null;
+  steps: string[];
+  prices: PriceItem[];
+  bills: BillItem[];
+  approval: ApprovalRequest | null;
+  costRp: number | null;
+  latencyMs: number | null;
+  auditNote: string | null;
+}
+
+type Rec = Record<string, unknown>;
+
+function rec(value: unknown): Rec {
+  return value && typeof value === "object" ? (value as Rec) : {};
+}
+function str(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
+function num(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+function arr(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function parsePrice(raw: unknown): PriceItem | null {
+  const r = rec(raw);
+  const source = str(r.source) ?? str(r.marketplace) ?? str(r.store) ?? str(r.name);
+  if (!source) return null;
+  return {
+    source,
+    title: str(r.title) ?? str(r.seller) ?? str(r.product) ?? str(r.variant_name),
+    variant: str(r.variant),
+    condition: str(r.condition),
+    price_rp: num(r.price_rp) ?? num(r.price) ?? num(r.harga_rp) ?? num(r.harga),
+    total_rp: num(r.total_rp) ?? num(r.total) ?? num(r.total_price_rp),
+    shipping_rp: num(r.shipping_rp) ?? num(r.ongkir_rp) ?? num(r.shipping),
+    url: str(r.source_url) ?? str(r.sourceUrl) ?? str(r.url) ?? str(r.link),
+    captured_at: str(r.captured_at) ?? str(r.capturedAt) ?? str(r.fetched_at),
+    verdict: str(r.verdict) ?? str(r.status),
+    note: str(r.note) ?? str(r.reason) ?? str(r.excluded_reason),
+  };
+}
+
+function parseBill(raw: unknown): BillItem | null {
+  const r = rec(raw);
+  const name = str(r.name) ?? str(r.label) ?? str(r.kind) ?? str(r.type) ?? str(r.biller);
+  if (!name) return null;
+  return {
+    name,
+    masked_id: str(r.masked_id) ?? str(r.maskedId) ?? str(r.customer_id_masked),
+    amount_rp: num(r.amount_rp) ?? num(r.amount) ?? num(r.nominal_rp) ?? num(r.total_rp),
+    due: str(r.due) ?? str(r.due_date) ?? str(r.jatuh_tempo),
+    note: str(r.note) ?? str(r.status),
+    anomaly: str(r.anomaly) ?? str(r.flag_reason) ?? str(r.warning) ?? (r.flagged === true ? "Perlu diperiksa" : undefined),
+  };
+}
+
+function parseApproval(raw: unknown): ApprovalRequest | null {
+  const r = rec(raw);
+  const id = str(r.request_id) ?? str(r.id) ?? str(r.approval_id);
+  if (!id) return null;
+  const status = str(r.status);
+  return {
+    request_id: id,
+    kind: str(r.kind) ?? str(r.type) ?? "Persetujuan",
+    task_id: str(r.task_id),
+    status: status === "approved" || status === "rejected" ? status : "pending",
+    summary:
+      str(r.summary) ??
+      str(r.description) ??
+      str(r.payload_text) ??
+      (rec(r.content).action ? `Aksi: ${String(rec(r.content).action).replaceAll("_", " ")}` : undefined),
+    amount_rp: num(r.amount_rp) ?? num(r.amount) ?? num(r.nominal_rp),
+    target: str(r.target) ?? str(r.recipient) ?? str(r.destination),
+    content_hash: str(r.content_hash) ?? str(r.hash) ?? str(r.payload_hash),
+  };
+}
+
+/** Baca payload demo dari respons POST /api/chat (field di mana pun). */
+export function parseDemoPayload(response: unknown): DemoPayload {
+  const root = rec(response);
+  const message = rec(root.message);
+  const reply = rec(root.reply ?? root.answer ?? root.assistant_message ?? root.assistant);
+  const payload = rec(root.payload ?? root.demo ?? message.payload ?? reply.payload);
+  const merged: Rec = { ...payload, ...root, ...reply };
+  const data = rec(root.data ?? payload.data);
+  const prices = arr(
+    merged.prices ??
+      merged.price_items ??
+      merged.price_cards ??
+      merged.offers ??
+      data.offers ??
+      data.prices ??
+      payload.prices,
+  )
+    .map(parsePrice)
+    .filter((p): p is PriceItem => p !== null);
+  const bills = arr(merged.bills ?? merged.bill_items ?? merged.tagihan ?? data.bills)
+    .map(parseBill)
+    .filter((b): b is BillItem => b !== null);
+  const steps = arr(merged.steps ?? merged.progress ?? merged.tool_steps)
+    .map((s) => (typeof s === "string" ? s : str(rec(s).label) ?? str(rec(s).text)))
+    .filter((s): s is string => Boolean(s));
+  const replyText =
+    str(reply.text) ??
+    str(root.reply_text) ??
+    str(root.answer_text) ??
+    (str(message.sender) && message.sender !== "users" ? str(message.text) : undefined) ??
+    null;
+  return {
+    simulated:
+      merged.simulated === true || payload.simulated === true || message.simulated === true,
+    replyText,
+    steps,
+    prices,
+    bills,
+    approval: parseApproval(merged.approval ?? payload.approval),
+    costRp: num(merged.cost_rp) ?? num(merged.cost) ?? num(rec(merged.usage).cost_rp),
+    latencyMs: num(merged.latency_ms) ?? num(merged.latency) ?? num(merged.duration_ms),
+    auditNote: str(merged.audit_note) ?? str(merged.audit) ?? null,
+  };
+}
+
+export interface ChatSendResult {
+  userMessage: ChatMessage | null;
+  payload: DemoPayload;
+}
+
+/** Kirim chat dan baca balasan + payload demo-nya sekaligus. */
+export async function sendChatWithPayload(text: string): Promise<ChatSendResult> {
+  const http = await fetch("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ text }),
+    credentials: "same-origin",
+  });
+  const response = (await http.json().catch(() => ({}))) as Rec;
+  if (!http.ok) {
+    throw new ApiError(
+      http.status,
+      str(response.error) ??
+        (http.status === 401
+          ? "Sesi belum masuk. Buka Mode Demo dulu, atau masuk dengan Google."
+          : `Pesan gagal terkirim (${http.status}). Coba lagi.`),
+    );
+  }
+  const message = rec(response.message);
+  const userMessage =
+    str(message.text) && message.sender === "users"
+      ? (response.message as ChatMessage)
+      : null;
+  return { userMessage, payload: parseDemoPayload(response) };
+}
+
+export type ConnectionState = "idle" | "testing" | "success" | "invalid" | "timeout" | "error";
+
+export interface ConnectionResult {
+  state: Exclude<ConnectionState, "idle" | "testing">;
+  message: string;
+}
+
+async function postJsonRaw(path: string, body: unknown, timeoutMs: number): Promise<Rec> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      credentials: "same-origin",
+      signal: controller.signal,
+    });
+    const data = (await response.json().catch(() => ({}))) as Rec;
+    if (!response.ok) throw new ApiError(response.status, str(data.error) ?? str(data.detail) ?? "");
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Uji koneksi BYOK. Key dikirim sekali ke server untuk diuji,
+ * tidak disimpan di browser dan tidak pernah ditampilkan lagi.
+ */
+export async function testByokConnection(input: {
+  provider: string;
+  base_url: string;
+  model: string;
+  key: string;
+}): Promise<ConnectionResult> {
+  const paths = ["/api/model-settings/test-connection", "/api/model-settings/test"];
+  let lastError: unknown = null;
+  for (const path of paths) {
+    try {
+      const data = await postJsonRaw(path, input, 20000);
+      if (data.ok === false) {
+        return {
+          state: "invalid",
+          message:
+            str(data.error) ??
+            "Koneksi ditolak provider. Periksa lagi API key, model, dan base URL.",
+        };
+      }
+      return {
+        state: "success",
+        message: str(data.message) ?? "Koneksi berhasil. Model siap dipakai.",
+      };
+    } catch (err) {
+      lastError = err;
+      if (err instanceof ApiError && err.status === 404) continue;
+      break;
+    }
+  }
+  if (lastError instanceof DOMException && lastError.name === "AbortError") {
+    return {
+      state: "timeout",
+      message: "Provider tidak menjawab dalam 20 detik. Coba lagi, atau kembali ke Mode Demo.",
+    };
+  }
+  if (lastError instanceof ApiError) {
+    if (lastError.status === 401 || lastError.status === 403) {
+      return {
+        state: "invalid",
+        message: "API key ditolak provider (401/403). Periksa key-nya, atau kembali ke Mode Demo.",
+      };
+    }
+    if (lastError.status === 429) {
+      return {
+        state: "error",
+        message: "Provider membatasi permintaan (429). Tunggu sebentar, atau kembali ke Mode Demo.",
+      };
+    }
+    if (lastError.status === 404) {
+      return {
+        state: "error",
+        message:
+          "Endpoint uji koneksi belum tersedia di server ini. Key belum teruji — kamu tetap bisa kembali ke Mode Demo.",
+      };
+    }
+    return {
+      state: "error",
+      message: `Uji koneksi gagal (${lastError.status}). ${lastError.message || "Coba lagi, atau kembali ke Mode Demo."}`,
+    };
+  }
+  return {
+    state: "error",
+    message: "Tidak bisa menghubungi server untuk uji koneksi. Periksa jaringan, atau kembali ke Mode Demo.",
+  };
+}
+
+export interface AuditResult {
+  ok: boolean;
+  message: string;
+  entries: number | null;
+}
+
+function auditMessage(data: Rec, fallback: string): AuditResult {
+  const valid = data.valid ?? data.ok ?? data.verified ?? data.chain_valid;
+  const entries =
+    num(data.entries) ?? num(data.count) ?? num(data.total) ?? num(data.ledger_entries);
+  return {
+    ok: valid === true,
+    entries,
+    message:
+      str(data.message) ??
+      str(data.detail) ??
+      (valid === true
+        ? `Rantai audit utuh${entries !== null ? ` (${entries} entri terverifikasi)` : ""}.`
+        : fallback),
+  };
+}
+
+/** Verifikasi rantai hash audit di server. */
+export async function verifyAuditChain(): Promise<AuditResult> {
+  try {
+    const response = await fetch("/api/audit/verify", { credentials: "same-origin" });
+    const data = (await response.json().catch(() => ({}))) as Rec;
+    if (!response.ok) {
+      return {
+        ok: false,
+        entries: null,
+        message:
+          response.status === 404
+            ? "Endpoint verifikasi audit belum tersedia di server ini."
+            : `Verifikasi audit gagal (${response.status}). Coba lagi nanti.`,
+      };
+    }
+    return auditMessage(data, "Rantai audit tidak terverifikasi. Periksa log server.");
+  } catch {
+    return {
+      ok: false,
+      entries: null,
+      message: "Tidak bisa menghubungi server untuk verifikasi audit. Periksa jaringanmu.",
+    };
+  }
+}
+
+/** Uji tamper: server mengubah salinan entri dan harus menolaknya. */
+export async function runTamperTest(): Promise<AuditResult> {
+  for (const path of ["/api/demo/audit/tamper-test", "/api/audit/tamper-test", "/api/audit/tamper"]) {
+    try {
+      const data = await postJsonRaw(path, {}, 20000);
+      const detected =
+        data.detected ??
+        data.tamper_detected ??
+        (data.valid_after_tamper_on_copy === false
+          ? true
+          : Array.isArray(data.broken) && data.broken.length > 0
+            ? true
+            : data.ok);
+      return {
+        ok: detected === true,
+        entries: num(data.entries) ?? num(data.count),
+        message:
+          str(data.message) ??
+          (detected === true
+            ? "Uji tamper lolos: perubahan pada salinan entri terdeteksi dan ditolak rantai hash."
+            : "Uji tamper tidak membuktikan deteksi. Periksa log server."),
+      };
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 404) continue;
+      return {
+        ok: false,
+        entries: null,
+        message: "Uji tamper gagal dijalankan. Coba lagi nanti.",
+      };
+    }
+  }
+  return {
+    ok: false,
+    entries: null,
+    message: "Endpoint uji tamper belum tersedia di server ini.",
+  };
+}
+
+/** Putuskan kartu persetujuan: demo lewat endpoint demo, selain itu jalur biasa. */
+export async function decideApprovalCard(
+  requestId: string,
+  approve: boolean,
+  simulated: boolean,
+): Promise<{ status: "approved" | "rejected" }> {
+  if (simulated) {
+    const data = await postJsonRaw(
+      `/api/demo/approvals/${encodeURIComponent(requestId)}/decide`,
+      { approve },
+      20000,
+    );
+    return { status: data.status === "rejected" ? "rejected" : "approved" };
+  }
+  const { decideApproval } = await import("./client");
+  const result = await decideApproval(requestId, approve);
+  return { status: result.status };
+}

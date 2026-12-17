@@ -71,9 +71,9 @@ export function ConnectorsScreen({ bootstrap }: { bootstrap: Bootstrap }) {
 
   return (
     <div>
-      <h1>Konektor</h1>
+      <h2>Konektor</h2>
       <p className="muted">
-        Hubungkan dan cabut Gmail, Drive, Calendar per agen. Tiap konektor memakai scope minimal
+        Hubungkan dan cabut Gmail, Drive, dan Kalender per agen. Tiap konektor memakai izin minimal
         bawaannya.
       </p>
       {state.error ? <p role="alert" className="error">{state.error}</p> : null}
@@ -129,8 +129,7 @@ export function ConnectorsScreen({ bootstrap }: { bootstrap: Bootstrap }) {
         ))
       )}
       <p className="muted">
-        Status konektor di atas hanya dari sesi ini: belum ada endpoint baca daftar grant di API,
-        jadi status terhubung tidak bertahan setelah muat ulang. Endpoint baca adalah follow-up.
+        Status konektor di atas hanya dari sesi ini dan tidak bertahan setelah muat ulang.
       </p>
 
       <h2>Buat agen baru</h2>

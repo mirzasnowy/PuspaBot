@@ -1,16 +1,28 @@
-/* Puspa service worker (G1: SPA shell + offline cache).
- * Caches the SPA shell and the built assets, handles incoming
- * push by fetching the latest content from the server and showing
- * a notification. On iOS, push only works when the PWA is installed
- * on the home screen.
+/* PuspaBot service worker: cache shell rute utama + aset,
+ * supaya Mode Demo dan riwayat audit tetap bisa dibuka offline.
+ * Data API tidak pernah di-cache (selalu jaringan).
  */
-const CACHE = "puspa-v2";
-const SHELL = ["/chat", "/manifest.json"];
+const CACHE = "puspabot-v3";
+const SHELL = [
+  "/chat",
+  "/tasks",
+  "/memory",
+  "/modules",
+  "/settings",
+  "/manifest.json",
+  "/static/icon-192.png",
+  "/static/icon-512.png",
+  "/static/icon-maskable-512.png",
+  "/static/apple-touch-icon.png",
+  "/static/puspa-logo.png",
+];
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((cache) => cache.addAll(SHELL))
+      .then((cache) =>
+        Promise.allSettled(SHELL.map((path) => cache.add(path))),
+      )
       .then(() => self.skipWaiting()),
   );
 });
@@ -27,7 +39,8 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== "GET" || url.origin !== self.location.origin) return;
-  // Versioned Vite assets are immutable: cache-first.
+  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/demo/")) return;
+  // Aset berversi Vite + statis: cache-first.
   if (url.pathname.startsWith("/assets/") || url.pathname.startsWith("/static/")) {
     event.respondWith(
       caches.open(CACHE).then((cache) =>
@@ -43,11 +56,28 @@ self.addEventListener("fetch", (event) => {
     );
     return;
   }
-  // Screens and API calls always go to the network (live data).
+  // Navigasi halaman: jaringan dulu, jatuh ke shell cache saat offline.
+  if (event.request.mode === "navigate") {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE).then((cache) => cache.put(event.request, copy));
+          }
+          return response;
+        })
+        .catch(() =>
+          caches
+            .match(event.request)
+            .then((hit) => hit || caches.match("/chat")),
+        ),
+    );
+  }
 });
 self.addEventListener("push", (event) => {
-  const data = event.data ? event.data.text() : "Puspa has news for you.";
-  event.waitUntil(self.registration.showNotification("Puspa", { body: data }));
+  const data = event.data ? event.data.text() : "Ada kabar baru dari Puspa.";
+  event.waitUntil(self.registration.showNotification("PuspaBot", { body: data }));
 });
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();

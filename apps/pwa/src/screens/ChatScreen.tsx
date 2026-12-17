@@ -1,199 +1,213 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  fetchAgentAvatar,
-  parseSseEvent,
-  sendChat,
-  type AvatarStatus,
-  type Bootstrap,
-} from "../api/client";
-import { avatarPhotoSrc, avatarStatus } from "../state/avatar";
-import { useLanguage } from "../state/language";
+import { getModelSettings, type Bootstrap, type ChatMessage } from "../api/client";
+import { sendChatWithPayload, type DemoPayload } from "../api/demo";
 import { requiredAgentName, resolveSenderName } from "../state/names";
-import {
-  appendMessage,
-  applySseEvent,
-  initialChatState,
-  localEcho,
-  reconcileEcho,
-} from "../state/chat";
-import { VoiceRecorder } from "../components/VoiceRecorder";
-import { ReceiptUpload } from "../components/ReceiptUpload";
-import { TaskProgressRail } from "../components/TaskProgressRail";
-import { WorkStrip } from "../components/WorkStrip";
+import { localEcho } from "../state/chat";
 import { ChatCard } from "../components/ChatCard";
-import { ChatWidget } from "../components/ChatWidget";
-import { AgentAvatar } from "../components/AgentAvatar";
-import { speakReply } from "../state/speech";
+import { DemoPayloadView } from "../components/DemoPayload";
+
+const INTENT_CHIPS = [
+  "Bandingkan harga TWS Sony WF-1000XM5",
+  "Cek & siapkan bayar tagihan PLN/PDAM",
+  "Lihat cara kerja keamanan & audit",
+];
+
+const PROGRESS_STEPS = [
+  "Menghubungi Puspa…",
+  "Membaca permintaanmu…",
+  "Menyiapkan bukti dan langkah…",
+];
+
+type Mode = "unknown" | "demo" | "byok";
+
+interface Item {
+  message: ChatMessage;
+  payload?: DemoPayload;
+}
 
 export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
-  const [state, setState] = useState(() => initialChatState(bootstrap.messages ?? []));
-  // P-03: text shared into the PWA from another app arrives via the
-  // bootstrap as shared_text; it prefills the draft so the user can
-  // review it and tap Send. Nothing is sent automatically.
+  const [items, setItems] = useState<Item[]>(() =>
+    (bootstrap.messages ?? []).map((message) => ({ message })),
+  );
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState(bootstrap.shared_text ?? "");
+  const [progress, setProgress] = useState(0);
+  const extra = bootstrap as Bootstrap & {
+    demo_mode?: boolean;
+    demo?: boolean;
+    has_byok_key?: boolean;
+  };
+  const [mode, setMode] = useState<Mode>(
+    extra.demo_mode || extra.demo ? "demo" : extra.has_byok_key ? "byok" : "unknown",
+  );
   const bottomRef = useRef<HTMLDivElement>(null);
-  // V2-27: the bot's own name comes from the bootstrap agents list
-  // (the required agent), never a hardcoded string, so a renamed
-  // bot is called by its own name on every message.
   const botName = requiredAgentName(bootstrap.agents ?? []);
-  // COW-18: the screen's user-facing strings come from the loaded
-  // catalog; the fallbacks are the Indonesian copy this screen
-  // rendered before the language switch existed.
-  const { t } = useLanguage();
-  // V2-26: the agent's photo (default logo while none is set).
-  // Loaded once; the photo only changes from Settings, so no
-  // polling is needed here.
-  const [avatar, setAvatar] = useState<AvatarStatus | null>(null);
-  // V2-30: per-message speak status for the "Dengarkan" button
-  // on assistant replies (Edge TTS by default, browser voice as
-  // fallback). Speaking is always a tap, never automatic:
-  // browsers block autoplay without a user gesture, and a reply
-  // the user did not ask to hear should stay silent.
-  const [speakStatus, setSpeakStatus] = useState<Record<string, string>>({});
-
-  async function speakMessage(key: string, text: string) {
-    setSpeakStatus((prev) => ({ ...prev, [key]: "Membacakan…" }));
-    const result = await speakReply(text, { speechSynthesis: window.speechSynthesis });
-    setSpeakStatus((prev) => ({
-      ...prev,
-      [key]:
-        result.engine === "none"
-          ? (result.error ?? "Gagal membacakan.")
-          : result.fallback
-            ? "Dibacakan dengan suara browser."
-            : "Dibacakan.",
-    }));
-  }
 
   useEffect(() => {
+    if (mode !== "unknown") return;
     let cancelled = false;
-    fetchAgentAvatar()
-      .then((loaded) => {
-        if (!cancelled) setAvatar(loaded);
+    getModelSettings()
+      .then((settings) => {
+        if (!cancelled) setMode(settings.has_byok_key ? "byok" : "demo");
       })
       .catch(() => {
-        // No photo info: the default logo applies.
+        // Tanpa sesi/key yang terbaca, anggap demo: banner jujur
+        // lebih baik daripada UI yang terlihat sudah terhubung.
+        if (!cancelled) setMode("demo");
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [mode]);
 
   useEffect(() => {
-    const source = new EventSource("/sse");
-    source.onmessage = (event) => {
-      const parsed = parseSseEvent(event.data);
-      if (parsed) setState((prev) => applySseEvent(prev, parsed));
-    };
-    source.onerror = () => setState((prev) => ({ ...prev, liveConnected: false }));
-    return () => source.close();
-  }, []);
+    if (!sending) return;
+    setProgress(0);
+    const timer = setInterval(
+      () => setProgress((p) => Math.min(p + 1, PROGRESS_STEPS.length - 1)),
+      900,
+    );
+    return () => clearInterval(timer);
+  }, [sending]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [state.messages.length]);
+  }, [items.length]);
 
   async function sendText(text: string) {
-    if (!text || state.sending) return;
-    setState((prev) => ({
-      ...appendMessage(prev, localEcho(text)),
-      sending: true,
-      error: null,
-    }));
+    if (!text || sending) return;
+    setItems((prev) => [...prev, { message: localEcho(text) }]);
+    setSending(true);
+    setError(null);
     try {
-      const reply = await sendChat(text);
-      setState((prev) => ({ ...reconcileEcho(prev, reply.message), sending: false }));
+      const { payload } = await sendChatWithPayload(text);
+      const replyText =
+        payload.replyText ??
+        (payload.prices.length > 0 || payload.bills.length > 0 || payload.approval
+          ? "Ini hasilnya. Periksa kartu di bawah sebelum menyetujui apa pun."
+          : "Pesan diterima. Balasan model belum tersedia di server ini — masukkan API key di Pengaturan, atau tetap di Mode Demo untuk melihat alurnya.");
+      const reply: ChatMessage = {
+        sender: "puspa",
+        text: replyText,
+        created_at: Date.now() / 1000,
+      };
+      setItems((prev) => [...prev, { message: reply, payload }]);
+      if (payload.simulated) setMode((m) => (m === "byok" ? m : "demo"));
     } catch (err) {
-      setState((prev) => ({
-        ...prev,
-        sending: false,
-        error: err instanceof Error ? err.message : "Gagal mengirim pesan.",
-      }));
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Pesan gagal terkirim. Periksa jaringan, lalu coba lagi.",
+      );
+    } finally {
+      setSending(false);
     }
   }
 
   async function onSend(event: React.FormEvent) {
     event.preventDefault();
     const text = draft.trim();
-    if (!text || state.sending) return;
+    if (!text || sending) return;
     setDraft("");
     await sendText(text);
   }
 
   return (
-    <div>
-      <h1>{t("ui.nav.chat", "Chat")}</h1>
-      <AgentAvatar
-        state={avatarStatus(state.sending, state.liveOffice)}
-        photoSrc={avatarPhotoSrc(avatar)}
-      />
-      <p className="muted">
-        Group chat: kamu, {botName}, dan agenmu di satu thread. Sub-agen terlipat secara default;
-        pesanmu selalu menyela tugas yang berjalan.
-      </p>
-      <WorkStrip office={state.liveOffice} connected={state.liveConnected} />
-      <div className="chat-layout">
-        <div className="chat-thread" aria-live="polite">
-          {state.messages.length === 0 ? (
-            <p className="muted">Belum ada pesan. Sapa {botName} dulu.</p>
-          ) : (
-            state.messages.map((m, i) => (
-              <div key={`${m.created_at}-${i}`} className="card">
-                <strong>{resolveSenderName(m.sender, { botName })}</strong>: {m.text}
-                {m.sender !== "users" ? (
-                  <div>
-                    <button
-                      type="button"
-                      onClick={() => void speakMessage(`${m.created_at}-${i}`, m.text)}
-                    >
-                      Dengarkan
-                    </button>
-                    {speakStatus[`${m.created_at}-${i}`] ? (
-                      <span role="status" className="muted">
-                        {" "}
-                        {speakStatus[`${m.created_at}-${i}`]}
-                      </span>
-                    ) : null}
-                  </div>
+    <div className="beranda">
+      <h1>Beranda</h1>
+      {mode === "demo" ? (
+        <section className="demo-banner" aria-label="Mode demo">
+          <strong>Mode Demo (Tanpa API Key)</strong>
+          <p>
+            Kamu bisa mencoba alur lengkapnya sekarang. Data demo diberi label simulasi;
+            tidak ada pembayaran nyata. Untuk balasan model asli, masukkan API key milikmu.
+          </p>
+          <a className="button-primary" href="/settings#byok">
+            Masukkan API Key
+          </a>
+        </section>
+      ) : null}
+
+      <div className="intent-chips" aria-label="Mulai cepat">
+        {INTENT_CHIPS.map((chip) => (
+          <button
+            key={chip}
+            type="button"
+            className="chip"
+            disabled={sending}
+            onClick={() => void sendText(chip)}
+          >
+            {chip}
+          </button>
+        ))}
+      </div>
+
+      <div className="chat-thread" aria-live="polite">
+        {items.length === 0 ? (
+          <p className="muted">
+            Halo, saya {botName}. Minta saya membandingkan harga atau menyiapkan tagihan —
+            pembayaran selalu menunggu persetujuanmu.
+          </p>
+        ) : (
+          items.map(({ message: m, payload }, i) => {
+            const isUser = m.sender === "users";
+            return (
+              <div key={`${m.created_at}-${i}`} className={isUser ? "bubble bubble-user" : "bubble bubble-agent"}>
+                {!isUser ? (
+                  <p className="bubble-name">{resolveSenderName(m.sender, { botName })}</p>
                 ) : null}
+                <p>{m.text}</p>
                 {m.card ? (
                   <ChatCard card={m.card} onPickOption={(option) => void sendText(option.label)} />
                 ) : null}
-                {m.widget ? (
-                  <ChatWidget
-                    widget={m.widget}
-                    onNewMessage={(message) =>
-                      setState((prev) => appendMessage(prev, message))
-                    }
-                  />
+                {payload ? (
+                  <>
+                    {payload.steps.length > 0 ? (
+                      <ol className="step-list">
+                        {payload.steps.map((step, s) => (
+                          <li key={s}>{step}</li>
+                        ))}
+                      </ol>
+                    ) : null}
+                    <DemoPayloadView payload={payload} />
+                  </>
                 ) : null}
               </div>
-            ))
-          )}
-          <div ref={bottomRef} />
-        </div>
-        <TaskProgressRail office={state.liveOffice} connected={state.liveConnected} />
+            );
+          })
+        )}
+        {sending ? (
+          <p className="progress-status" role="status">
+            <span className="progress-dot" aria-hidden="true" /> {PROGRESS_STEPS[progress]}
+          </p>
+        ) : null}
+        <div ref={bottomRef} />
       </div>
-      {state.error ? <p role="alert" className="error">{state.error}</p> : null}
+
+      {error ? (
+        <p role="alert" className="error">
+          {error}{" "}
+          <a href="/demo/start">Kembali ke Mode Demo</a>
+        </p>
+      ) : null}
+
       <form onSubmit={onSend} className="composer">
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder={t("ui.chat.input_placeholder", "Tulis pesan ke {bot}...", {
-            bot: botName,
-          })}
+          placeholder={`Tulis pesan ke ${botName}...`}
           aria-label={`Pesan ke ${botName}`}
-          disabled={state.sending}
+          disabled={sending}
         />
-        <button type="submit" disabled={state.sending || draft.trim().length === 0}>
-          {state.sending ? "Mengirim…" : "Kirim"}
+        <button
+          type="submit"
+          className="button-primary"
+          disabled={sending || draft.trim().length === 0}
+        >
+          {sending ? "Mengirim…" : "Kirim"}
         </button>
       </form>
-      <VoiceRecorder onSent={(message) => setState((prev) => appendMessage(prev, message))} />
-      <ReceiptUpload onRecorded={(message) => setState((prev) => appendMessage(prev, message))} />
-      <p className="muted">
-        Kirim foto untuk cek harga (fase 3). Angka bermakna punya tombol Bukti di panelnya.
-      </p>
     </div>
   );
 }

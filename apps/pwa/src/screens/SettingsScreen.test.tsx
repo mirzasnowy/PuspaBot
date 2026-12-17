@@ -26,7 +26,7 @@ describe("SettingsScreen model picker", () => {
     try {
       render(<SettingsScreen />);
       expect(await screen.findByText("Model")).toBeTruthy();
-      expect(screen.getByText(/Hosted \(default\)/)).toBeTruthy();
+      expect(screen.getByText(/Bawaan Puspa/)).toBeTruthy();
       expect(screen.getByText(/Kunci sendiri \(BYOK\)/)).toBeTruthy();
       expect(screen.getByText(/Model lokal \(Ollama\)/)).toBeTruthy();
       expect(fetchMock).toHaveBeenCalledWith("/api/model-settings", {
@@ -281,7 +281,7 @@ describe("SettingsScreen per-capability routing", () => {
     vi.stubGlobal("fetch", fetchMock);
     try {
       render(<SettingsScreen />);
-      expect(await screen.findByText("Routing per kemampuan")).toBeTruthy();
+      expect(await screen.findByText("Model per kemampuan")).toBeTruthy();
       for (const capability of ["chat", "vision", "image", "speech", "embeddings"]) {
         expect(screen.getByText(capability, { exact: true })).toBeTruthy();
       }
@@ -298,7 +298,7 @@ describe("SettingsScreen per-capability routing", () => {
     vi.stubGlobal("fetch", fetchMock);
     try {
       render(<SettingsScreen />);
-      await screen.findByText("Routing per kemampuan");
+      await screen.findByText("Model per kemampuan");
       await waitFor(() =>
         expect(screen.getByRole("button", { name: "Simpan chat" })).toHaveProperty(
           "disabled",

@@ -14,3 +14,26 @@ describe("Nav brand name (V2-27)", () => {
     expect(screen.getByText("Puspa")).toBeTruthy();
   });
 });
+
+describe("Nav 5 tab demo", () => {
+  it("shows exactly Beranda/Aktivitas/Memori/Modul/Pengaturan", () => {
+    render(<Nav current="chat" pendingApprovals={2} />);
+    const links = screen.getAllByRole("link");
+    expect(links.map((a) => a.textContent)).toEqual([
+      "Beranda",
+      "Aktivitas",
+      "Memori",
+      "Modul",
+      "Pengaturan",
+    ]);
+    expect(screen.getByLabelText("2 persetujuan menunggu")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Beranda/ }).getAttribute("aria-current")).toBe(
+      "page",
+    );
+  });
+
+  it("hides navigation on the login screen", () => {
+    const { container } = render(<Nav current="login" />);
+    expect(container.firstChild).toBeNull();
+  });
+});

@@ -37,6 +37,21 @@ export type ScreenName =
   | "wiki"
   | "login";
 
+/**
+ * Navigasi yang terlihat user: tepat 5 tab. Harga dan tagihan
+ * adalah kemampuan agen lewat Beranda, bukan tab. Layar lain
+ * (ruang, galeri, mockup, hub, diagnostik, persona, kantor,
+ * live, replay, artefak, insights, pagi, wiki, onboarding)
+ * disembunyikan dari navigasi untuk demo ini.
+ */
+export const TABS: { name: ScreenName; path: string; label: string }[] = [
+  { name: "chat", path: "/chat", label: "Beranda" },
+  { name: "tasks", path: "/tasks", label: "Aktivitas" },
+  { name: "memory", path: "/memory", label: "Memori" },
+  { name: "modules", path: "/modules", label: "Modul" },
+  { name: "settings", path: "/settings", label: "Pengaturan" },
+];
+
 export const SCREENS: { name: ScreenName; path: string; label: string }[] = [
   { name: "chat", path: "/chat", label: "Chat" },
   { name: "tasks", path: "/tasks", label: "Tugas" },

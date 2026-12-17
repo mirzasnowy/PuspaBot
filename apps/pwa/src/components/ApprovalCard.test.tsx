@@ -24,14 +24,14 @@ describe("ApprovalCard", () => {
     expect(screen.getByText("Rp50.000")).toBeTruthy();
     expect(screen.getByText("PLN")).toBeTruthy();
     expect(screen.getByTestId("approval-hash").textContent).toBe("abc123hashva…");
-    expect(screen.getByTestId("approval-status").textContent).toBe("Menunggu");
+    expect(screen.getByTestId("approval-status").textContent).toBe("Menunggu persetujuan");
   });
 
   it("approves with one tap and calls onDecide once", async () => {
     const user = userEvent.setup();
     const onDecide = vi.fn();
     render(<ApprovalCard item={item()} deciding={false} onDecide={onDecide} />);
-    await user.click(screen.getByRole("button", { name: "Setuju" }));
+    await user.click(screen.getByRole("button", { name: "Setujui" }));
     expect(onDecide).toHaveBeenCalledTimes(1);
     expect(onDecide).toHaveBeenCalledWith("req-1", true);
   });
@@ -48,7 +48,7 @@ describe("ApprovalCard", () => {
     render(
       <ApprovalCard item={item({ status: "approved" })} deciding={false} onDecide={() => {}} />,
     );
-    expect(screen.getByRole("button", { name: "Setuju" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Setujui" }).hasAttribute("disabled")).toBe(true);
     expect(screen.getByRole("button", { name: "Tolak" }).hasAttribute("disabled")).toBe(true);
     expect(screen.getByTestId("approval-status").textContent).toBe("Disetujui");
   });

@@ -1,9 +1,8 @@
 /**
- * ApprovalCard (DuskBot ApprovalCard/AskCard pattern, rewritten).
- * One tap decides: the full content of the request is visible on
- * the card itself — kind, summary, amount, target, and the content
- * hash the decision binds to. After a decision the card locks:
- * the buttons disable and the status badge shows the outcome.
+ * Kartu persetujuan exact-content: isi lengkap permintaan terlihat
+ * di kartu — tujuan, nominal, dan hash isi yang mengikat keputusan.
+ * Status menunggu berwarna amber (bukan hijau: belum tereksekusi).
+ * Setelah diputuskan kartu terkunci.
  */
 import { formatRupiah, type ApprovalRequest } from "../api/client";
 import { shortHash } from "../state/approvals";
@@ -11,23 +10,27 @@ import { shortHash } from "../state/approvals";
 export interface ApprovalCardProps {
   item: ApprovalRequest;
   deciding: boolean;
+  simulated?: boolean;
   onDecide: (requestId: string, approve: boolean) => void;
 }
 
-export function ApprovalCard({ item, deciding, onDecide }: ApprovalCardProps) {
+export function ApprovalCard({ item, deciding, simulated, onDecide }: ApprovalCardProps) {
   const decided = item.status !== "pending";
   return (
     <article className={`card approval-card approval-${item.status}`} data-testid="approval-card">
       <div className="approval-head">
-        <strong>{item.kind ?? "Approval"}</strong>
-        <span className="badge" data-testid="approval-status">
+        <strong>{item.kind ?? "Persetujuan"}</strong>
+        <span className="badge badge-amber" data-testid="approval-status">
           {item.status === "pending"
-            ? "Menunggu"
+            ? "Menunggu persetujuan"
             : item.status === "approved"
               ? "Disetujui"
               : "Ditolak"}
         </span>
       </div>
+      {simulated ? (
+        <p className="simulated-label">Simulasi demo — tidak ada uang yang bergerak.</p>
+      ) : null}
       {item.summary ? <p>{item.summary}</p> : null}
       <dl className="approval-facts">
         {item.target ? (
@@ -38,8 +41,8 @@ export function ApprovalCard({ item, deciding, onDecide }: ApprovalCardProps) {
         ) : null}
         {typeof item.amount_rp === "number" ? (
           <>
-            <dt>Jumlah</dt>
-            <dd>{formatRupiah(item.amount_rp)}</dd>
+            <dt>Nominal</dt>
+            <dd className="tabular">{formatRupiah(item.amount_rp)}</dd>
           </>
         ) : null}
         {item.task_id ? (
@@ -49,19 +52,22 @@ export function ApprovalCard({ item, deciding, onDecide }: ApprovalCardProps) {
           </>
         ) : null}
         <dt>Hash isi</dt>
-        <dd data-testid="approval-hash">{shortHash(item.content_hash)}</dd>
+        <dd data-testid="approval-hash">
+          <code>{shortHash(item.content_hash)}</code>
+        </dd>
       </dl>
       <p className="muted">
-        Persetujuan terikat isi: kalau isi berubah setelah disetujui, persetujuan batal dan diminta
-        ulang.
+        Persetujuan terikat isi persis ini: kalau isi berubah setelah disetujui, persetujuan
+        batal dan diminta ulang.
       </p>
       <div className="approval-actions">
         <button
           type="button"
+          className="button-primary"
           disabled={decided || deciding}
           onClick={() => onDecide(item.request_id, true)}
         >
-          {deciding ? "Menyimpan…" : "Setuju"}
+          {deciding ? "Menyimpan…" : "Setujui"}
         </button>
         <button
           type="button"

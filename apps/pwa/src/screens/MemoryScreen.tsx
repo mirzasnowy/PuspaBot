@@ -122,8 +122,8 @@ export function MemoryScreen({ bootstrap }: { bootstrap: Bootstrap }) {
 
       <h2>Usulan</h2>
       <p className="muted">
-        Fakta yang disimpulkan agen menunggu konfirmasimu di sini. Konfirmasi dan koreksi Usulan
-        berjalan lewat chat sampai endpoint kelola memori mendarat di API.
+        Fakta yang disimpulkan agen menunggu konfirmasimu di sini. Konfirmasi dan koreksi usulan
+        dilakukan lewat Beranda.
       </p>
       {waiting.length === 0 ? (
         <p className="muted">Tidak ada Usulan menunggu.</p>
@@ -137,7 +137,9 @@ export function MemoryScreen({ bootstrap }: { bootstrap: Bootstrap }) {
         ))
       )}
 
-      <h2>Graf otak kedua</h2>
+      <details className="card">
+        <summary><strong>Peta pengetahuan (lanjutan)</strong></summary>
+      <h2>Peta pengetahuan</h2>
       <p className="muted">
         Yang Puspa ketahui, sebagai simpul dan sisi. Klik simpul untuk melihat fakta dan
         sumbernya; koreksimu tercatat di buku kerja sebagai koreksi pengguna, jadi jawaban
@@ -347,11 +349,12 @@ export function MemoryScreen({ bootstrap }: { bootstrap: Bootstrap }) {
         Tambah sisi
       </button>
 
+      </details>
+
       <h2>Ekspor dan hapus</h2>
       <p className="muted">
-        Ekspor penuh dan hapus akun tersedia lewat jalur Fase 1 (puspa.consent.account). Hapus akun
-        menghapus memori, alur, modul, kaset, dan blob; rantai hash Buku Kerja tetap utuh lewat
-        tombstone. Tombol ekspor/hapus di PWA adalah follow-up setelah endpoint-nya mendarat.
+        Ekspor dan hapus akun belum tersedia dari layar ini. Menghapus akun akan menghapus
+        memori, alur, dan modulmu; rantai hash riwayat audit tetap utuh.
       </p>
     </div>
   );

@@ -37,6 +37,8 @@ import { AutonomyDialPanel } from "../components/AutonomyDialPanel";
 import { ComputerPanel } from "../components/ComputerPanel";
 import { ProviderLoginPanel } from "../components/ProviderLoginPanel";
 import { AgentPhotoPicker } from "../components/AgentPhotoPicker";
+import { ByokPanel } from "../components/ByokPanel";
+import { AuditPanel } from "../components/AuditPanel";
 import {
   DEFAULT_LOCAL_BASE_URL,
   DEFAULT_LOCAL_MODEL,
@@ -611,6 +613,8 @@ export function SettingsScreen() {
   return (
     <div>
       <h1>Pengaturan</h1>
+      <ByokPanel />
+      <AuditPanel />
       <div className="card">
         <strong>Foto agen</strong>
         <p>Ganti foto profil agen. Tanpa foto kustom, logo Puspa dipakai.</p>
@@ -620,9 +624,11 @@ export function SettingsScreen() {
         <strong>Batas belanja</strong>
         <p>Default Rp0 tanpa persetujuan. Agen tidak bisa menaikkannya sendiri.</p>
       </div>
+      <details className="card">
+        <summary><strong>Pengaturan lanjutan</strong></summary>
       <div className="card">
         <strong>Model</strong>
-        <p>Pilih model yang dipakai Puspa. Default hosted tidak perlu pengaturan apa pun.</p>
+        <p>Pilih model yang dipakai Puspa. Pilihan bawaan Puspa tidak perlu pengaturan apa pun.</p>
         {MODEL_SOURCES.map((source) => (
           <label key={source} style={{ display: "block", marginBottom: "0.5rem" }}>
             <input
@@ -632,7 +638,7 @@ export function SettingsScreen() {
               checked={modelSettings.source === source}
               onChange={() => setModelSettings({ ...modelSettings, source })}
             />{" "}
-            {source === "hosted" ? "Hosted (default)" : source === "byok" ? "Kunci sendiri (BYOK)" : "Model lokal (Ollama)"}
+            {source === "hosted" ? "Bawaan Puspa" : source === "byok" ? "Kunci sendiri (BYOK)" : "Model lokal (Ollama)"}
             <span className="muted"> — {describeSource(source)}</span>
           </label>
         ))}
@@ -779,10 +785,10 @@ export function SettingsScreen() {
         {modelStatus ? <p className="muted">{modelStatus}</p> : null}
       </div>
       <div className="card">
-        <strong>Routing per kemampuan</strong>
+        <strong>Model per kemampuan</strong>
         <p>
-          Tiap kemampuan bisa memakai provider berbeda: chat, vision, gambar, suara, dan
-          embeddings. Satu klik menyimpan satu kemampuan; kemampuan lain tidak ikut berubah.
+          Tiap kemampuan bisa memakai provider berbeda: percakapan, penglihatan, gambar, suara, dan
+          embedding. Satu klik menyimpan satu kemampuan; kemampuan lain tidak ikut berubah.
           Provider yang tidak bisa melayani suatu kemampuan ditolak dengan pesan yang jelas.
         </p>
         {CAPABILITIES.map((capability) => {
@@ -931,7 +937,7 @@ export function SettingsScreen() {
         </p>
         {voiceSettings.asr_provider === "openai-compatible" ? (
           <div>
-            <label htmlFor="voice-asr-base-url">Base URL endpoint speech</label>
+            <label htmlFor="voice-asr-base-url">Base URL endpoint suara masuk</label>
             <input
               id="voice-asr-base-url"
               type="text"
@@ -1007,7 +1013,7 @@ export function SettingsScreen() {
         ) : null}
         {voiceSettings.tts_provider === "elevenlabs" ? (
           <div>
-            <label htmlFor="voice-elevenlabs-id">Voice ID ElevenLabs</label>
+            <label htmlFor="voice-elevenlabs-id">ID Suara ElevenLabs</label>
             <input
               id="voice-elevenlabs-id"
               type="text"
@@ -1027,7 +1033,7 @@ export function SettingsScreen() {
         ) : null}
         {voiceSettings.tts_provider === "openai-compatible" ? (
           <div>
-            <label htmlFor="voice-tts-base-url">Base URL endpoint TTS</label>
+            <label htmlFor="voice-tts-base-url">Base URL endpoint suara keluar</label>
             <input
               id="voice-tts-base-url"
               type="text"
@@ -1066,7 +1072,7 @@ export function SettingsScreen() {
         ) : null}
         {voiceSettings.tts_provider === "azure" ? (
           <div>
-            <label htmlFor="voice-azure-region">Region Azure</label>
+            <label htmlFor="voice-azure-region">Wilayah Azure</label>
             <input
               id="voice-azure-region"
               type="text"
@@ -1243,6 +1249,7 @@ export function SettingsScreen() {
       </div>
       <AutonomyDialPanel />
       <ComputerPanel />
+      </details>
     </div>
   );
 }
