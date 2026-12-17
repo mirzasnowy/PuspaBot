@@ -3193,6 +3193,15 @@ def create_app(
                 from puspa.accounts.vault import get as vault_get
 
                 key = vault_get(user_id, f"byok:{provider}", dsn=app.state.dsn)
+        if not custom_headers and provider:
+            # Header tambahan tersimpan di vault ikut diuji, sama
+            # seperti jalur chat; body tetap menang bila dikirim.
+            with contextlib.suppress(Exception):
+                from puspa.pwa.model_settings import _load_custom_headers, get_selection
+
+                selection = get_selection(user_id, dsn=app.state.dsn)
+                if (selection.provider or selection.source) == provider:
+                    custom_headers = _load_custom_headers(user_id, selection, dsn=app.state.dsn)
         if auth_scheme == "none":
             key = ""  # no key is sent, even if one was pasted/stored
         if not key and auth_scheme != "none":

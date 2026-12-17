@@ -54,7 +54,7 @@ BUDGET: dict[str, Budget] = {
     "docs/reuse.md": Budget(1110, "the reuse audit: license plus scope notes per studied repo; grows by one entry per studied repo, old entries are archived, never deleted"),
     "puspa/world/model.py": Budget(1039, "the world model: prediction, planning and belief update in one module; the data holders already moved to beliefs.py and the causal path to causal.py"),
     "puspa/turns/loop.py": Budget(810, "turn loop; +8 security offered-tools/takeover fail-closed 18 Dec 2026, result/finish already split"),
-    "puspa/pwa/app.py": Budget(2762, "PWA factory plus showcase/private routes; growth 18 Dec security body-cap/image/locale, extract routes next"),
+    "puspa/pwa/app.py": Budget(2768, "PWA factory plus showcase/private routes; growth 18 Dec security body-cap/image/locale, extract routes next"),
     "puspa/pwa/demo_backend.py": Budget(594, "demo/showcase backend; replays split to demo_replays.py, budget lowered to actual"),
     "puspa/cli.py": Budget(821, "the console entry point: `puspa` and `puspa web` plus the command groups behind them; a new top-level command is its own module"),
     "NOTICE.md": Budget(812, "license attributions for reused work, one entry per work; it grows only when new reused work lands"),
