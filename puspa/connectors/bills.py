@@ -1,12 +1,12 @@
-"""Live Indonesian bill inquiry via Digiflazz PPOB. No sample data.
+"""Live Indonesian bill inquiry. No sample data, ever.
 
-Digiflazz is a real PPOB provider: postpaid inquiry uses
-``commands=inq-pasca`` against ``api.digiflazz.com/v1/transaction``
-with ``sign=md5(username + api_key + ref_id)``. It needs a Digiflazz
-buyer account, deposit balance for payment, and a whitelisted server
-IP. Without credentials this module refuses honestly; it never
-invents a bill. Payment is deliberately not executed here: inquiry
-only, money moves only after explicit approval in a later step.
+Primary provider: Babelii public MCP (``babelii.diofis.net``) - free,
+no account, no token. ``search_products`` finds the live PLN/PDAM
+catalogue row and ``inquire_purchase`` runs the real upstream lookup
+for the customer number. Fallback: Digiflazz PPOB when buyer
+credentials are configured in env. Payment is deliberately not
+executed here: inquiry only, money moves only after explicit
+approval in a later step.
 """
 
 from __future__ import annotations
@@ -39,6 +39,7 @@ class BillProviderError(RuntimeError):
 class BillRequest:
     kind: str  # pln | pdam | pulsa | data | unknown
     customer_no: str | None
+    region: str | None = None  # PDAM region words, e.g. "wonogiri"
 
 
 def parse_bill_request(text: str) -> BillRequest:
@@ -56,7 +57,13 @@ def parse_bill_request(text: str) -> BillRequest:
     number = re.sub(r"\D", "", match.group(1)) if match else None
     if number and not (6 <= len(number) <= 20):
         number = None
-    return BillRequest(kind=kind, customer_no=number)
+    region = None
+    if kind == "pdam":
+        words = re.findall(r"[a-z]+", lowered)
+        stop = {"cek", "tagihan", "pdam", "pam", "air", "bayar", "check", "bill", "the", "my"}
+        rest = [w for w in words if w not in stop]
+        region = " ".join(rest) or None
+    return BillRequest(kind=kind, customer_no=number, region=region)
 
 
 def mask_number(number: str) -> str:
@@ -115,6 +122,174 @@ class DigiflazzClient:
         return data
 
 
+BABELII_MCP_URL = "https://babelii.diofis.net/mcp/commerce/"
+BABELII_ENV = "PUSPA_BABELII_MCP_URL"
+
+
+class BabeliiClient:
+    """Free public Babelii MCP client: live catalogue + bill inquiry.
+
+    No account and no token. One inquiry per user request; the
+    upstream lookup may cost the platform, so never retry blindly.
+    """
+
+    def __init__(self, url: str | None = None, opener=None):
+        self.url = url or os.environ.get(BABELII_ENV, "").strip() or BABELII_MCP_URL
+        self._opener = opener  # tests inject; production uses requests
+        self._id = 0
+
+    def _rpc(self, method: str, params: dict | None = None) -> dict:
+        self._id += 1
+        payload = {"jsonrpc": "2.0", "id": self._id, "method": method}
+        if params is not None:
+            payload["params"] = params
+        headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "User-Agent": "PuspaBot/1.0",
+        }
+        try:
+            if self._opener is not None:
+                request = urllib.request.Request(
+                    self.url,
+                    data=json.dumps(payload).encode(),
+                    headers=headers,
+                    method="POST",
+                )
+                with self._opener(request, timeout=30) as response:
+                    body = json.loads(response.read().decode("utf-8", "replace"))
+            else:
+                import requests
+
+                response = requests.post(self.url, json=payload, headers=headers, timeout=30)
+                response.raise_for_status()
+                body = response.json()
+        except Exception as exc:
+            raise BillProviderError("Provider tagihan tidak bisa dihubungi.") from exc
+        if not isinstance(body, dict) or "result" not in body:
+            raise BillProviderError("Provider tagihan memberi jawaban tidak dikenal.")
+        return body["result"]
+
+    def _tool(self, name: str, arguments: dict) -> dict:
+        self._rpc(
+            "initialize",
+            {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "clientInfo": {"name": "PuspaBot", "version": "1.0"},
+            },
+        )
+        result = self._rpc("tools/call", {"name": name, "arguments": arguments})
+        if result.get("isError"):
+            text = ""
+            for item in result.get("content") or []:
+                if isinstance(item, dict) and item.get("text"):
+                    text = str(item["text"])
+                    break
+            # Strip the MCP wrapper, keep the provider's plain message.
+            text = re.sub(r"^Error executing tool \w+: ", "", text)
+            text = re.sub(r"^Commerce operation rejected \(\d+\): ", "", text)
+            raise BillProviderError(text.strip() or "Pengecekan belum berhasil.")
+        structured = result.get("structuredContent")
+        if isinstance(structured, dict):
+            return structured
+        for item in result.get("content") or []:
+            if isinstance(item, dict) and item.get("text"):
+                try:
+                    parsed = json.loads(str(item["text"]))
+                except ValueError:
+                    continue
+                if isinstance(parsed, dict):
+                    return parsed
+        return {}
+
+    def search_bills(self, query: str) -> list[dict]:
+        data = self._tool("search_products", {"query": query, "catalogue": "bills", "limit": 20})
+        products = data.get("products")
+        return [p for p in products if isinstance(p, dict)] if isinstance(products, list) else []
+
+    def inquiry(self, kind: str, customer_no: str, region: str | None = None) -> dict:
+        """Return normalized {status, customer_name, selling_price, product}."""
+        if kind == "pln":
+            rows = self.search_bills("PLN pascabayar")
+            row = next((r for r in rows if r.get("needs_inquiry")), None)
+            if row is None:
+                raise BillProviderError("Produk PLN pascabayar tidak ada di katalog provider.")
+        elif kind == "pdam":
+            rows = [r for r in self.search_bills("PDAM") if r.get("needs_inquiry")]
+            if not rows:
+                raise BillProviderError("Produk PDAM tidak ada di katalog provider.")
+            if region:
+                wanted = region.lower()
+                row = next((r for r in rows if wanted in str(r.get("name", "")).lower()), None)
+                if row is None:
+                    names = ", ".join(str(r.get("name")) for r in rows)
+                    raise BillProviderError(
+                        f"PDAM {region} belum ada di provider. Yang tersedia: {names}."
+                    )
+            elif len(rows) == 1:
+                raise BillProviderError(
+                    "Sebut daerah PDAM-nya juga, contoh: cek PDAM "
+                    f"{rows[0].get('name', '').replace('PDAM ', '').title()} {customer_no}. "
+                    f"Provider baru punya: {rows[0].get('name')}."
+                )
+            else:
+                names = ", ".join(str(r.get("name")) for r in rows)
+                raise BillProviderError(f"Sebut daerah PDAM-nya. Yang tersedia: {names}.")
+        else:
+            raise BillProviderError("Jenis tagihan itu belum didukung provider.")
+        data = self._tool(
+            "inquire_purchase",
+            {"product_ref": row.get("ref"), "destination": customer_no},
+        )
+        amount = _deep_amount(data)
+        name = _deep_name(data)
+        if amount is None:
+            raise BillProviderError("Provider tidak memberi nominal tagihan untuk nomor itu.")
+        return {
+            "status": "sukses",
+            "customer_name": name or "",
+            "selling_price": amount,
+            "product": row.get("name"),
+            "provider": "babelii",
+        }
+
+
+def _deep_amount(data: dict) -> int | None:
+    for key in (
+        "selling_price",
+        "total_amount",
+        "grand_total",
+        "total",
+        "amount",
+        "price",
+        "bill_amount",
+        "tagihan",
+    ):
+        value = data.get(key)
+        if isinstance(value, (int, float)) and value > 0:
+            return int(value)
+    for value in data.values():
+        if isinstance(value, dict):
+            found = _deep_amount(value)
+            if found:
+                return found
+    return None
+
+
+def _deep_name(data: dict) -> str | None:
+    for key in ("customer_name", "name", "customer", "nama", "subscriber_name"):
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    for value in data.values():
+        if isinstance(value, dict):
+            found = _deep_name(value)
+            if found:
+                return found
+    return None
+
+
 def _amount(data: dict) -> int | None:
     for key in ("selling_price", "price", "amount", "total"):
         value = data.get(key)
@@ -155,28 +330,14 @@ def bill_reply(text: str, locale: str | None = None, client=None) -> dict:
         )
         return done(reply, {"available": False, "needs_input": "bill_type_and_customer_no"})
 
-    provider = client if client is not None else DigiflazzClient.from_env()
+    provider = client
     if provider is None:
-        reply = (
-            "The real bill provider (Digiflazz) is not connected yet. "
-            "It needs a buyer account, deposit balance, and a whitelisted "
-            "server IP. I will not invent your bill."
-            if en
-            else "Provider tagihan asli (Digiflazz) belum tersambung. "
-            "Butuh akun buyer, saldo deposit, dan IP server terdaftar. "
-            "Saya tidak akan mengarang tagihanmu."
-        )
-        return done(
-            reply,
-            {
-                "available": False,
-                "needs_provider": "digiflazz",
-                "kind": req.kind,
-                "masked_id": mask_number(req.customer_no),
-            },
-        )
+        provider = DigiflazzClient.from_env() or BabeliiClient()
     try:
-        data = provider.inquiry(req.kind, req.customer_no)
+        if isinstance(provider, BabeliiClient):
+            data = provider.inquiry(req.kind, req.customer_no, region=req.region)
+        else:
+            data = provider.inquiry(req.kind, req.customer_no)
     except BillProviderError as exc:
         return done(str(exc), {"available": False, "kind": req.kind})
     status = str(data.get("status", "")).lower()

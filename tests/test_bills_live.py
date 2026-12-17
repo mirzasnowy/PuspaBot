@@ -1,10 +1,15 @@
-"""Live bill flow: real Digiflazz contract, honest blockers, no sample data."""
+"""Live bill flow: Babelii free provider, Digiflazz fallback, no sample data."""
 
 import hashlib
 import io
 import json
 
-from puspa.connectors.bills import DigiflazzClient, bill_reply, parse_bill_request
+from puspa.connectors.bills import (
+    BabeliiClient,
+    DigiflazzClient,
+    bill_reply,
+    parse_bill_request,
+)
 
 
 def test_parse_pln_and_pdam_numbers():
@@ -22,13 +27,58 @@ def test_asks_for_input_without_number():
     assert body["approval"] is None
 
 
-def test_blocker_without_provider_credentials(monkeypatch):
-    monkeypatch.delenv("PUSPA_DIGIFLAZZ_USERNAME", raising=False)
-    monkeypatch.delenv("PUSPA_DIGIFLAZZ_API_KEY", raising=False)
-    body = bill_reply("cek PLN 530000000001", "id")
-    assert body["data"]["available"] is False
-    assert body["data"]["needs_provider"] == "digiflazz"
-    assert "530000000001" not in body["reply"]  # masked only
+def test_pdam_region_parsed():
+    req = parse_bill_request("cek PDAM Wonogiri 1013226")
+    assert (req.kind, req.customer_no, req.region) == ("pdam", "1013226", "wonogiri")
+
+
+def test_babelii_inquiry_contract_and_real_amount():
+    calls = []
+
+    def opener(request, timeout=0):
+        payload = json.loads(request.data.decode())
+        calls.append(payload)
+        if payload["method"] == "initialize":
+            body = {"jsonrpc": "2.0", "id": payload["id"], "result": {}}
+        elif payload["params"]["name"] == "search_products":
+            body = {
+                "jsonrpc": "2.0",
+                "id": payload["id"],
+                "result": {
+                    "structuredContent": {
+                        "products": [
+                            {
+                                "ref": "catalogue:bills:100301",
+                                "name": "PLN POSTPAID",
+                                "needs_inquiry": True,
+                            }
+                        ]
+                    }
+                },
+            }
+        else:
+            body = {
+                "jsonrpc": "2.0",
+                "id": payload["id"],
+                "result": {
+                    "structuredContent": {
+                        "customer_name": "SUBCRIBER NAME",
+                        "total": 302750,
+                    }
+                },
+            }
+        return io.BytesIO(json.dumps(body).encode())
+
+    client = BabeliiClient(opener=opener)
+    body = bill_reply("cek PLN 530000000001", "id", client=client)
+    assert body["data"]["available"] is True
+    assert body["data"]["bills"][0]["amount_rp"] == 302750
+    assert "302.750" in body["reply"]
+    inq = [c for c in calls if c.get("params", {}).get("name") == "inquire_purchase"]
+    assert inq[0]["params"]["arguments"] == {
+        "product_ref": "catalogue:bills:100301",
+        "destination": "530000000001",
+    }
 
 
 def test_digiflazz_inquiry_contract_and_real_amount():
