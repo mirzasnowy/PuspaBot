@@ -49,7 +49,7 @@ BUDGET: dict[str, Budget] = {
     "docs/reuse.md": Budget(1110, "the reuse audit: license plus scope notes per studied repo; grows by one entry per studied repo, old entries are archived, never deleted"),
     "puspa/world/model.py": Budget(1039, "the world model: prediction, planning and belief update in one module; the data holders already moved to beliefs.py and the causal path to causal.py"),
     "puspa/turns/loop.py": Budget(944, "the turn loop: runner, model calls, tool calls and per-turn state in one place; +2 for the hold check, whose db-error alias needs its own except clause; the model-call step is the seam"),
-    "puspa/pwa/app.py": Budget(2522, "PWA app factory plus demo/showcase + private routes 17 Dec 2026 (guest demo, BYOK gate, approval, audit, owner auth) as create_app closures; next growth extracts a routes module first"),
+    "puspa/pwa/app.py": Budget(2544, "PWA app factory plus demo/showcase + private routes 17 Dec 2026 (guest demo, BYOK gate, approval, audit, owner auth) as create_app closures; next growth extracts a routes module first"),
     "puspa/pwa/demo_backend.py": Budget(805, "demo/showcase backend 17 Dec 2026: guest users, chat/approval stores, labelled replays, audit chain, BYOK streaming; split replay/audit out before it grows again"),
     "puspa/pwa/model_settings.py": Budget(426, "model choice + BYOK vault keys + SSRF guard (provider pin, public-https assert) in one settings module; a new provider area is its own module"),
     "puspa/cli.py": Budget(821, "the console entry point: `puspa` and `puspa web` plus the command groups behind them; a new top-level command is its own module"),

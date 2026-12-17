@@ -147,7 +147,10 @@ def create_app(
     google_http_client=None,
 ) -> FastAPI:
     """Bangun aplikasi FastAPI PWA."""
-    app = FastAPI(title="Puspa")
+    # Docs/OpenAPI bawaan FastAPI dimatikan di semua mode (temuan live
+    # 18 Dec 2026: /docs /redoc /openapi.json terbuka tanpa auth di
+    # showcase). Kontrak API ada di docs/openapi-pwa.yaml di repo.
+    app = FastAPI(title="Puspa", docs_url=None, redoc_url=None, openapi_url=None)
     jinja = _jinja(template_dir)
     app.state.dsn = _resolve_dsn(dsn)
     app.state.test_user_id = test_user_id
@@ -619,6 +622,22 @@ def create_app(
         return any(
             method == allowed_method and path.startswith(prefix)
             for allowed_method, prefix in _DEMO_ALLOWED_PREFIXES
+        )
+
+    @app.exception_handler(404)
+    async def _friendly_404(request: Request, exc):
+        if request.url.path.startswith("/api/"):
+            return JSONResponse(
+                {"error": "Halaman atau endpoint tidak ditemukan."},
+                status_code=404,
+            )
+        return HTMLResponse(
+            "<!doctype html><html lang='id'><head><meta charset='utf-8'>"
+            "<title>Tidak ditemukan — Puspa</title></head><body>"
+            "<h1>Halaman tidak ditemukan</h1>"
+            "<p>Alamat ini tidak ada di Puspa. "
+            "<a href='/'>Kembali ke beranda</a></p></body></html>",
+            status_code=404,
         )
 
     @app.middleware("http")
@@ -2147,6 +2166,16 @@ def create_app(
         payload["deployment_mode"] = _capabilities(None).mode.value
         payload["vault_ready"] = _vault_ready()
         payload["byok_storage_enabled"] = _capabilities(None).can_store_byok_key
+        if payload["deployment_mode"] != "private":
+            # Health publik showcase/hosted: status + boolean saja,
+            # tanpa detail observability/embedding/serve_mode
+            # (temuan live 18 Dec 2026).
+            payload = {
+                "status": payload["status"],
+                "deployment_mode": payload["deployment_mode"],
+                "vault_ready": payload["vault_ready"],
+                "byok_storage_enabled": payload["byok_storage_enabled"],
+            }
         return payload
 
     # -- end E-14 --------------------------------------------------------

@@ -65,3 +65,24 @@ def test_body_too_large_rejected(make_user):
             headers={"Content-Type": "text/plain"},
         )
         assert resp.status_code == 413
+
+
+def test_docs_openapi_closed_and_friendly_404(monkeypatch):
+    monkeypatch.setenv("PUSPA_DEMO_MODE", "1")
+    app = create_app(test_user_id=None)
+    with TestClient(app) as client:
+        for path in ("/docs", "/redoc", "/openapi.json", "/metrics"):
+            assert client.get(path).status_code == 404, path
+        page = client.get("/halaman-tidak-ada")
+        assert page.status_code == 404
+        assert "tidak ditemukan" in page.text.lower()
+        api = client.get("/api/tidak-ada")
+        assert api.status_code == 404
+        assert "tidak ditemukan" in api.json()["error"].lower()
+        health = client.get("/health")
+        assert health.status_code == 200
+        body = health.json()
+        assert body["deployment_mode"] == "showcase"
+        assert "observability" not in body
+        assert "serve_mode" not in body
+        assert "embedding" not in body
