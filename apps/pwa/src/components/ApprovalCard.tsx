@@ -69,7 +69,9 @@ export function ApprovalCard({ item, deciding, simulated, onDecide }: ApprovalCa
       <p className="muted">
         {item.status === "approved"
           ? t("ui.approval.not_run_yet", "Disetujui, belum dijalankan.")
-          : t("ui.approval.changed_note", "Kalau isi berubah, izin diminta lagi.")}
+          : item.status === "rejected"
+            ? t("ui.state.rejected", "Ditolak — tidak dijalankan")
+            : t("ui.approval.changed_note", "Kalau isi berubah, izin diminta lagi.")}
       </p>
       {!decided ? (
         <div className="approval-actions">
@@ -79,7 +81,7 @@ export function ApprovalCard({ item, deciding, simulated, onDecide }: ApprovalCa
           disabled={decided || deciding}
           onClick={() => onDecide(item.request_id, true)}
         >
-          {deciding ? t("ui.common.saving", "Menyimpan…") : t("ui.approval.approve", "Setujui")}
+          {deciding ? t("ui.common.saving", "Menyimpan…") : t("ui.approval.approve", "Setuju")}
         </button>
         <button
           type="button"

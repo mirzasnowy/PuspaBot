@@ -632,7 +632,7 @@
   "ui.state.example_only": "Not available yet",
   "ui.state.failed": "Failed",
   "ui.state.need_permission": "Needs permission",
-  "ui.state.rejected": "Rejected",
+  "ui.state.rejected": "Rejected — not run",
   "ui.state.running": "Running",
   "ui.stopall.audit": "See history",
   "ui.stopall.confirm": "Stop everything?",

@@ -31,7 +31,7 @@ describe("ApprovalCard", () => {
     const user = userEvent.setup();
     const onDecide = vi.fn();
     render(<ApprovalCard item={item()} deciding={false} onDecide={onDecide} />);
-    await user.click(screen.getByRole("button", { name: "Setujui" }));
+    await user.click(screen.getByRole("button", { name: "Setuju" }));
     expect(onDecide).toHaveBeenCalledTimes(1);
     expect(onDecide).toHaveBeenCalledWith("req-1", true);
   });
@@ -48,7 +48,7 @@ describe("ApprovalCard", () => {
     render(
       <ApprovalCard item={item({ status: "approved" })} deciding={false} onDecide={() => {}} />,
     );
-    expect(screen.queryByRole("button", { name: "Setujui" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Setuju" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Tolak" })).toBeNull();
     expect(screen.getByTestId("approval-status").textContent).toBe("Disetujui, belum dijalankan");
   });

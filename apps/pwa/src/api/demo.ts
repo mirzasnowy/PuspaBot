@@ -120,6 +120,7 @@ function parseApproval(raw: unknown): ApprovalRequest | null {
     // Known demo actions render in the UI language even when the
     // stored card was created in the other one.
     summary:
+      str(rec(r.content).summary) ??
       approvalSummary(rec(r.content).action) ??
       str(r.summary) ??
       str(r.description) ??

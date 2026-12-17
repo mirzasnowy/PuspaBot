@@ -22,6 +22,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
 import secrets
 import time
 from collections import defaultdict
@@ -1063,6 +1064,104 @@ def create_app(
             {"text": text[:500], "demo": demo_user, "simulated": False},
         )
         status("diterima")
+        # Aksi sensitif dari chat selalu jadi card izin dulu.
+        # Model tidak boleh menjalankannya diam-diam.
+        lowered = text.strip().lower()
+        sensitive = None
+        if not lowered.startswith(("ringkas", "summarize", "jelaskan", "explain")):
+            email_match = re.search(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", text)
+            amount_match = re.search(
+                r"(?:rp\.?\s*)?([0-9][0-9.]{2,})", lowered.replace(",", "")
+            )
+            if re.search(r"\b(kirim|send)\b", lowered) and (
+                "email" in lowered or "surel" in lowered or email_match
+            ):
+                target = email_match.group(0) if email_match else "penerima belum disebut"
+                sensitive = (
+                    "send_email",
+                    target,
+                    None,
+                    f"Kirim email ke {target}",
+                )
+            elif re.search(r"\b(baca|buka|lihat|read|open)\b", lowered) and re.search(
+                r"(file|berkas|/[\w./-]+|\.txt\b|\.pdf\b|\.md\b|\.csv\b|\.json\b)",
+                lowered,
+            ):
+                path_match = re.search(r"(/[\w./-]+|[\w.-]+\.(?:txt|pdf|md|csv|json))", text)
+                target = path_match.group(1) if path_match else "file belum disebut"
+                sensitive = ("read_file", target, None, f"Baca file {target}")
+            elif re.search(r"\b(bayar|pay)\b", lowered) and re.search(
+                r"(tagihan|pln|pdam|pulsa|invoice|bill)", lowered
+            ):
+                amount = None
+                if amount_match:
+                    try:
+                        amount = int(amount_match.group(1).replace(".", ""))
+                    except ValueError:
+                        amount = None
+                target = (
+                    "PLN" if "pln" in lowered else "PDAM" if "pdam" in lowered else "tagihan"
+                )
+                sensitive = ("pay_bill", target, amount, f"Bayar {target}")
+        if sensitive:
+            kind_name, target, amount_rp, summary = sensitive
+            en = locale == "en"
+            card = app.state.approval_store.create(
+                user_id,
+                kind=kind_name,
+                target=target,
+                amount_rp=amount_rp,
+                content={
+                    "action": kind_name,
+                    "summary": summary,
+                    "request": text[:2000],
+                    "simulated": False,
+                },
+                simulated=False,
+                demo=False,
+            )
+            card["summary"] = summary
+            _register_approval_card(card, user_id)
+            demo_backend.audit_append(
+                app.state.dsn,
+                user_id,
+                "approval_requested",
+                {
+                    "approval_id": card["id"],
+                    "kind": card["kind"],
+                    "target": card["target"],
+                    "amount_rp": card["amount_rp"],
+                    "content_hash": card["content_hash"],
+                    "demo": False,
+                    "simulated": False,
+                },
+            )
+            reply_text = (
+                "I have not run this yet. Check the permission card below, then choose Approve or Reject."
+                if en
+                else "Saya belum menjalankan ini. Periksa card izin di bawah, lalu pilih Setuju atau Tolak."
+            )
+            reply = _persist_message(
+                user_id,
+                "puspa",
+                reply_text,
+                {
+                    "demo": False,
+                    "simulated": False,
+                    "approval": card,
+                    "approvals": [card],
+                },
+            )
+            status("selesai")
+            return {
+                "ok": True,
+                "message": user_message,
+                "reply": reply,
+                "demo": False,
+                "simulated": False,
+                "approval": card,
+                "approvals": [card],
+            }
         selection, ready, kind = _model_state(user_id)
         intent = {"price_compare": "price", "bill_check": "bills", "safe_history": "audit"}.get(
             intent_id or ""
