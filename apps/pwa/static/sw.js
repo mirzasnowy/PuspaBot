@@ -2,7 +2,7 @@
  * supaya Mode Demo dan riwayat audit tetap bisa dibuka offline.
  * Data API tidak pernah di-cache (selalu jaringan).
  */
-const CACHE = "puspabot-v4";
+const CACHE = "puspabot-v5";
 const SHELL = [
   "/chat",
   "/tasks",
@@ -20,9 +20,26 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((cache) =>
-        Promise.allSettled(SHELL.map((path) => cache.add(path))),
-      )
+      .then(async (cache) => {
+        await Promise.allSettled(SHELL.map((path) => cache.add(path)));
+        // Precache aset JS/CSS ter-hash Vite: nama file berubah tiap
+        // build, jadi temukan dari HTML shell saat install. Tanpa
+        // ini kunjungan pertama lalu offline bisa kosong (shell
+        // HTML ada, bundle tidak).
+        try {
+          const html = await (await fetch("/chat")).text();
+          const assets = [
+            ...new Set(
+              [...html.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map(
+                (match) => match[1],
+              ),
+            ),
+          ];
+          await Promise.allSettled(assets.map((path) => cache.add(path)));
+        } catch {
+          // Offline saat install: shell statis tetap ter-cache.
+        }
+      })
       .then(() => self.skipWaiting()),
   );
 });

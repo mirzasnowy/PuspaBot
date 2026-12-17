@@ -86,3 +86,14 @@ def test_docs_openapi_closed_and_friendly_404(monkeypatch):
         assert "observability" not in body
         assert "serve_mode" not in body
         assert "embedding" not in body
+
+
+def test_demo_status_label_matches_deployment_mode(monkeypatch):
+    monkeypatch.delenv("PUSPA_DEMO_MODE", raising=False)
+    app = create_app(test_user_id=None)
+    with TestClient(app) as client:
+        body = client.get("/api/demo/status").json()
+        assert body["deployment_mode"] == "private"
+        assert body["demo_mode"] is False
+        assert "Mode Demo" not in body["label"]
+        assert "Privat" in body["label"]

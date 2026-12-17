@@ -1211,7 +1211,13 @@ def create_app(
                 "demo": {
                     "enabled": app.state.demo_mode,
                     "is_demo_user": _is_demo(ctx.get("user_id")),
-                    "label": demo_backend.DEMO_LABEL,
+                    "label": (
+                        demo_backend.DEMO_LABEL
+                        if _capabilities(ctx.get("user_id")).mode.value == "showcase"
+                        else "Instance Privat — data milikmu sendiri"
+                        if _capabilities(ctx.get("user_id")).mode.value == "private"
+                        else "Hosted — akun milikmu sendiri"
+                    ),
                     # Gate UI deny-by-default: form key hanya boleh
                     # mount bila bootstrap render-pertama ini eksplisit
                     # private + BYOK boleh disimpan. Tanpa field ini
@@ -1312,7 +1318,13 @@ def create_app(
             {
                 "demo": True,
                 "simulated": True,
-                "label": demo_backend.DEMO_LABEL,
+                "label": (
+                    demo_backend.DEMO_LABEL
+                    if _capabilities(user_id).mode.value == "showcase"
+                    else "Instance Privat — data milikmu sendiri"
+                    if _capabilities(user_id).mode.value == "private"
+                    else "Hosted — akun milikmu sendiri"
+                ),
                 "memory_facts": demo_backend.DEMO_MEMORY_FACTS,
             },
         )
@@ -1411,7 +1423,13 @@ def create_app(
             "demo_mode": app.state.demo_mode,
             "authenticated": bool(user_id),
             "is_demo_user": _is_demo(user_id),
-            "label": demo_backend.DEMO_LABEL,
+            "label": (
+                demo_backend.DEMO_LABEL
+                if _capabilities(user_id).mode.value == "showcase"
+                else "Instance Privat — data milikmu sendiri"
+                if _capabilities(user_id).mode.value == "private"
+                else "Hosted — akun milikmu sendiri"
+            ),
             "model_ready": ready,
             "has_byok_key": bool(selection and selection.has_byok_key),
             "vault_ready": _vault_ready(),
