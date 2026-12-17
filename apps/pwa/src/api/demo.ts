@@ -198,7 +198,7 @@ export async function sendChatWithPayload(text: string, intentId?: string): Prom
       http.status,
       str(response.error) ??
         (http.status === 401
-          ? "Sesi belum masuk. Buka Mode Demo dulu, atau masuk dengan Google."
+          ? "Sesi belum masuk. Fitur ini belum tersedia di sini. Masuk di Puspa punyamu."
           : `Pesan gagal terkirim (${http.status}). Coba lagi.`),
     );
   }
@@ -272,37 +272,37 @@ export async function testByokConnection(input: {
   if (lastError instanceof DOMException && lastError.name === "AbortError") {
     return {
       state: "timeout",
-      message: "Provider tidak menjawab dalam 20 detik. Coba lagi, atau kembali ke Mode Demo.",
+      message: "Provider tidak menjawab dalam 20 detik. Coba lagi, atau pakai Puspa punyamu.",
     };
   }
   if (lastError instanceof ApiError) {
     if (lastError.status === 401 || lastError.status === 403) {
       return {
         state: "invalid",
-        message: "API key ditolak provider (401/403). Periksa key-nya, atau kembali ke Mode Demo.",
+        message: "API key ditolak provider (401/403). Periksa key-nya, atau pakai Puspa punyamu.",
       };
     }
     if (lastError.status === 429) {
       return {
         state: "error",
-        message: "Provider membatasi permintaan (429). Tunggu sebentar, atau kembali ke Mode Demo.",
+        message: "Provider membatasi permintaan (429). Tunggu sebentar, atau pakai Puspa punyamu.",
       };
     }
     if (lastError.status === 404) {
       return {
         state: "error",
         message:
-          "Endpoint uji koneksi belum tersedia di server ini. Key belum teruji — kamu tetap bisa kembali ke Mode Demo.",
+          "Endpoint uji koneksi belum tersedia di server ini. Key belum teruji — kamu tetap bisa pakai Puspa punyamu.",
       };
     }
     return {
       state: "error",
-      message: `Uji koneksi gagal (${lastError.status}). ${lastError.message || "Coba lagi, atau kembali ke Mode Demo."}`,
+      message: `Uji koneksi gagal (${lastError.status}). ${lastError.message || "Coba lagi, atau pakai Puspa punyamu."}`,
     };
   }
   return {
     state: "error",
-    message: "Tidak bisa menghubungi server untuk uji koneksi. Periksa jaringan, atau kembali ke Mode Demo.",
+    message: "Tidak bisa menghubungi server untuk uji koneksi. Periksa jaringan, atau pakai Puspa punyamu.",
   };
 }
 
