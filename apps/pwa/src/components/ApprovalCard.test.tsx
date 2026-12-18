@@ -44,6 +44,43 @@ describe("ApprovalCard", () => {
     expect(onDecide).toHaveBeenCalledWith("req-1", false);
   });
 
+  it("shows honest final status and execution note after approve runs", () => {
+    render(
+      <ApprovalCard
+        item={item({
+          status: "completed",
+          execution: { executed: true, money_moved: false, note: "Selesai: file dibaca." },
+        })}
+        deciding={false}
+        onDecide={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("approval-status").textContent).toBe("Selesai");
+    expect(screen.getByTestId("approval-execution-note").textContent).toContain("file dibaca");
+    expect(screen.queryByRole("button", { name: "Setuju" })).toBeNull();
+  });
+
+  it("shows failed honestly when the action could not run", () => {
+    render(
+      <ApprovalCard
+        item={item({
+          status: "failed",
+          execution: {
+            executed: false,
+            money_moved: false,
+            note: "Gagal: pembayaran belum bisa dijalankan. Tidak ada uang bergerak.",
+          },
+        })}
+        deciding={false}
+        onDecide={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("approval-status").textContent).toBe("Gagal");
+    expect(screen.getByTestId("approval-execution-note").textContent).toContain(
+      "Tidak ada uang bergerak",
+    );
+  });
+
   it("locks the buttons once the card is decided", () => {
     render(
       <ApprovalCard item={item({ status: "approved" })} deciding={false} onDecide={() => {}} />,

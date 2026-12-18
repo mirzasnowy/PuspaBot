@@ -327,10 +327,14 @@ export function SettingsScreen({ bootstrap }: { bootstrap?: PuspaBootstrap } = {
         setModelStatus(t("ui.settings.key_empty", "Isi kunci dulu."));
         return;
       }
-      await saveByokKey(provider, byokKey.trim());
+      const savedKey = await saveByokKey(provider, byokKey.trim());
       setByokKey("");
       setModelSettings({ ...modelSettings, provider, has_byok_key: true });
-      setModelStatus(t("ui.ai.key_saved", "Kunci tersimpan aman."));
+      setModelStatus(
+        savedKey.session_only === true || savedKey.persistent === false
+          ? t("ui.ai.key_session_only", "Kunci hanya dipakai sesi ini dan tidak ditampilkan lagi.")
+          : t("ui.ai.key_saved", "Kunci tersimpan aman."),
+      );
     } catch (err) {
       setModelStatus(
         t("ui.settings.save_failed2", "Gagal menyimpan. Coba lagi."),

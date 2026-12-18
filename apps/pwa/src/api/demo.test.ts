@@ -37,6 +37,21 @@ describe("parseDemoPayload", () => {
     expect(payload.latencyMs).toBe(1500);
   });
 
+  it("keeps final execution status instead of collapsing to pending", () => {
+    for (const status of ["completed", "failed", "expired", "rejected"] as const) {
+      const payload = parseDemoPayload({
+        approval: {
+          request_id: "req-done",
+          status,
+          content_hash: "abc123",
+          execution: { executed: status === "completed", note: "catatan hasil" },
+        },
+      });
+      expect(payload.approval?.status).toBe(status);
+      expect(payload.approval?.execution?.note).toBe("catatan hasil");
+    }
+  });
+
   it("never invents a price or simulation label", () => {
     const payload = parseDemoPayload({ ok: true, message: { sender: "users", text: "halo" } });
     expect(payload.simulated).toBe(false);

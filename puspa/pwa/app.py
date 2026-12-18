@@ -796,7 +796,31 @@ def create_app(
             persisted = app.state.chat_store.list(user_id)
         except Exception:
             persisted = []
-        return demo_backend.merge_messages(persisted, list(app.state.chat[user_id]))
+        messages = demo_backend.merge_messages(persisted, list(app.state.chat[user_id]))
+        # Kartu approval di meta pesan adalah potret saat dibuat
+        # (pending). Status jujur sesudah Setuju/Tolak + eksekusi
+        # ada di store persisten; segarkan di sini supaya reload /
+        # restart tidak menghidupkan tombol Setuju kartu yang sudah
+        # diputuskan/dijalankan.
+        try:
+            fresh = {c["id"]: c for c in app.state.approval_store.list(user_id, limit=200)}
+        except Exception:
+            fresh = {}
+        if fresh:
+            for message in messages:
+                for key in ("approval",):
+                    card = message.get(key)
+                    if isinstance(card, dict) and card.get("id") in fresh:
+                        message[key] = {**card, **fresh[card["id"]]}
+                cards = message.get("approvals")
+                if isinstance(cards, list):
+                    message["approvals"] = [
+                        {**c, **fresh[c["id"]]}
+                        if isinstance(c, dict) and c.get("id") in fresh
+                        else c
+                        for c in cards
+                    ]
+        return messages
 
     def _persist_message(user_id, sender: str, text: str, meta: dict | None = None) -> dict:
         try:
@@ -2007,9 +2031,13 @@ def create_app(
 
 
     def _execute_approval(user_id, card: dict, locale=None) -> dict:
-        """Jalankan aksi kartu yang sudah disetujui lewat executor
-        service: hash isi diverifikasi ulang, klaim atomik di store
-        (sekali jalan), hasil executed/failed yang jujur."""
+        """Jalankan kartu demo/showcase lewat executor service HEAD:
+        hash isi diverifikasi ulang, hasil executed/failed jujur,
+        file publik showcase boleh dibaca, email lewat SMTP bila
+        terpasang. Klaim atomik sekali-jalan sudah dilakukan
+        ApprovalStore.decide (pending -> running) sebelum executor
+        dipanggil, jadi service tidak mengklaim ulang; status kartu
+        diserahkan sebagai approved (granted) ke service."""
         from puspa.workflow.executor_service import (
             ApprovalExecutorService,
             make_chat_handlers,
@@ -2021,47 +2049,87 @@ def create_app(
                     user_id, name
                 ),
                 showcase=_capabilities(user_id).mode.value == "showcase",
-                memory_recall=lambda args: _memory_recall_tool(user_id, args),
-            ),
-            claim=lambda approval_id, uid: app.state.approval_store.claim_execution(
-                approval_id, uid
+                memory_recall=lambda args: _execute_memory_recall(user_id, args),
             ),
             hash_fn=demo_backend.content_hash,
         )
-        return service.execute(card, user_id=user_id, locale=locale)
+        return service.execute(
+            {**card, "status": "approved"}, user_id=user_id, locale=locale
+        )
 
     def _decide_demo_approval(
         user_id, approval_id: str, approve: bool, expected_content_hash=None, locale=None
     ):
         locale = _resolve_locale(user_id, explicit=locale)
+
+        def _executor(card, uid):
+            # Satu eksekusi, dua executor digabung menurut mode:
+            # - demo/showcase: executor service HEAD (status
+            #   executed/failed, file publik showcase, SMTP).
+            # - privat: approval_execution vault (status
+            #   completed/approved/failed, hanya file generate
+            #   milik user, draf email persisten / SMTP / sender).
+            # decide() sudah mengklaim pending -> running secara
+            # atomik, jadi aksi tidak pernah jalan dua kali.
+            if _is_demo(uid) or _capabilities(uid).mode.value == "showcase":
+                execution = _execute_approval(uid, card, locale)
+                return {
+                    "status": execution.get("status") or "failed",
+                    "execution": execution,
+                }
+            from puspa.pwa.approval_execution import execute_approved_card
+
+            return execute_approved_card(
+                card,
+                uid,
+                dsn=app.state.dsn,
+                locale=locale,
+                memory_recall=_execute_memory_recall,
+                draft_sender=getattr(app.state, "draft_sender", None),
+            )
+
         card = app.state.approval_store.decide(
             approval_id,
             user_id,
             approve,
             expected_content_hash=expected_content_hash,
             locale=locale,
+            executor=_executor,
         )
         if approve:
-            execution = _execute_approval(user_id, card, locale)
-            card = app.state.approval_store.record_execution(
-                approval_id, user_id, execution,
-                "executed" if execution.get("executed") else "failed",
-            )
+            execution = card.get("execution") or {}
             note = execution.get("note") or ""
             result = execution.get("result")
-            text = note + (f"\n\n{result}" if result else "")
-            _persist_message(user_id, "puspa", text,
-                             {"demo": False, "simulated": False,
-                              "approval": card, "approvals": [card]})
+            if isinstance(result, str):
+                detail = result
+            elif isinstance(result, dict):
+                detail = result.get("preview") or "; ".join(
+                    str(f.get("text") or "")
+                    for f in result.get("facts") or []
+                    if isinstance(f, dict) and f.get("text")
+                )
+            else:
+                detail = ""
+            text = note + (f"\n\n{detail}" if detail else "")
+            if text:
+                _persist_message(user_id, "puspa", text,
+                                 {"demo": False, "simulated": False,
+                                  "approval": card, "approvals": [card]})
             demo_backend.audit_append(
                 app.state.dsn, user_id,
-                "approval_executed" if execution.get("executed") else "approval_execution_failed",
+                "approval_executed" if execution.get("executed")
+                else "approval_prepared" if execution.get("prepared")
+                else "approval_execution_failed",
                 {"approval_id": approval_id, "kind": card["kind"],
-                 "executed": bool(execution.get("executed")), "money_moved": False},
+                 "executed": bool(execution.get("executed")),
+                 "prepared": bool(execution.get("prepared")),
+                 "outcome": execution.get("outcome"),
+                 "money_moved": False},
             )
         card = demo_backend.localize_approval_card(card, locale)
         if approval_id in app.state.approval:
             app.state.approval[approval_id]["status"] = card["status"]
+            app.state.approval[approval_id]["execution"] = card.get("execution")
         else:
             _register_approval_card(card, user_id)
         app.state.fatigue_tracker.record_decision(approval_id, approved=approve)
@@ -2076,6 +2144,8 @@ def create_app(
                 "amount_rp": card["amount_rp"],
                 "content_hash": card["content_hash"],
                 "status": card["status"],
+                "execution_outcome": (card.get("execution") or {}).get("outcome"),
+                "executed": bool((card.get("execution") or {}).get("executed")),
                 "demo": False,
                 "simulated": False,
                 "money_moved": False,
@@ -2355,6 +2425,12 @@ def create_app(
 
         Idempoten: tanpa sesi pun balas ok, supaya UI tidak
         terjebak. Token lama tidak bisa dipakai lagi setelah ini."""
+        # Key BYOK sesi (showcase) ikut mati saat logout, tidak
+        # menunggu kedaluwarsa 2 jam di memori server.
+        with contextlib.suppress(Exception):
+            _uid = user(request)
+            if _uid is not None:
+                app.state.session_byok_keys.pop(str(_uid), None)
         token = request.cookies.get("puspa_sesi")
         if token:
             with contextlib.suppress(Exception):
@@ -3736,9 +3812,9 @@ def create_app(
                     "key": key,
                     "expires_at": time.time() + 2 * 3600,
                 }
-                return {"ok": True, "vault_ready": False, "session_only": True}
+                return {"ok": True, "vault_ready": False, "session_only": True, "persistent": False}
             save_byok_key(user_id, provider, key, dsn=app.state.dsn)
-            return {"ok": True, "vault_ready": True, "session_only": False}
+            return {"ok": True, "vault_ready": True, "session_only": False, "persistent": True}
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
         except Exception:

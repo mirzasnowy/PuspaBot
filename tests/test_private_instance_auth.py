@@ -213,7 +213,10 @@ def test_private_chat_mock_tool_call_births_approval_card(private_app, monkeypat
     owner = _owner_client(private_app)
     with MockProviderServer() as mock:
         _save_byok_mock(owner, mock)
-        resp = owner.post("/api/chat", json={"text": "tolong baca file contoh"})
+        # Teks netral: regex aksi-sensitif chat ("baca file ...")
+        # membuat kartu read_file sendiri sebelum model dipanggil;
+        # tes ini membuktikan kartu dari tool_call model.
+        resp = owner.post("/api/chat", json={"text": "halo model"})
         assert resp.status_code == 200, resp.text
         body = resp.json()
         assert body["demo"] is False and body["simulated"] is False
@@ -256,8 +259,10 @@ def test_private_chat_mock_tool_call_births_approval_card(private_app, monkeypat
         )
         assert decided.status_code == 200, decided.text
         approval = decided.json()["approval"]
-        assert approval["status"] == "approved"
-        # Jujur: persetujuan tercatat, tool belum dieksekusi, uang diam.
+        # Setuju menjalankan executor aman: read_file path server
+        # (/tmp/contoh.txt) ditolak jujur sebagai failed, bukan
+        # mengaku selesai dan bukan diam di approved.
+        assert approval["status"] == "failed"
         assert approval["execution"]["executed"] is False
         assert approval["execution"]["money_moved"] is False
         assert approval["execution"]["simulated"] is False

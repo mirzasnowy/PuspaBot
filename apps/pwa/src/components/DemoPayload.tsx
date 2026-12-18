@@ -78,7 +78,9 @@ export function DemoPayloadView({ payload }: { payload: Payload }) {
         payload.simulated,
         approval?.content_hash ?? "",
       );
-      setApproval((prev) => (prev ? { ...prev, status: result.status } : prev));
+      setApproval((prev) =>
+        prev ? { ...prev, status: result.status, execution: result.execution ?? prev.execution } : prev,
+      );
     } catch (err) {
 setError(t("ui.payload.decide_failed2", "Keputusan belum tersimpan. Coba lagi."));
     } finally {

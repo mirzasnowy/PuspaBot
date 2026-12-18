@@ -430,7 +430,10 @@ def test_legacy_approval_owner_check(demo_client, demo_app):
         data={"approve": "ya", "content_hash": card["content_hash"]},
     )
     assert decided.status_code == 200
-    assert decided.json()["status"] == "approved"
+    # kind "test" tidak punya executor aman: Setuju berakhir failed
+    # jujur (tidak dijalankan), bukan approved menggantung.
+    assert decided.json()["status"] == "failed"
+    assert decided.json()["approval"]["execution"]["executed"] is False
 
 
 def test_legacy_approval_expiry_and_no_owner(demo_client, demo_app):

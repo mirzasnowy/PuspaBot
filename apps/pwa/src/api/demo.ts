@@ -124,12 +124,33 @@ function parseApproval(raw: unknown): ApprovalRequest | null {
   const id = str(r.request_id) ?? str(r.id) ?? str(r.approval_id);
   if (!id) return null;
   const status = str(r.status);
+  const known = ["pending", "running", "approved", "rejected", "completed", "executed", "failed", "expired"];
+  const execution = rec(r.execution);
   return {
     request_id: id,
     kind: str(r.kind) ?? str(r.type) ?? "Persetujuan",
     task_id: str(r.task_id),
-    status: status === "approved" || status === "rejected" || status === "completed" || status === "failed" ? status : "pending",
-    execution: (() => { const e = rec(r.execution); return e ? { executed: e.executed === true, failed: e.failed === true, note: str(e.note), result: str(e.result) } : null; })(),
+    // Status akhir eksekusi (completed/failed/expired) tidak boleh
+    // runtuh jadi pending: kartu yang sudah dijalankan/ditolak
+    // tidak boleh menampilkan tombol Setuju lagi sesudah reload.
+    status: (known.includes(status ?? "") ? status : "pending") as ApprovalRequest["status"],
+    execution:
+      r.execution && typeof r.execution === "object"
+        ? {
+            executed: execution.executed === true,
+            failed: execution.failed === true,
+            prepared: execution.prepared === true,
+            money_moved: execution.money_moved === true,
+            outcome: str(execution.outcome),
+            note: str(execution.note),
+            // HEAD executor: result string; vault executor: result
+            // objek {preview/facts/draft_id}. Keduanya dipertahankan.
+            result:
+              typeof execution.result === "string"
+                ? execution.result
+                : (rec(execution.result) as Record<string, unknown>),
+          }
+        : null,
     // Known demo actions render in the UI language even when the
     // stored card was created in the other one.
     summary:
@@ -521,16 +542,20 @@ export async function decideApprovalCard(
   approve: boolean,
   simulated: boolean,
   contentHash = "",
-): Promise<{ status: "approved" | "rejected" }> {
+): Promise<{ status: ApprovalRequest["status"]; execution?: ApprovalRequest["execution"] }> {
   if (simulated) {
     const data = await postJsonRaw(
       `/api/demo/approvals/${encodeURIComponent(requestId)}/decide`,
       { approve, content_hash: contentHash },
       20000,
     );
-    return { status: data.status === "rejected" ? "rejected" : "approved" };
+    const card = parseApproval(data.approval);
+    return {
+      status: card?.status ?? (data.status === "rejected" ? "rejected" : "approved"),
+      execution: card?.execution,
+    };
   }
   const { decideApproval } = await import("./client");
   const result = await decideApproval(requestId, approve, fetch, contentHash);
-  return { status: result.status };
+  return { status: result.status, execution: result.approval?.execution };
 }

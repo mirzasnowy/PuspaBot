@@ -1711,7 +1711,16 @@ components:
           enum: [bearer, raw, none]
         has_byok_key:
           type: boolean
-          description: Whether a BYOK key for `provider` exists in the vault.
+          description: Whether a BYOK key for `provider` is available (vault, or session-only in the showcase).
+        vault_ready:
+          type: boolean
+          description: Whether the encrypted vault can store keys persistently on this instance.
+        byok_session_only:
+          type: boolean
+          description: True when a saved key lives only in server memory for this session, not in the persistent vault.
+        byok_storage_enabled:
+          type: boolean
+          description: Whether the BYOK key form is enabled for this user/mode.
     PoolQuotaWindow:
       type: object
       description: |
@@ -2326,7 +2335,30 @@ components:
           type: string
         status:
           type: string
-          enum: [pending, approved, rejected]
+          enum: [pending, running, approved, rejected, completed, failed, expired]
+          description: >-
+            Setuju menjalankan aksi aman lalu status akhir jujur:
+            completed (selesai nyata), approved (disiapkan, belum
+            terkirim), failed (tidak terlaksana). Tolak = rejected,
+            tidak ada yang dijalankan.
+        execution:
+          type: object
+          nullable: true
+          description: Hasil eksekusi sesudah Setuju; null selagi pending
+          properties:
+            executed:
+              type: boolean
+            prepared:
+              type: boolean
+            money_moved:
+              type: boolean
+            outcome:
+              type: string
+            note:
+              type: string
+              description: Penjelasan polos hasil eksekusi untuk user
+            result:
+              type: object
         summary:
           type: string
           description: Full human-readable content of what is being approved

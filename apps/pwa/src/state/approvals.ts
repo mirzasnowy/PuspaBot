@@ -9,7 +9,7 @@
  */
 import type { ApprovalRequest } from "../api/client";
 
-export type ApprovalStatus = "pending" | "approved" | "rejected";
+export type ApprovalStatus = ApprovalRequest["status"];
 
 export interface ApprovalsState {
   items: ApprovalRequest[];

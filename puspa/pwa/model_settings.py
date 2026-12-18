@@ -40,6 +40,7 @@ smuggled into the stored URL.
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from urllib.parse import urlparse
 
@@ -516,25 +517,49 @@ def save_byok_key(user_id, provider: str, key: str, dsn=None) -> None:
     public showcase (demo mode / demo user) storing is refused
     outright: a shared simulation must never hold a real key.
     """
+    from puspa.accounts.vault import VaultError
+    from puspa.accounts.vault import get as vault_get
     from puspa.accounts.vault import put as vault_put
 
     if showcase_byok_blocked(user_id, dsn=dsn):
         raise ValueError(SHOWCASE_BYOK_MESSAGE)
     if not isinstance(provider, str) or not provider.strip():
         raise ValueError("Nama provider BYOK wajib diisi.")
+    provider = provider.strip().lower()
+    # Nama provider jadi bagian nama entri vault (byok:<provider>):
+    # batasi ke slug polos supaya tidak bisa menabrak entri vault
+    # lain (mis. token OAuth) atau menyimpan blob tak terbatas.
+    if len(provider) > 64 or not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", provider):
+        raise ValueError("Nama provider BYOK tidak valid.")
     if not isinstance(key, str) or not key.strip():
         raise ValueError("API key BYOK wajib diisi.")
+    key = key.strip()
+    if len(key) > 8192 or any(ord(ch) < 32 for ch in key):
+        raise ValueError("API key BYOK tidak valid.")
     vault_put(user_id, _byok_vault_name(provider), key, dsn=dsn)
+    # Baca-balik terdekripsi: "tersimpan" hanya diklaim setelah
+    # ciphertext benar-benar terbaca lagi dari DB persisten dengan
+    # master key yang sama. Gagal baca = error jujur, bukan sukses
+    # semu yang ketahuan saat chat pertama.
+    try:
+        stored = vault_get(user_id, _byok_vault_name(provider), dsn=dsn)
+    except Exception as exc:
+        raise VaultError("BYOK key tidak terbaca lagi dari vault setelah disimpan") from exc
+    if stored != key:
+        raise VaultError("BYOK key di vault tidak cocok setelah disimpan")
 
 
 def has_byok_key(user_id, provider: str, dsn=None) -> bool:
     """Whether a BYOK key for ``provider`` exists in the vault."""
-    from puspa.accounts.vault import VaultError
     from puspa.accounts.vault import get as vault_get
 
     try:
         vault_get(user_id, _byok_vault_name(provider), dsn=dsn)
-    except (KeyError, VaultError):
+    except Exception:
+        # KeyError (belum ada), VaultError (master key belum siap),
+        # dan InvalidToken (ciphertext tidak terdekripsi master key
+        # sekarang, mis. master key berganti) sama-sama berarti key
+        # tidak bisa dipakai; jangan jatuhkan halaman Pengaturan.
         return False
     return True
 
