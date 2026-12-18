@@ -61,12 +61,16 @@ snapshot-and-restore standing in for the transaction: on failure
 the stores are put back exactly as they were. Tests use this
 path; production uses Postgres.
 
-What this module does NOT do: it does not decide what a turn
-produced. Extracting decisions, corrections, and facts from a
-turn's history is a separate item; :func:`make_turn_committer`
-wires the loop seam with the one item the loop always knows, the
-turn's outcome (its reply text). Callers that extract richer
-items pass their own committer to the loop instead.
+What a turn produced is decided conservatively:
+:func:`puspa.memory.extraction.extract_turn_items` reads only the
+last user message and only explicit markers (a stated preference,
+correction, commitment, decision, or self-fact) become items, all
+``user_stated``. :func:`make_turn_committer` commits those items
+plus the turn's outcome (its reply text), then holds the committed
+items in durable working memory
+(``puspa.memory.persistent_working``) so the next turn — or the
+next process — starts from what this turn established. Callers
+that extract richer items pass their own committer to the loop.
 """
 
 from __future__ import annotations
@@ -1040,22 +1044,45 @@ def make_turn_committer(
     fact_store: Any = None,
     retry_queue: Any = None,
     max_reply_chars: int = MAX_OUTCOME_CHARS,
+    working_memory: Any = None,
 ):
-    """Build the turn loop's write-through hook.
+    """Build the turn loop's mandatory write-through hook.
 
     Returns a committer with the loop's protocol: ``committer(*,
-    user_id, task_id, agent_id, reply_text, history)``. It records
-    the turn's reply as one ``outcome`` item through
-    :func:`commit_turn`, so a completed turn always leaves its
-    outcome in the ledger and the durable memory. An empty reply
-    commits nothing. A failed write raises
-    :class:`CommitTurnError`, which the loop turns into a failed
-    turn (the turn never reports success for an uncommitted
-    outcome). ``history`` is accepted for committers that extract
-    richer items; this factory records the outcome only, and
-    extracting decisions, corrections, and facts from history is
-    a follow-up.
+    user_id, task_id, agent_id, reply_text, history)``. It commits
+    the turn through :func:`commit_turn`: the conservative items
+    extracted from the last user message in ``history`` (explicit
+    preference/correction/commitment/decision/fact markers only,
+    see ``puspa.memory.turn_extraction.extract_turn_items``) plus the
+    reply as one ``outcome`` item, so a completed turn always
+    leaves its outcome in the ledger and the durable memory. An
+    empty reply commits nothing. A failed write raises
+    :class:`CommitTurnError` (queued for retry, dead after
+    :data:`MAX_RETRY_ATTEMPTS`), which the loop turns into a failed
+    turn: the turn never reports success for an uncommitted
+    outcome.
+
+    After the durable commit lands, the committed items are held in
+    durable working memory (``persistent_working.note_turn_items``)
+    so the next turn starts from them. ``working_memory`` controls
+    that step: ``None`` (default) enables it on the real database
+    path and skips it on the in-memory test path, ``False`` disables
+    it, and a callable ``(user_id, items, agent_id)`` replaces it.
+    A working-memory failure after the durable commit raises
+    :class:`CommitTurnError` unqueued: the durable memory landed,
+    the short-term note did not, and the turn must not claim both.
     """
+    from .turn_extraction import extract_turn_items
+
+    # Build the retry queue once per committer, lazily on the first
+    # turn, not once per turn: constructing it applies migrations
+    # up to 0030, and building a loop must not touch the database.
+    queue_holder: dict[str, Any] = {"queue": retry_queue}
+
+    def queue() -> Any:
+        if queue_holder["queue"] is None and not isinstance(durable_store, MemoryDurableStore):
+            queue_holder["queue"] = PostgresRetryQueue(dsn=resolve_dsn(dsn))
+        return queue_holder["queue"]
 
     def committer(
         *,
@@ -1065,25 +1092,53 @@ def make_turn_committer(
         reply_text: str,
         history: Any = None,
     ) -> dict:
-        del history  # this factory records the outcome only; see the docstring
         if not isinstance(reply_text, str) or not reply_text.strip():
             return {"committed": False, "reason": "empty reply, nothing to commit"}
-        return commit_turn(
+        reply = reply_text.strip()[:max_reply_chars]
+        items = [
+            *extract_turn_items(history),
+            {"entry_class": "outcome", "text": reply},
+        ]
+        result = commit_turn(
             user_id,
             task_id or f"turn-{uuid.uuid4().hex[:12]}",
             agent_id,
-            [
-                {
-                    "entry_class": "outcome",
-                    "text": reply_text.strip()[:max_reply_chars],
-                }
-            ],
+            items,
             dsn=dsn,
             ledger=ledger,
             durable_store=durable_store,
             fact_store=fact_store,
-            retry_queue=retry_queue,
-            reply_text=reply_text.strip()[:max_reply_chars],
+            retry_queue=queue(),
+            reply_text=reply,
         )
+        note = working_memory
+        if note is None and not isinstance(durable_store, MemoryDurableStore):
+            from .persistent_working import note_turn_items
+
+            def note(note_user_id, note_items, note_agent_id):
+                return note_turn_items(note_user_id, note_items, dsn=dsn, agent_id=note_agent_id)
+
+        if note:
+            refused_keys = {entry["key"] for entry in result.get("refused") or []}
+            held = [
+                {
+                    "entry_class": item["entry_class"],
+                    "key": item.get("key") or f"outcome:{item['text'][:60]}",
+                    "text": item["text"],
+                }
+                for item in items
+                if (item.get("key") or "") not in refused_keys
+            ]
+            try:
+                result["working_memory"] = note(user_id, held, agent_id)
+            except Exception as exc:
+                raise CommitTurnError(
+                    f"durable commit landed but working memory failed: {exc}",
+                    user_id=str(user_id),
+                    task_id=str(task_id or ""),
+                    queued=False,
+                ) from exc
+        result["extracted"] = len(items) - 1
+        return result
 
     return committer

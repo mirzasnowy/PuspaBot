@@ -823,9 +823,16 @@ def create_app(
                 for f in facts
                 if f.get("text") or f.get("content")
             ]
-            # Recall relevan saja: skor tumpang kata query vs fakta,
-            # maksimal 5, tanpa tumpang = tidak ada fakta disuntik
-            # (bukan semua memori masuk konteks tiap giliran).
+            # Recall relevan saja, maksimal 5 (bukan semua memori
+            # masuk konteks tiap giliran): hybrid retrieval dulu
+            # (SQL + FTS + vector/pgvector + graph + rerank, fallback
+            # aman per sinyal), skor tumpang kata sebagai cadangan.
+            if query.strip():
+                from puspa.pwa.memory_wiring import hybrid_memory_facts
+
+                hybrid_rows = hybrid_memory_facts(app.state.dsn, user_id, query, limit=5)
+                if hybrid_rows:
+                    return hybrid_rows
             words = {w for w in query.lower().split() if len(w) > 3}
             if not words:
                 return rows[:5]
@@ -1839,6 +1846,26 @@ def create_app(
         )
         if isinstance(result, dict):
             result = {**result, "brain": brain.to_dict()}
+            # Mandatory turn commit: a finished real turn writes its
+            # memory (extraction + outcome, retry/dead queue, durable
+            # working memory) before it may report success. Demo and
+            # showcase turns are labelled simulation, never memory.
+            reply = result.get("reply") if isinstance(result.get("reply"), dict) else {}
+            if result.get("ok") and not _is_demo(user_id) and reply.get("text"):
+                from puspa.pwa.memory_wiring import commit_chat_turn
+
+                try:
+                    commit = commit_chat_turn(app.state.dsn, user_id, text, reply["text"])
+                    result = {**result, "memory_commit": commit.get("completed", commit)}
+                except Exception as exc:
+                    result = {
+                        **result,
+                        "ok": False,
+                        "error": (
+                            "Giliran belum selesai: memori gagal ditulis "
+                            f"({exc}). Coba kirim ulang."
+                        ),
+                    }
         return result
 
     def _decide_demo_approval(

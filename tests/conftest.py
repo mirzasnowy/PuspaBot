@@ -253,6 +253,7 @@ MEMORY_TABLES = (
     "durable_memory",
     "narrative_journal",
     "turn_commit_retries",
+    "working_memory_items",
     "memory_import_batches",
     "memory_import_items",
     "memory_import_quarantine",

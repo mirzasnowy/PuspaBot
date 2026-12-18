@@ -156,15 +156,21 @@ class TurnLoop(TurnFinishMixin):
     before the next model call and no further tool call runs.
     A hold check that fails fails open, like the advisor and
     the dial: a broken signal must never block the turn.
-    ``turn_committer`` is an optional write-through hook, a
+    ``turn_committer`` is the mandatory write-through hook, a
     callable ``(*, user_id, task_id, agent_id, reply_text,
     history)`` (see :func:`puspa.memory.commit_turn.
-    make_turn_committer`): when wired in, a turn that reached a
-    final reply commits that reply through it before it may
-    report completed. A committer that raises ends the turn as
-    ``failed`` with the failure shown in the message, so a turn
-    whose memory did not land never reports success. Without a
-    committer the loop behaves exactly as before.
+    make_turn_committer`): a turn that reached a final reply
+    commits through it before it may report completed, and a
+    committer that raises ends the turn as ``failed`` with the
+    failure shown in the message, so a turn whose memory did not
+    land never reports success (the failed write is queued for
+    retry, dead after the retry cap). Wiring is not optional on a
+    database-backed loop: with ``dsn`` given and no committer
+    passed, the loop builds the real committer itself. Passing
+    ``turn_committer=False`` is the explicit opt-out (offline or
+    test loops with nowhere to commit); a loop with neither ``dsn``
+    nor a committer has no store to commit to and runs uncommitted,
+    which callers must choose on purpose, not by omission.
     """
 
     def __init__(
@@ -234,7 +240,15 @@ class TurnLoop(TurnFinishMixin):
         self.dial_area_for_tool = dict(dial_area_for_tool) if dial_area_for_tool else {}
         self.conflict_gate = conflict_gate
         self.takeover_hold = takeover_hold
-        self.turn_committer = turn_committer
+        # Mandatory commit wiring: a database-backed loop commits
+        # every completed user turn, whether or not the caller
+        # remembered to pass a committer. False is the explicit
+        # opt-out; None with no DSN means no store to commit to.
+        if turn_committer is None and dsn is not None:
+            from puspa.memory.commit_turn import make_turn_committer
+
+            turn_committer = make_turn_committer(dsn)
+        self.turn_committer = turn_committer or None
         self._refusal_message = ""
         self._event: list[dict] = []
         self.persona_home = Path(persona_home).expanduser() if persona_home is not None else None
@@ -1099,13 +1113,27 @@ class TurnLoop(TurnFinishMixin):
     def _run_turn_committer(self, *, user_id, agent_id, task_id, reply, history) -> str | None:
         """Write-through at turn completion; failure message or None.
 
-        No committer wired in means nothing to commit: returns
-        None and the turn completes as before. A committer that
-        raises ends the turn failed: the message names the
-        failure, and the sink carries a ``turn_commit_failed``
-        event so the failure is shown, not swallowed.
+        The commit is mandatory for a user turn on a wired loop: a
+        committer that raises ends the turn failed, the message
+        names the failure, and the sink carries a
+        ``turn_commit_failed`` event so the failure is shown, not
+        swallowed. Two cases commit nothing, both explicit: no
+        committer wired (no DSN, or ``turn_committer=False``), and
+        a turn with no ``user_id`` — there is no owner whose memory
+        the turn could land in, so the skip is recorded as a
+        ``turn_commit_skipped`` event instead of passing silently.
         """
         if self.turn_committer is None:
+            return None
+        if not user_id:
+            self._record(
+                "turn_commit_skipped",
+                {
+                    "agent_id": agent_id,
+                    "task_id": task_id,
+                    "reason": "no user_id: no memory owner to commit to",
+                },
+            )
             return None
         try:
             self.turn_committer(

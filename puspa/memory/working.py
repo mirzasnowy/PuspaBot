@@ -33,8 +33,11 @@ How it works, in plain words:
   promotion lands. No second long-term store is built here.
 
 What this module does NOT do: it does not persist across
-restarts (the store is in-memory, like ``MemoryFactStore``;
-durable sessions are a separate known gap), it does not decide
+restarts by itself (the store is in-memory, like
+``MemoryFactStore``; ``puspa.memory.persistent_working`` is the
+durable wrapper that hydrates this store from the
+``working_memory_items`` table and writes every change back), it
+does not decide
 what deserves attention (the caller passes the weight), and it
 does not write to the ledger or the durable document itself —
 promotion goes through the fact store, and the nightly rebuild
@@ -417,3 +420,28 @@ class WorkingMemory:
 
     def __len__(self) -> int:
         return len(self._items)
+
+    @classmethod
+    def restore(cls, user_id: str, items: list[dict[str, Any]], **kwargs: Any) -> WorkingMemory:
+        """Rebuild a store from persisted item dicts (durable wrapper seam).
+
+        Each dict carries ``key``, ``content``, ``attention``,
+        ``rehearsals``, ``created_at`` and ``last_touched_at`` (the
+        shape :meth:`WorkingItem.as_dict` returns, minus retention).
+        Decay is not applied here: a restored item that already
+        decayed past the threshold is swept on the first read, the
+        same as if the process had never restarted.
+        """
+        store = cls(user_id, **kwargs)
+        for raw in items or []:
+            item = WorkingItem(
+                key=str(raw["key"]),
+                content=str(raw["content"]),
+                attention=_validate_attention(raw.get("attention", 0.5)),
+                rehearsals=int(raw.get("rehearsals") or 0),
+                created_at=raw["created_at"],
+                last_touched_at=raw["last_touched_at"],
+                promoted=bool(raw.get("promoted")),
+            )
+            store._items[item.key] = item
+        return store

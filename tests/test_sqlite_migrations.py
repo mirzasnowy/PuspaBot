@@ -38,10 +38,10 @@ KEY_TABLES = {"users", "agents", "agent_meta", "events", "sessions", "vault"}
 def test_all_sqlite_migrations_apply(tmp_path):
     db_path = str(tmp_path / "migrations.db")
     applied = apply_migrations(db_path)
-    assert len(applied) == len(list_migrations(MIGRATIONS_DIR_SQLITE)) == 50
+    assert len(applied) == len(list_migrations(MIGRATIONS_DIR_SQLITE)) == 51
     assert apply_migrations(db_path) == []
     status = migration_status(db_path)
-    assert len(status) == 50
+    assert len(status) == 51
     assert all(row["applied"] for row in status)
     with _db_connect(db_path) as conn:
         tables = {
@@ -57,10 +57,10 @@ def test_all_sqlite_migrations_apply(tmp_path):
 def test_rollback_and_reapply_last_migration(tmp_path):
     db_path = str(tmp_path / "rollback.db")
     apply_migrations(db_path)
-    rolled_back = rollback_migrations(db_path, target="0049")
-    assert rolled_back == ["0050"]
-    assert "0050" in {row["version"] for row in migration_status(db_path) if not row["applied"]}
-    assert apply_migrations(db_path) == ["0050"]
+    rolled_back = rollback_migrations(db_path, target="0050")
+    assert rolled_back == ["0051"]
+    assert "0051" in {row["version"] for row in migration_status(db_path) if not row["applied"]}
+    assert apply_migrations(db_path) == ["0051"]
 
 
 # --- drift: SQLite set vs Postgres set (pure text parse) --------------------
