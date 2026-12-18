@@ -16,6 +16,7 @@ inventing a total.
 
 from __future__ import annotations
 
+import base64
 import html as _html
 import json
 import os
@@ -512,6 +513,59 @@ def fetch_brave(source: str):
     return run
 
 
+def parse_bing(source: str, page: str, query: str) -> list[dict]:
+    """Offers from Bing snippets; result links are ck/a redirects
+    whose ``u`` param is base64 (``a1`` prefix) of the real URL."""
+    def decode(match):
+        href = _html.unescape(match.group(1))
+        u = urllib.parse.parse_qs(urllib.parse.urlparse(href).query).get("u", [""])[0]
+        if u.startswith("a1"):
+            try:
+                real = base64.urlsafe_b64decode(u[2:] + "==").decode("utf-8", "replace")
+            except Exception:
+                return match.group(0)
+            if real.startswith("https://"):
+                return 'href="' + real.replace('"', "%22") + '"'
+        return match.group(0)
+
+    page = re.sub(r'href="(https://www\.bing\.com/ck/a\?[^"]+)"', decode, page)
+    offers = parse_brave(source, page, query)
+    for offer in offers:
+        offer["note"] = (
+            "Harga dari hasil pencarian Bing; buka link untuk harga terakhir. "
+            "Ongkir belum diketahui."
+        )
+    return offers
+
+
+_BING_CACHE: dict[str, str] = {}
+_BING_LOCK = Lock()
+
+
+def _bing_page(query: str) -> str:
+    with _BING_LOCK:
+        if query not in _BING_CACHE:
+            pages = []
+            for q in (f"{query} tokopedia", f"{query} harga shopee blibli lazada"):
+                url = "https://www.bing.com/search?" + urllib.parse.urlencode({"q": q})
+                try:
+                    pages.append(_get_text(url, timeout=15))
+                except Exception:
+                    if not pages:
+                        raise
+            _BING_CACHE[query] = "\n".join(pages)
+            if len(_BING_CACHE) > 8:
+                _BING_CACHE.pop(next(iter(_BING_CACHE)))
+        return _BING_CACHE[query]
+
+
+def fetch_bing(source: str):
+    def run(query: str) -> list[dict]:
+        return parse_bing(source, _bing_page(query), query)
+
+    return run
+
+
 def _chain(*fetchers):
     def run(query: str) -> list[dict]:
         errors = []
@@ -529,11 +583,11 @@ def _chain(*fetchers):
 
 
 _DIRECT = {
-    "Tokopedia": _chain(fetch_tokopedia, fetch_brave("Tokopedia")),
-    "Shopee": _chain(fetch_shopee, fetch_shopee_page, fetch_brave("Shopee")),
-    "Blibli": _chain(fetch_blibli, fetch_blibli_page, fetch_brave("Blibli")),
-    "Lazada": _chain(fetch_lazada, fetch_brave("Lazada")),
-    "Bukalapak": _chain(fetch_bukalapak, fetch_brave("Bukalapak")),
+    "Tokopedia": _chain(fetch_tokopedia, fetch_brave("Tokopedia"), fetch_bing("Tokopedia")),
+    "Shopee": _chain(fetch_shopee, fetch_shopee_page, fetch_brave("Shopee"), fetch_bing("Shopee")),
+    "Blibli": _chain(fetch_blibli, fetch_blibli_page, fetch_brave("Blibli"), fetch_bing("Blibli")),
+    "Lazada": _chain(fetch_lazada, fetch_brave("Lazada"), fetch_bing("Lazada")),
+    "Bukalapak": _chain(fetch_bukalapak, fetch_brave("Bukalapak"), fetch_bing("Bukalapak")),
 }
 _SOURCES = ["Tokopedia", "Shopee", "Blibli", "Lazada", "Bukalapak"]
 

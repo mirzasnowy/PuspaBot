@@ -144,3 +144,20 @@ def test_parse_brave_blibli_and_tokopedia():
     assert blibli[0]["total_rp"] is None
     tokopedia = parse_brave("Tokopedia", page, "Sony WF-1000XM5")
     assert tokopedia[0]["price_rp"] == 2799000
+
+
+def test_parse_bing_redirect_link():
+    import base64
+
+    from puspa.connectors.prices import parse_bing
+
+    real = "https://www.tokopedia.com/toko/sony-wf-1000xm5"
+    u = "a1" + base64.urlsafe_b64encode(real.encode()).decode().rstrip("=")
+    page = (
+        f'<a href="https://www.bing.com/ck/a?!&amp;&amp;u={u}&amp;ntb=1">'
+        "Jual Sony WF-1000XM5</a><p>Sony WF-1000XM5 Rp2.969.000 di Tokopedia</p>"
+    )
+    offers = parse_bing("Tokopedia", page, "Sony WF-1000XM5")
+    assert offers[0]["price_rp"] == 2969000
+    assert offers[0]["url"] == real
+    assert offers[0]["total_rp"] is None
