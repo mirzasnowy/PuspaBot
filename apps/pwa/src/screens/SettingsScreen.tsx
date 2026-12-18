@@ -37,12 +37,13 @@ import { AutonomyDialPanel } from "../components/AutonomyDialPanel";
 import { ComputerPanel } from "../components/ComputerPanel";
 import { ProviderLoginPanel } from "../components/ProviderLoginPanel";
 import { AgentPhotoPicker } from "../components/AgentPhotoPicker";
+import { ByokPanel } from "../components/ByokPanel";
+import { AuditPanel } from "../components/AuditPanel";
 import {
   DEFAULT_LOCAL_BASE_URL,
   DEFAULT_LOCAL_MODEL,
   MODEL_SOURCES,
   defaultModelSettings,
-  describeSource,
   validateBaseUrl,
   withDefaults,
 } from "../state/modelSettings";
@@ -67,7 +68,9 @@ import {
   defaultCapabilityRouting,
   describeCapability,
 } from "../state/capabilityRouting";
-import { LANGUAGE_OPTIONS, loadCatalog, useLanguage } from "../state/language";
+import { LANGUAGE_OPTIONS, loadCatalog, rememberLocale, translate, useLanguage } from "../state/language";
+import type { PuspaBootstrap } from "../api/bootstrap";
+import { useDeploymentGate } from "../state/useDeploymentGate";
 
 /** Base64url -> Uint8Array for the VAPID applicationServerKey. */
 function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
@@ -82,18 +85,24 @@ function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
 function formatQuotaReset(seconds: number): string {
   if (seconds >= 3600) {
     const hours = Math.round(seconds / 3600);
-    return `${hours} jam`;
+    return translate("ui.common.hours", "{count} jam", { count: hours });
   }
   const minutes = Math.max(1, Math.round(seconds / 60));
-  return `${minutes} menit`;
+  return translate("ui.common.minutes", "{count} menit", { count: minutes });
 }
 
-export function SettingsScreen() {
-  const { t } = useLanguage();
+export function SettingsScreen({ bootstrap }: { bootstrap?: PuspaBootstrap } = {}) {
+  const { t, locale } = useLanguage();
+  // Deny-by-default: form key (BYOK/model-source/routing/voice/
+  // provider-login/computer) hanya mount di Private Instance
+  // eksplisit. Showcase/hosted/unknown = tidak mount sama sekali,
+  // termasuk render pertama (gate dari bootstrap, bukan fetch).
+  const gate = useDeploymentGate(bootstrap);
+  const privateGate = gate === "private";
   const [pushStatus, setPushStatus] = useState("");
   const [pushBusy, setPushBusy] = useState(false);
-  const [language, setLanguage] = useState("id");
-  const [languageLoaded, setLanguageLoaded] = useState(false);
+  const [, setLanguage] = useState("id");
+  const [, setLanguageLoaded] = useState(false);
   const [languageStatus, setLanguageStatus] = useState("");
   const [languageBusy, setLanguageBusy] = useState(false);
   const [modelSettings, setModelSettings] = useState<ModelSettings>(defaultModelSettings());
@@ -136,7 +145,7 @@ export function SettingsScreen() {
       setProvidersLoaded(true);
       setProvidersError(null);
     } catch (err) {
-      setProvidersError(err instanceof Error ? err.message : "error tak dikenal");
+      setProvidersError(err instanceof Error ? err.message : t("ui.common.unknown_error", "Ada yang salah. Coba lagi."));
     }
   }
 
@@ -158,6 +167,11 @@ export function SettingsScreen() {
             ),
           );
       });
+    if (!privateGate) {
+      return () => {
+        cancelled = true;
+      };
+    }
     getModelSettings()
       .then((settings) => {
         if (!cancelled) {
@@ -166,7 +180,7 @@ export function SettingsScreen() {
         }
       })
       .catch(() => {
-        if (!cancelled) setModelStatus("Pilihan model belum bisa dimuat; default hosted dipakai.");
+        if (!cancelled) setModelStatus(t("ui.settings.load_model_failed", "Pilihan AI belum bisa dimuat."));
       });
     getVoiceSettings()
       .then((settings) => {
@@ -177,7 +191,7 @@ export function SettingsScreen() {
       })
       .catch(() => {
         if (!cancelled)
-          setVoiceStatus("Pilihan suara belum bisa dimuat; default Edge TTS dipakai.");
+          setVoiceStatus(t("ui.settings.load_voice_failed", "Pilihan suara belum bisa dimuat."));
       });
     getTelemetrySettings()
       .then((settings) => {
@@ -188,7 +202,7 @@ export function SettingsScreen() {
       })
       .catch(() => {
         if (!cancelled)
-          setTelemetryStatus("Pilihan telemetri belum bisa dimuat; default mati dipakai.");
+          setTelemetryStatus(t("ui.settings.load_stats_failed", "Pilihan statistik belum bisa dimuat."));
       });
     getCapabilityRouting()
       .then((table) => {
@@ -211,16 +225,18 @@ export function SettingsScreen() {
       })
       .catch(() => {
         if (!cancelled)
-          setRoutingStatus("Tabel routing belum bisa dimuat; default tiap kemampuan dipakai.");
+          setRoutingStatus(t("ui.settings.load_routing_failed", "Pilihan AI per tugas belum bisa dimuat."));
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [privateGate]);
 
   useEffect(() => {
-    void loadProviders();
-  }, []);
+    if (privateGate) void loadProviders();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [privateGate]);
 
   // V2-40: quota bars next to the model choice. Loaded whenever
   // the BYOK provider changes (and after a key is saved or
@@ -233,12 +249,12 @@ export function SettingsScreen() {
       setPoolQuota(data);
       setPoolQuotaLoaded(true);
     } catch (err) {
-      setPoolQuotaError(err instanceof Error ? err.message : "error tak dikenal");
+      setPoolQuotaError(err instanceof Error ? err.message : t("ui.common.unknown_error", "Ada yang salah. Coba lagi."));
     }
   }
 
   useEffect(() => {
-    if (modelSettings.source !== "byok") {
+    if (!privateGate || modelSettings.source !== "byok") {
       setPoolQuota(null);
       setPoolQuotaLoaded(false);
       return;
@@ -246,7 +262,7 @@ export function SettingsScreen() {
     const provider = modelSettings.provider?.trim().toLowerCase() || "openrouter";
     void loadPoolQuota(provider);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modelSettings.source, modelSettings.provider, modelSettings.has_byok_key]);
+  }, [privateGate, modelSettings.source, modelSettings.provider, modelSettings.has_byok_key]);
 
   async function saveLanguageChoice(next: string) {
     setLanguageBusy(true);
@@ -258,10 +274,13 @@ export function SettingsScreen() {
       // flip to the new language without a page reload.
       await loadCatalog(saved.locale);
       setLanguageStatus(t("ui.settings.language.saved", "Bahasa tersimpan."));
-    } catch (err) {
-      setLanguageStatus(
-        `Gagal menyimpan bahasa: ${err instanceof Error ? err.message : "error tak dikenal"}`,
-      );
+    } catch {
+      // Tamu showcase tanpa login: simpan lokal + muat katalog,
+      // pilihan tetap berlaku setelah reload.
+      rememberLocale(next);
+      setLanguage(next);
+      await loadCatalog(next);
+      setLanguageStatus(t("ui.settings.language.saved", "Bahasa tersimpan."));
     } finally {
       setLanguageBusy(false);
     }
@@ -284,12 +303,15 @@ export function SettingsScreen() {
         base_url: draft.base_url,
         model: draft.model,
         provider: draft.provider,
+        api_format: draft.api_format,
+        auth_header: draft.auth_header,
+        auth_scheme: draft.auth_scheme,
       });
       setModelSettings(saved);
-      setModelStatus("Pilihan model tersimpan.");
+      setModelStatus(t("ui.settings.saved_model", "Pilihan AI tersimpan."));
     } catch (err) {
       setModelStatus(
-        `Gagal menyimpan pilihan model: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.settings.save_failed2", "Gagal menyimpan. Coba lagi."),
       );
     } finally {
       setModelBusy(false);
@@ -302,16 +324,20 @@ export function SettingsScreen() {
     try {
       const provider = modelSettings.provider?.trim().toLowerCase() || "openrouter";
       if (!byokKey.trim()) {
-        setModelStatus("Kunci BYOK tidak boleh kosong.");
+        setModelStatus(t("ui.settings.key_empty", "Isi kunci dulu."));
         return;
       }
-      await saveByokKey(provider, byokKey.trim());
+      const savedKey = await saveByokKey(provider, byokKey.trim());
       setByokKey("");
       setModelSettings({ ...modelSettings, provider, has_byok_key: true });
-      setModelStatus(`Kunci ${provider} tersimpan di vault.`);
+      setModelStatus(
+        savedKey.session_only === true || savedKey.persistent === false
+          ? t("ui.ai.key_session_only", "Kunci hanya dipakai sesi ini dan tidak ditampilkan lagi.")
+          : t("ui.ai.key_saved", "Kunci tersimpan aman."),
+      );
     } catch (err) {
       setModelStatus(
-        `Gagal menyimpan kunci: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.settings.save_failed2", "Gagal menyimpan. Coba lagi."),
       );
     } finally {
       setByokBusy(false);
@@ -325,10 +351,10 @@ export function SettingsScreen() {
       const provider = modelSettings.provider?.trim().toLowerCase() || "openrouter";
       await deleteByokKey(provider);
       setModelSettings({ ...modelSettings, has_byok_key: false });
-      setModelStatus(`Kunci ${provider} dihapus dari vault.`);
+      setModelStatus(t("ui.settings.key_removed", "Kunci dihapus."));
     } catch (err) {
       setModelStatus(
-        `Gagal menghapus kunci: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.settings.save_failed2", "Gagal menyimpan. Coba lagi."),
       );
     } finally {
       setByokBusy(false);
@@ -365,10 +391,10 @@ export function SettingsScreen() {
         tts_region: draft.tts_region,
       });
       setVoiceSettings(saved);
-      setVoiceStatus("Pilihan suara tersimpan.");
+      setVoiceStatus(t("ui.settings.saved_voice", "Pilihan suara tersimpan."));
     } catch (err) {
       setVoiceStatus(
-        `Gagal menyimpan pilihan suara: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.settings.save_failed2", "Gagal menyimpan. Coba lagi."),
       );
     } finally {
       setVoiceBusy(false);
@@ -392,7 +418,7 @@ export function SettingsScreen() {
   async function saveRoutingChoice(capability: CapabilityName) {
     const draft = routing.capabilities[capability];
     if (!draft.provider) {
-      setRoutingStatus(`Pilih dulu provider untuk ${capability}.`);
+      setRoutingStatus(t("ui.settings.pick_service", "Pilih layanan dulu."));
       return;
     }
     if (draft.base_url) {
@@ -414,10 +440,10 @@ export function SettingsScreen() {
         ...current,
         capabilities: { ...current.capabilities, [capability]: saved },
       }));
-      setRoutingStatus(`Routing ${capability} tersimpan: ${saved.provider}.`);
+      setRoutingStatus(t("ui.settings.saved_choice", "Tersimpan: {value}.", { value: saved.provider ?? "" }));
     } catch (err) {
       setRoutingStatus(
-        `Gagal menyimpan routing ${capability}: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.settings.save_failed2", "Gagal menyimpan. Coba lagi."),
       );
     } finally {
       setRoutingBusy(null);
@@ -433,10 +459,10 @@ export function SettingsScreen() {
         ...current,
         capabilities: { ...current.capabilities, [capability]: reset },
       }));
-      setRoutingStatus(`Routing ${capability} kembali ke default.`);
+      setRoutingStatus(t("ui.settings.reset_done", "Kembali ke bawaan."));
     } catch (err) {
       setRoutingStatus(
-        `Gagal mereset routing ${capability}: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.settings.save_failed2", "Gagal menyimpan. Coba lagi."),
       );
     } finally {
       setRoutingBusy(null);
@@ -449,7 +475,7 @@ export function SettingsScreen() {
     try {
       const provider = routingKeyProvider.trim().toLowerCase();
       if (!routingKey.trim()) {
-        setRoutingStatus("Kunci routing tidak boleh kosong.");
+        setRoutingStatus(t("ui.settings.key_empty", "Isi kunci dulu."));
         return;
       }
       await saveRoutingKey(provider, routingKey.trim());
@@ -463,10 +489,10 @@ export function SettingsScreen() {
           ]),
         ) as Record<CapabilityName, CapabilityRoute>,
       }));
-      setRoutingStatus(`Kunci ${provider} tersimpan di vault.`);
+      setRoutingStatus(t("ui.ai.key_saved", "Kunci tersimpan aman."));
     } catch (err) {
       setRoutingStatus(
-        `Gagal menyimpan kunci: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.settings.save_failed2", "Gagal menyimpan. Coba lagi."),
       );
     } finally {
       setRoutingKeyBusy(false);
@@ -488,10 +514,10 @@ export function SettingsScreen() {
           ]),
         ) as Record<CapabilityName, CapabilityRoute>,
       }));
-      setRoutingStatus(`Kunci ${provider} dihapus dari vault.`);
+      setRoutingStatus(t("ui.settings.key_removed", "Kunci dihapus."));
     } catch (err) {
       setRoutingStatus(
-        `Gagal menghapus kunci: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.settings.save_failed2", "Gagal menyimpan. Coba lagi."),
       );
     } finally {
       setRoutingKeyBusy(false);
@@ -504,7 +530,7 @@ export function SettingsScreen() {
     try {
       const provider = voiceKeyProvider(voiceKeyKind);
       if (!voiceKey.trim()) {
-        setVoiceStatus("Kunci suara tidak boleh kosong.");
+        setVoiceStatus(t("ui.settings.key_empty", "Isi kunci dulu."));
         return;
       }
       await saveVoiceKey(voiceKeyKind, provider, voiceKey.trim());
@@ -514,10 +540,10 @@ export function SettingsScreen() {
         has_asr_key: voiceKeyKind === "asr" ? true : voiceSettings.has_asr_key,
         has_tts_key: voiceKeyKind === "tts" ? true : voiceSettings.has_tts_key,
       });
-      setVoiceStatus(`Kunci suara ${provider} tersimpan di vault.`);
+      setVoiceStatus(t("ui.ai.key_saved", "Kunci tersimpan aman."));
     } catch (err) {
       setVoiceStatus(
-        `Gagal menyimpan kunci suara: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.settings.save_failed2", "Gagal menyimpan. Coba lagi."),
       );
     } finally {
       setVoiceKeyBusy(false);
@@ -535,10 +561,10 @@ export function SettingsScreen() {
         has_asr_key: voiceKeyKind === "asr" ? false : voiceSettings.has_asr_key,
         has_tts_key: voiceKeyKind === "tts" ? false : voiceSettings.has_tts_key,
       });
-      setVoiceStatus(`Kunci suara ${provider} dihapus dari vault.`);
+      setVoiceStatus(t("ui.settings.voice_key_removed", "Kunci suara dihapus."));
     } catch (err) {
       setVoiceStatus(
-        `Gagal menghapus kunci suara: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.settings.save_failed2", "Gagal menyimpan. Coba lagi."),
       );
     } finally {
       setVoiceKeyBusy(false);
@@ -551,10 +577,10 @@ export function SettingsScreen() {
     try {
       const saved = await saveTelemetrySettings({ enabled: telemetrySettings.enabled });
       setTelemetrySettings(withTelemetryDefaults(saved));
-      setTelemetryStatus("Pilihan telemetri tersimpan.");
+      setTelemetryStatus(t("ui.settings.saved_stats", "Pilihan statistik tersimpan."));
     } catch (err) {
       setTelemetryStatus(
-        `Gagal menyimpan pilihan telemetri: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.settings.save_failed2", "Gagal menyimpan. Coba lagi."),
       );
     } finally {
       setTelemetryBusy(false);
@@ -566,24 +592,18 @@ export function SettingsScreen() {
     setPushStatus("");
     try {
       if (!("Notification" in window) || !("serviceWorker" in navigator)) {
-        setPushStatus(
-          "Peringatan: notifikasi tidak bisa menjangkau kamu di perangkat ini.",
-        );
+setPushStatus(t("ui.settings.notif_blocked", "Notifikasi belum bisa dipakai di perangkat ini."));
         return;
       }
       const permission = await Notification.requestPermission();
       if (permission !== "granted") {
-        setPushStatus(
-          "Peringatan: izin notifikasi tidak diberikan; pengingat hanya tampil di aplikasi.",
-        );
+setPushStatus(t("ui.settings.notif_denied", "Izin notifikasi tidak diberikan."));
         return;
       }
       const registration = await navigator.serviceWorker.ready;
       const vapidKey = import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined;
       if (!vapidKey) {
-        setPushStatus(
-          "Notifikasi diizinkan di perangkat ini, tapi kunci VAPID belum dikonfigurasi di server (VITE_VAPID_PUBLIC_KEY kosong), jadi langganan push belum disimpan.",
-        );
+setPushStatus(t("ui.settings.notif_unconfigured", "Notifikasi belum tersedia di sini."));
         return;
       }
       const subscription = await registration.pushManager.subscribe({
@@ -598,10 +618,10 @@ export function SettingsScreen() {
           auth: payload.keys?.auth ?? "",
         },
       });
-      setPushStatus("Notifikasi diizinkan dan langganan push tersimpan di server.");
+      setPushStatus(t("ui.settings.notif_saved", "Notifikasi menyala."));
     } catch (err) {
       setPushStatus(
-        `Gagal mengaktifkan notifikasi: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.settings.save_failed2", "Gagal menyimpan. Coba lagi."),
       );
     } finally {
       setPushBusy(false);
@@ -610,19 +630,63 @@ export function SettingsScreen() {
 
   return (
     <div>
-      <h1>Pengaturan</h1>
+      <h1>{t("ui.settings.title", "Pengaturan")}</h1>
+      <ByokPanel gate={gate} />
       <div className="card">
-        <strong>Foto agen</strong>
-        <p>Ganti foto profil agen. Tanpa foto kustom, logo Puspa dipakai.</p>
-        <AgentPhotoPicker />
+        <strong>{t("ui.settings.language.title", "Bahasa")}</strong>
+        <p>
+          {t(
+            "ui.settings.language.description",
+            "Bahasa tampilan Puspa.",
+          )}
+        </p>
+        <select
+          id="language-select"
+          aria-label={t("ui.settings.language.title", "Bahasa")}
+          value={locale}
+          disabled={languageBusy}
+          onChange={(event) => void saveLanguageChoice(event.target.value)}
+        >
+          {LANGUAGE_OPTIONS.map((option) => (
+            <option key={option.code} value={option.code}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        {languageStatus ? (
+          <p role="status" className="muted">
+            {languageStatus}
+          </p>
+        ) : null}
       </div>
       <div className="card">
-        <strong>Batas belanja</strong>
-        <p>Default Rp0 tanpa persetujuan. Agen tidak bisa menaikkannya sendiri.</p>
+        <button
+          type="button"
+          className="button-secondary"
+          onClick={() => {
+            void fetch("/api/logout", { method: "POST" }).then(() => {
+              window.location.href = "/masuk";
+            });
+          }}
+        >
+          {t("ui.settings.sign_out", "Keluar")}
+        </button>
       </div>
+      <AuditPanel gate={gate} />
+      {privateGate ? (
+        <div className="card">
+          <strong>{t("ui.settings.photo_title", "Foto Puspa")}</strong>
+          <p>{t("ui.settings.photo_note2", "Ganti foto Puspa. Tanpa foto, logo dipakai.")}</p>
+          <AgentPhotoPicker />
+        </div>
+      ) : null}
+      <details className="card">
+        <summary><strong>{t("ui.settings.advanced2", "Lihat detail")}</strong></summary>
+      {privateGate ? (
+        <>
       <div className="card">
-        <strong>Model</strong>
-        <p>Pilih model yang dipakai Puspa. Default hosted tidak perlu pengaturan apa pun.</p>
+        <strong>{t("ui.settings.model_title", "AI")}</strong>
+        <p>{t("ui.settings.model_note2", "Pilih AI yang dipakai Puspa.")}</p>
         {MODEL_SOURCES.map((source) => (
           <label key={source} style={{ display: "block", marginBottom: "0.5rem" }}>
             <input
@@ -632,14 +696,14 @@ export function SettingsScreen() {
               checked={modelSettings.source === source}
               onChange={() => setModelSettings({ ...modelSettings, source })}
             />{" "}
-            {source === "hosted" ? "Hosted (default)" : source === "byok" ? "Kunci sendiri (BYOK)" : "Model lokal (Ollama)"}
-            <span className="muted"> — {describeSource(source)}</span>
+            {source === "hosted" ? t("ui.settings.source_default", "Bawaan Puspa") : source === "byok" ? t("ui.settings.source_own", "Kunci AI sendiri") : t("ui.settings.source_local", "AI di komputer ini")}
+            
           </label>
         ))}
         {modelSettings.source === "byok" ? (
           <div>
             <label>
-              Provider{" "}
+              {t("ui.settings.service", "Layanan AI")}{" "}
               <input
                 type="text"
                 value={modelSettings.provider ?? ""}
@@ -650,18 +714,18 @@ export function SettingsScreen() {
               />
             </label>
             <label>
-              Model (opsional){" "}
+              {t("ui.settings.model_optional", "Model (opsional)")}{" "}
               <input
                 type="text"
                 value={modelSettings.model ?? ""}
-                placeholder="nama model, kosongkan untuk default"
+                placeholder={t("ui.settings.model_placeholder", "Kosongkan untuk bawaan")}
                 onChange={(event) =>
                   setModelSettings({ ...modelSettings, model: event.target.value })
                 }
               />
             </label>
             <label>
-              Base URL (opsional){" "}
+              {t("ui.settings.address_optional", "Alamat layanan (opsional)")}{" "}
               <input
                 type="text"
                 value={modelSettings.base_url ?? ""}
@@ -671,60 +735,108 @@ export function SettingsScreen() {
                 }
               />
             </label>
+            <label>
+              {t("ui.settings.model.api_format", "Format API")}{" "}
+              <select
+                value={modelSettings.api_format ?? "openai_chat"}
+                onChange={(event) =>
+                  setModelSettings({
+                    ...modelSettings,
+                    api_format: event.target.value as ModelSettings["api_format"],
+                  })
+                }
+              >
+                <option value="openai_chat">OpenAI Chat</option>
+                <option value="anthropic_messages">Anthropic Messages</option>
+                <option value="gemini_native">Gemini</option>
+                <option value="openai_responses">OpenAI Responses</option>
+              </select>
+            </label>
             <p className="muted">
-              {modelSettings.has_byok_key
-                ? "Kunci BYOK sudah tersimpan di vault."
-                : "Belum ada kunci BYOK tersimpan di vault."}
+              {t("ui.settings.model.api_format_note", "Pilih format yang dipakai layanan modelmu.")}
             </p>
             <label>
-              Kunci API{" "}
+              {t("ui.settings.model.auth_header", "Nama header kunci (opsional)")}{" "}
+              <input
+                type="text"
+                value={modelSettings.auth_header ?? ""}
+                placeholder="Authorization / x-api-key / x-goog-api-key"
+                onChange={(event) =>
+                  setModelSettings({ ...modelSettings, auth_header: event.target.value })
+                }
+              />
+            </label>
+            <label>
+              {t("ui.settings.model.auth_scheme", "Cara kirim kunci")}{" "}
+              <select
+                value={modelSettings.auth_scheme ?? ""}
+                onChange={(event) =>
+                  setModelSettings({
+                    ...modelSettings,
+                    auth_scheme: (event.target.value || null) as ModelSettings["auth_scheme"],
+                  })
+                }
+              >
+                <option value="">Auto</option>
+                <option value="bearer">{t("ui.settings.model.auth_bearer", "Bearer")}</option>
+                <option value="raw">{t("ui.settings.model.auth_raw", "Kunci langsung")}</option>
+                <option value="none">{t("ui.settings.model.auth_none", "Tanpa kunci")}</option>
+              </select>
+            </label>
+            <p className="muted">
+              {modelSettings.has_byok_key
+                ? t("ui.settings.key_saved2", "Kunci tersimpan aman.")
+                : t("ui.settings.key_none2", "Belum ada kunci.")}
+            </p>
+            <label>
+              {t("ui.ai.key_label", "Kunci AI")}{" "}
               <input
                 type="password"
                 value={byokKey}
                 autoComplete="off"
-                placeholder="tempel kunci, lalu simpan"
+                placeholder={t("ui.settings.key_paste", "Tempel kunci, lalu simpan")}
                 onChange={(event) => setByokKey(event.target.value)}
               />
             </label>
             <button type="button" onClick={saveKey} disabled={byokBusy}>
-              {byokBusy ? "Menyimpan…" : "Simpan kunci ke vault"}
+              {byokBusy ? t("ui.common.saving", "Menyimpan…") : t("ui.settings.save_key", "Simpan kunci")}
             </button>{" "}
             {modelSettings.has_byok_key ? (
               <button type="button" onClick={removeKey} disabled={byokBusy}>
-                Hapus kunci
+                {t("ui.ai.key_remove", "Hapus kunci")}
               </button>
             ) : null}
             {/* V2-40: quota bars next to the model choice (gsb /ui pattern). */}
             {poolQuota !== null && poolQuota.accounts.length > 0 ? (
               <div style={{ marginTop: "0.5rem" }}>
-                <strong>Kuota akun ({poolQuota.strategy})</strong>
+                <strong>{t("ui.settings.quota", "Kuota akun")}</strong>
                 {poolQuota.accounts.map((account) => (
                   <div key={account.account_id} style={{ marginTop: "0.5rem" }}>
                     <span>{account.label}</span>{" "}
                     <span className="muted">
                       {account.available
-                        ? "siap dipakai"
-                        : `tidak tersedia (${account.skip_reason ?? "?"})`}
+                        ? t("ui.settings.ready", "siap dipakai")
+                        : t("ui.settings.not_ready", "belum bisa dipakai")}
                     </span>
                     {account.windows.map((window) => (
                       <div key={window.window}>
-                        <span className="muted">{window.window === "5h" ? "5 jam" : "7 hari"}: </span>
+                        <span className="muted">{window.window === "5h" ? t("ui.settings.hours5", "5 jam") : t("ui.settings.days7", "7 hari")}: </span>
                         {window.used_fraction === null || window.used_fraction === undefined ? (
-                          <span className="muted">belum terlacak (limit belum didaftarkan)</span>
+                          <span className="muted">{t("ui.settings.not_tracked", "belum terlacak")}</span>
                         ) : (
                           <>
                             <span className="quota-bar">
                               <span style={{ width: `${Math.round(window.used_fraction * 100)}%` }} />
                             </span>{" "}
                             <span className="muted">
-                              {Math.round(window.used_fraction * 100)}% terpakai
+                              {t("ui.settings.used", "{pct}% terpakai", { pct: Math.round(window.used_fraction * 100) })}
                               {window.tokens_remaining !== null &&
                               window.tokens_remaining !== undefined
-                                ? `, sisa ${window.tokens_remaining} token`
+                                ? `, ${t("ui.settings.left_tokens", "sisa {count}", { count: window.tokens_remaining })}`
                                 : ""}
                               {window.reset_in_seconds !== null &&
                               window.reset_in_seconds !== undefined
-                                ? `, reset dalam ${formatQuotaReset(window.reset_in_seconds)}`
+                                ? `, ${t("ui.settings.reset_in", "pulih dalam {time}", { time: formatQuotaReset(window.reset_in_seconds) })}`
                                 : ""}
                             </span>
                           </>
@@ -736,17 +848,17 @@ export function SettingsScreen() {
               </div>
             ) : null}
             {poolQuotaLoaded && poolQuota !== null && poolQuota.accounts.length === 0 ? (
-              <p className="muted">Belum ada akun di pool untuk provider ini.</p>
+              <p className="muted">{t("ui.settings.no_quota", "Belum ada kuota untuk layanan ini.")}</p>
             ) : null}
             {poolQuotaError ? (
-              <p className="muted">Kuota belum bisa dimuat: {poolQuotaError}</p>
+              <p className="muted">{t("ui.settings.quota_failed", "Kuota belum bisa dimuat.")}</p>
             ) : null}
           </div>
         ) : null}
         {modelSettings.source === "local" ? (
           <div>
             <label>
-              Base URL{" "}
+              {t("ui.ai.address", "Alamat layanan")}{" "}
               <input
                 type="text"
                 value={modelSettings.base_url ?? ""}
@@ -757,7 +869,7 @@ export function SettingsScreen() {
               />
             </label>
             <label>
-              Model{" "}
+              {t("ui.ai.model", "Model AI")}{" "}
               <input
                 type="text"
                 value={modelSettings.model ?? ""}
@@ -767,24 +879,17 @@ export function SettingsScreen() {
                 }
               />
             </label>
-            <p className="muted">
-              Model lokal butuh hardware beneran; untuk kebanyakan pengguna, BYOK adalah jalur
-              yang realistis, lokal buat yang punya GPU atau sabar dengan CPU.
-            </p>
+<p className="muted">{t("ui.settings.local_note", "AI di komputer ini butuh komputer kuat.")}</p>
           </div>
         ) : null}
         <button type="button" onClick={saveModelChoice} disabled={modelBusy || !modelLoaded}>
-          {modelBusy ? "Menyimpan…" : "Simpan pilihan model"}
+          {modelBusy ? t("ui.common.saving", "Menyimpan…") : t("ui.settings.save_model", "Simpan pilihan AI")}
         </button>
         {modelStatus ? <p className="muted">{modelStatus}</p> : null}
       </div>
       <div className="card">
-        <strong>Routing per kemampuan</strong>
-        <p>
-          Tiap kemampuan bisa memakai provider berbeda: chat, vision, gambar, suara, dan
-          embeddings. Satu klik menyimpan satu kemampuan; kemampuan lain tidak ikut berubah.
-          Provider yang tidak bisa melayani suatu kemampuan ditolak dengan pesan yang jelas.
-        </p>
+        <strong>{t("ui.settings.per_task_title", "AI per tugas")}</strong>
+<p>{t("ui.settings.per_task_note", "Pilih AI berbeda untuk tiap tugas.")}</p>
         {CAPABILITIES.map((capability) => {
           const route =
             routing.capabilities[capability] ??
@@ -794,9 +899,9 @@ export function SettingsScreen() {
           return (
             <div key={capability} style={{ marginBottom: "1rem" }}>
               <strong>{capability}</strong>
-              <span className="muted"> — {describeCapability(capability)}</span>
+              <span className="muted"> — {describeCapability(capability, locale)}</span>
               <label>
-                Provider{" "}
+                {t("ui.settings.service", "Layanan AI")}{" "}
                 <select
                   value={route.provider ?? ""}
                   disabled={!routingLoaded}
@@ -806,7 +911,7 @@ export function SettingsScreen() {
                     })
                   }
                 >
-                  <option value="">— belum dipilih —</option>
+                  <option value="">{t("ui.settings.not_chosen", "Belum dipilih")}</option>
                   {options.map((provider) => (
                     <option key={provider} value={provider}>
                       {provider}
@@ -815,15 +920,11 @@ export function SettingsScreen() {
                 </select>
               </label>
               <label>
-                Nama model{" "}
+                {t("ui.settings.model_name", "Nama model")}{" "}
                 <input
                   type="text"
                   value={route.model ?? ""}
-                  placeholder={
-                    route.provider === "hosted"
-                      ? "default router"
-                      : "nama model di provider itu"
-                  }
+placeholder={t("ui.settings.model_placeholder_routing", "Nama model, kosongkan untuk bawaan")}
                   disabled={!routingLoaded}
                   onChange={(event) =>
                     setRoutingDraft(capability, { model: event.target.value })
@@ -831,7 +932,7 @@ export function SettingsScreen() {
                 />
               </label>
               <label>
-                Base URL (opsional){" "}
+                {t("ui.settings.address_optional", "Alamat layanan (opsional)")}{" "}
                 <input
                   type="text"
                   value={route.base_url ?? ""}
@@ -844,16 +945,16 @@ export function SettingsScreen() {
               </label>
               <p className="muted">
                 {route.is_default
-                  ? "Memakai default."
-                  : `Tersimpan: ${route.provider ?? "—"}${route.model ? ` / ${route.model}` : ""}.`}
-                {route.has_key ? " Kunci sudah tersimpan di vault." : ""}
+                  ? t("ui.settings.using_default", "Memakai bawaan.")
+                  : t("ui.settings.saved_choice", "Tersimpan: {value}.", { value: `${route.provider ?? "—"}${route.model ? ` / ${route.model}` : ""}` })}
+                {route.has_key ? ` ${t("ui.settings.key_saved2", "Kunci tersimpan aman.")}` : ""}
               </p>
               <button
                 type="button"
                 onClick={() => void saveRoutingChoice(capability)}
                 disabled={!routingLoaded || routingBusy === capability}
               >
-                {routingBusy === capability ? "Menyimpan…" : `Simpan ${capability}`}
+                {routingBusy === capability ? t("ui.common.saving", "Menyimpan…") : t("ui.settings.save_named", "Simpan {name}", { name: capability })}
               </button>{" "}
               {!route.is_default ? (
                 <button
@@ -861,14 +962,14 @@ export function SettingsScreen() {
                   onClick={() => void resetRoutingChoice(capability)}
                   disabled={routingBusy === capability}
                 >
-                  Reset ke default
+                  {t("ui.settings.reset_default", "Kembali ke bawaan")}
                 </button>
               ) : null}
             </div>
           );
         })}
         <label>
-          Kunci provider untuk routing{" "}
+          {t("ui.settings.key_for_service", "Kunci untuk layanan")}{" "}
           <input
             type="text"
             value={routingKeyProvider}
@@ -877,38 +978,32 @@ export function SettingsScreen() {
           />
         </label>
         <label>
-          Kunci API{" "}
+          {t("ui.ai.key_label", "Kunci AI")}{" "}
           <input
             type="password"
             value={routingKey}
             autoComplete="off"
-            placeholder="tempel kunci routing, lalu simpan"
+            placeholder={t("ui.settings.key_paste", "Tempel kunci, lalu simpan")}
             onChange={(event) => setRoutingKey(event.target.value)}
           />
         </label>
         <button type="button" onClick={() => void saveRoutingKeyChoice()} disabled={routingKeyBusy}>
-          {routingKeyBusy ? "Menyimpan…" : "Simpan kunci ke vault"}
+          {routingKeyBusy ? t("ui.common.saving", "Menyimpan…") : t("ui.settings.save_key", "Simpan kunci")}
         </button>{" "}
         <button
           type="button"
           onClick={() => void removeRoutingKeyChoice()}
           disabled={routingKeyBusy}
         >
-          Hapus kunci
+          {t("ui.ai.key_remove", "Hapus kunci")}
         </button>
-        <p className="muted">
-          Satu kunci per provider dipakai semua kemampuan yang di-routing ke provider itu.
-        </p>
+<p className="muted">{t("ui.settings.key_one_note", "Satu kunci dipakai untuk tugas yang memilih layanan itu.")}</p>
         {routingStatus ? <p className="muted">{routingStatus}</p> : null}
       </div>
       <div className="card">
-        <strong>Suara</strong>
-        <p>
-          Transkripsi pesan suara dan suara balasan. Default: Edge TTS gratis (suara neural
-          Microsoft, termasuk bahasa Indonesia) tanpa kunci apa pun; kalau Edge diblokir, browser
-          yang membacakan.
-        </p>
-        <label htmlFor="voice-asr-provider">Transkripsi (suara ke teks)</label>
+        <strong>{t("ui.settings.voice_title", "Suara")}</strong>
+<p>{t("ui.settings.voice_note", "Pilih suara masuk dan suara Puspa.")}</p>
+        <label htmlFor="voice-asr-provider">{t("ui.settings.voice_in2", "Suara ke teks")}</label>
         <select
           id="voice-asr-provider"
           value={voiceSettings.asr_provider}
@@ -922,16 +1017,16 @@ export function SettingsScreen() {
         >
           {ASR_PROVIDERS.map((provider) => (
             <option key={provider} value={provider}>
-              {provider === "none" ? "Tidak ada (stub)" : "Endpoint speech sendiri (BYOK)"}
+              {provider === "none" ? t("ui.settings.voice_none", "Tidak ada") : t("ui.settings.voice_own", "Layanan suara sendiri")}
             </option>
           ))}
         </select>
         <p id="voice-asr-hint" className="muted">
-          {describeAsrProvider(voiceSettings.asr_provider)}
+          {describeAsrProvider(voiceSettings.asr_provider, locale)}
         </p>
         {voiceSettings.asr_provider === "openai-compatible" ? (
           <div>
-            <label htmlFor="voice-asr-base-url">Base URL endpoint speech</label>
+            <label htmlFor="voice-asr-base-url">{t("ui.settings.voice_address_in", "Alamat layanan suara masuk")}</label>
             <input
               id="voice-asr-base-url"
               type="text"
@@ -941,7 +1036,7 @@ export function SettingsScreen() {
                 setVoiceSettings({ ...voiceSettings, asr_base_url: event.target.value })
               }
             />
-            <label htmlFor="voice-asr-model">Model (opsional)</label>
+            <label htmlFor="voice-asr-model">{t("ui.settings.model_optional", "Model (opsional)")}</label>
             <input
               id="voice-asr-model"
               type="text"
@@ -953,12 +1048,12 @@ export function SettingsScreen() {
             />
             <p className="muted">
               {voiceSettings.has_asr_key
-                ? "Kunci ASR sudah tersimpan di vault."
-                : "Belum ada kunci ASR tersimpan di vault."}
+                ? t("ui.settings.key_saved2", "Kunci tersimpan aman.")
+                : t("ui.settings.key_none2", "Belum ada kunci.")}
             </p>
           </div>
         ) : null}
-        <label htmlFor="voice-tts-provider">Suara balasan (teks ke suara)</label>
+        <label htmlFor="voice-tts-provider">{t("ui.settings.voice_out2", "Teks ke suara")}</label>
         <select
           id="voice-tts-provider"
           value={voiceSettings.tts_provider}
@@ -973,23 +1068,23 @@ export function SettingsScreen() {
           {TTS_PROVIDERS.map((provider) => (
             <option key={provider} value={provider}>
               {provider === "edge"
-                ? "Edge TTS (default, gratis)"
+                ? t("ui.settings.voice_default", "Bawaan, gratis")
                 : provider === "browser"
-                  ? "Suara browser"
+                  ? t("ui.settings.voice_browser", "Suara browser")
                   : provider === "elevenlabs"
-                    ? "ElevenLabs (BYOK)"
+                    ? "ElevenLabs"
                     : provider === "openai-compatible"
-                      ? "Endpoint TTS sendiri (BYOK)"
-                      : "Azure Speech F0 (BYOK)"}
+                      ? t("ui.settings.voice_own", "Layanan suara sendiri")
+                      : "Azure Speech"}
             </option>
           ))}
         </select>
         <p id="voice-tts-hint" className="muted">
-          {describeTtsProvider(voiceSettings.tts_provider)}
+          {describeTtsProvider(voiceSettings.tts_provider, locale)}
         </p>
         {voiceSettings.tts_provider === "edge" ? (
           <div>
-            <label htmlFor="voice-edge-voice">Suara Edge</label>
+            <label htmlFor="voice-edge-voice">{t("ui.settings.voice_choice", "Pilihan suara")}</label>
             <select
               id="voice-edge-voice"
               value={voiceSettings.tts_voice ?? ""}
@@ -999,7 +1094,7 @@ export function SettingsScreen() {
             >
               {EDGE_TTS_VOICES.map((voice) => (
                 <option key={voice.id} value={voice.id}>
-                  {voice.label}
+                  {locale === "en" ? voice.labelEn : voice.label}
                 </option>
               ))}
             </select>
@@ -1007,12 +1102,12 @@ export function SettingsScreen() {
         ) : null}
         {voiceSettings.tts_provider === "elevenlabs" ? (
           <div>
-            <label htmlFor="voice-elevenlabs-id">Voice ID ElevenLabs</label>
+            <label htmlFor="voice-elevenlabs-id">{t("ui.settings.voice_id", "ID suara")}</label>
             <input
               id="voice-elevenlabs-id"
               type="text"
               value={voiceSettings.tts_voice ?? ""}
-              placeholder="id suara ElevenLabs"
+              placeholder={t("ui.settings.voice_id", "ID suara")}
               aria-describedby="voice-elevenlabs-hint"
               onChange={(event) =>
                 setVoiceSettings({ ...voiceSettings, tts_voice: event.target.value })
@@ -1020,14 +1115,14 @@ export function SettingsScreen() {
             />
             <p id="voice-elevenlabs-hint" className="muted">
               {voiceSettings.has_tts_key
-                ? "Kunci ElevenLabs sudah tersimpan di vault."
-                : "Belum ada kunci ElevenLabs tersimpan di vault."}
+                ? t("ui.settings.key_saved2", "Kunci tersimpan aman.")
+                : t("ui.settings.key_none2", "Belum ada kunci.")}
             </p>
           </div>
         ) : null}
         {voiceSettings.tts_provider === "openai-compatible" ? (
           <div>
-            <label htmlFor="voice-tts-base-url">Base URL endpoint TTS</label>
+            <label htmlFor="voice-tts-base-url">{t("ui.settings.voice_address_out", "Alamat layanan suara keluar")}</label>
             <input
               id="voice-tts-base-url"
               type="text"
@@ -1037,7 +1132,7 @@ export function SettingsScreen() {
                 setVoiceSettings({ ...voiceSettings, tts_base_url: event.target.value })
               }
             />
-            <label htmlFor="voice-tts-model">Model (opsional)</label>
+            <label htmlFor="voice-tts-model">{t("ui.settings.model_optional", "Model (opsional)")}</label>
             <input
               id="voice-tts-model"
               type="text"
@@ -1047,7 +1142,7 @@ export function SettingsScreen() {
                 setVoiceSettings({ ...voiceSettings, tts_model: event.target.value })
               }
             />
-            <label htmlFor="voice-tts-voice">Suara (opsional)</label>
+            <label htmlFor="voice-tts-voice">{t("ui.settings.voice_choice", "Pilihan suara")}</label>
             <input
               id="voice-tts-voice"
               type="text"
@@ -1059,14 +1154,14 @@ export function SettingsScreen() {
             />
             <p className="muted">
               {voiceSettings.has_tts_key
-                ? "Kunci TTS sudah tersimpan di vault."
-                : "Belum ada kunci TTS tersimpan di vault."}
+                ? t("ui.settings.key_saved2", "Kunci tersimpan aman.")
+                : t("ui.settings.key_none2", "Belum ada kunci.")}
             </p>
           </div>
         ) : null}
         {voiceSettings.tts_provider === "azure" ? (
           <div>
-            <label htmlFor="voice-azure-region">Region Azure</label>
+            <label htmlFor="voice-azure-region">{t("ui.settings.voice_region", "Wilayah")}</label>
             <input
               id="voice-azure-region"
               type="text"
@@ -1078,20 +1173,20 @@ export function SettingsScreen() {
               }
             />
             <p id="voice-azure-hint" className="muted">
-              Tier F0 gratis selamanya, tapi butuh akun Azure.{" "}
+              {t("ui.settings.voice_region_note", "Butuh akun Azure.")}{" "}
               {voiceSettings.has_tts_key
-                ? "Kunci Azure sudah tersimpan di vault."
-                : "Belum ada kunci Azure tersimpan di vault."}
+                ? t("ui.settings.key_saved2", "Kunci tersimpan aman.")
+                : t("ui.settings.key_none2", "Belum ada kunci.")}
             </p>
           </div>
         ) : null}
         <button type="button" onClick={saveVoiceChoice} disabled={voiceBusy || !voiceLoaded}>
-          {voiceBusy ? "Menyimpan…" : "Simpan pilihan suara"}
+          {voiceBusy ? t("ui.common.saving", "Menyimpan…") : t("ui.settings.save_voice", "Simpan pilihan suara")}
         </button>
         {(voiceSettings.asr_provider === "openai-compatible" ||
           ttsProviderNeedsKey(voiceSettings.tts_provider)) && (
           <div>
-            <label htmlFor="voice-key-kind">Kunci untuk</label>
+            <label htmlFor="voice-key-kind">{t("ui.settings.key_for", "Kunci untuk")}</label>
             <select
               id="voice-key-kind"
               value={voiceKeyKind}
@@ -1100,27 +1195,27 @@ export function SettingsScreen() {
               }
             >
               {voiceSettings.asr_provider === "openai-compatible" ? (
-                <option value="asr">Transkripsi (ASR)</option>
+                <option value="asr">{t("ui.settings.voice_in2", "Suara ke teks")}</option>
               ) : null}
               {ttsProviderNeedsKey(voiceSettings.tts_provider) ? (
-                <option value="tts">Suara balasan (TTS)</option>
+                <option value="tts">{t("ui.settings.voice_out2", "Teks ke suara")}</option>
               ) : null}
             </select>
-            <label htmlFor="voice-key">Kunci API</label>
+            <label htmlFor="voice-key">{t("ui.ai.key_label", "Kunci AI")}</label>
             <input
               id="voice-key"
               type="password"
               value={voiceKey}
               autoComplete="off"
-              placeholder="tempel kunci, lalu simpan"
+              placeholder={t("ui.settings.key_paste", "Tempel kunci, lalu simpan")}
               onChange={(event) => setVoiceKey(event.target.value)}
             />
             <button type="button" onClick={saveVoiceKeyForKind} disabled={voiceKeyBusy}>
-              {voiceKeyBusy ? "Menyimpan…" : "Simpan kunci suara ke vault"}
+              {voiceKeyBusy ? t("ui.common.saving", "Menyimpan…") : t("ui.settings.save_voice_key", "Simpan kunci suara")}
             </button>{" "}
             {(voiceKeyKind === "asr" ? voiceSettings.has_asr_key : voiceSettings.has_tts_key) ? (
               <button type="button" onClick={removeVoiceKeyForKind} disabled={voiceKeyBusy}>
-                Hapus kunci suara
+                {t("ui.settings.remove_voice_key", "Hapus kunci suara")}
               </button>
             ) : null}
           </div>
@@ -1131,13 +1226,20 @@ export function SettingsScreen() {
           </p>
         ) : null}
       </div>
+        </>
+      ) : (
+        <div className="card">
+          <p className="muted">
+            {gate === "blocked"
+              ? t("ui.settings.private_only_note", "Pilihan ini hanya ada di Puspa punyamu.")
+              : t("ui.settings.checking_mode", "Memeriksa…")}
+          </p>
+        </div>
+      )}
+      {privateGate ? (
       <div className="card">
-        <strong>Statistik pemakaian (telemetri)</strong>
-        <p>
-          Statistik pemakaian anonim untuk memandu perbaikan Puspa: jumlah pemakaian fitur dan
-          durasi, tanpa isi pesan, tanpa identitas, tanpa token. Mati secara default untuk
-          instalasi self-host.
-        </p>
+        <strong>{t("ui.settings.stats_title", "Statistik pemakaian")}</strong>
+<p>{t("ui.settings.stats_note2", "Bantu perbaiki Puspa. Tanpa isi pesan. Opsional.")}</p>
         <label>
           <input
             type="checkbox"
@@ -1147,9 +1249,9 @@ export function SettingsScreen() {
               setTelemetrySettings({ ...telemetrySettings, enabled: event.target.checked })
             }
           />{" "}
-          Kirim statistik pemakaian anonim
+          {t("ui.settings.stats_send", "Kirim statistik tanpa nama")}
         </label>
-        <p className="muted">{describeTelemetry(telemetrySettings)}</p>
+        {locale === "id" ? <p className="muted">{describeTelemetry(telemetrySettings)}</p> : null}
         <button
           type="button"
           onClick={saveTelemetryChoice}
@@ -1157,7 +1259,7 @@ export function SettingsScreen() {
             telemetryBusy || !telemetryLoaded || telemetrySettings.env_override !== null
           }
         >
-          {telemetryBusy ? "Menyimpan…" : "Simpan pilihan telemetri"}
+          {telemetryBusy ? t("ui.common.saving", "Menyimpan…") : t("ui.settings.stats_save", "Simpan pilihan")}
         </button>
         {telemetryStatus ? (
           <p role="status" className="muted">
@@ -1165,6 +1267,8 @@ export function SettingsScreen() {
           </p>
         ) : null}
       </div>
+      ) : null}
+      {privateGate ? (
       <div className="card">
         <ProviderLoginPanel
           providers={providers}
@@ -1181,68 +1285,24 @@ export function SettingsScreen() {
           onRefresh={() => void loadProviders()}
         />
       </div>
+      ) : null}
+      {privateGate ? (
       <div className="card">
-        <strong>{t("ui.settings.language.title", "Bahasa")}</strong>
-        <p>
-          {t(
-            "ui.settings.language.description",
-            "Bahasa tampilan Puspa. Pilihan tersimpan untuk akun ini dan dipakai di semua layar.",
-          )}
-        </p>
-        <label htmlFor="language-select">
-          {t("ui.settings.language.title", "Bahasa")}
-        </label>
-        <select
-          id="language-select"
-          value={language}
-          disabled={languageBusy || !languageLoaded}
-          onChange={(event) => void saveLanguageChoice(event.target.value)}
-        >
-          {LANGUAGE_OPTIONS.map((option) => (
-            <option key={option.code} value={option.code}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-        {languageStatus ? (
-          <p role="status" className="muted">
-            {languageStatus}
-          </p>
-        ) : null}
-      </div>
-      <div className="card">
-        <strong>Notifikasi</strong>
-        <p>
-          Web Push (VAPID). Di iOS, push hanya jalan kalau PWA dipasang ke layar utama; onboarding
-          menguji kirim dan menampilkan peringatan kalau notif tidak bisa menjangkau kamu.
-        </p>
+        <strong>{t("ui.settings.notifications", "Notifikasi")}</strong>
+        <p>{t("ui.settings.notif_note", "Puspa memberi tahu saat ada yang perlu izinmu.")}</p>
         <button type="button" onClick={enableNotifications} disabled={pushBusy}>
-          {pushBusy ? "Mengaktifkan…" : "Izinkan notifikasi + uji kirim"}
+          {pushBusy ? t("ui.settings.notif_busy", "Mengaktifkan…") : t("ui.settings.notif_on2", "Izinkan notifikasi")}
         </button>
         {pushStatus ? <p className="muted">{pushStatus}</p> : null}
       </div>
-      <div className="card">
-        <strong>Akun dan perangkat</strong>
-        <p>Daftar sesi dan perangkat bisa dilihat dan dicabut (sesi Fase 0).</p>
-      </div>
-      <div className="card">
-        <strong>Persetujuan data</strong>
-        <p>
-          Teks v1-2026-11-17 (Fase 1). Persetujuan dicatat di Buku Kerja. Sebelum akses apa pun,
-          kamu membaca dan menyetujui satu layar pendek: data apa yang disimpan, di mana, berapa
-          lama, siapa yang bisa melihat, cara ekspor dan hapus.
-        </p>
-      </div>
-      <div className="card">
-        <strong>Rekor Otonomi</strong>
-        <p>
-          Rekor dikumpulkan dari persetujuan yang kamu beri; setelah 10 draf diterima
-          berturut-turut di satu area, panel dial di bawah menawarkan naik satu tingkat. Uang
-          tetap tanya dulu.
-        </p>
-      </div>
-      <AutonomyDialPanel />
-      <ComputerPanel />
+      ) : null}
+      {privateGate ? (
+        <>
+          <AutonomyDialPanel />
+          <ComputerPanel />
+        </>
+      ) : null}
+      </details>
     </div>
   );
 }

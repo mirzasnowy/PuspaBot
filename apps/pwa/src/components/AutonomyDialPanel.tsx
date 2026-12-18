@@ -1,3 +1,4 @@
+import { translate as t } from "../state/language";
 import { useEffect, useState } from "react";
 import {
   fetchAutonomyDial,
@@ -25,17 +26,17 @@ import {
  * never re-derives a streak or a stage.
  */
 const CEILING_LABELS: Record<CeilingName, string> = {
-  ask_first: "Tanya dulu",
-  balanced: "Seimbang",
-  autonomous: "Mandiri",
+  ask_first: "ask_first",
+  balanced: "balanced",
+  autonomous: "autonomous",
 };
 
 const CEILINGS: CeilingName[] = ["ask_first", "balanced", "autonomous"];
 
 const STAGE_LABELS: Record<string, string> = {
-  propose: "Tanya dulu",
-  do_and_show: "Jalan dan tampilkan",
-  do_silently: "Jalan diam-diam",
+  propose: "ask_first",
+  do_and_show: "do_show",
+  do_silently: "do_silent",
 };
 
 export function AutonomyDialPanel({
@@ -57,15 +58,13 @@ export function AutonomyDialPanel({
       .then((dial) => {
         if (cancelled) return;
         if (!dial || !Array.isArray(dial.areas)) {
-          throw new Error("dial otonomi tidak bisa dibaca dari server");
+          throw new Error(t("ui.autonomy.load_failed", "Pilihan kemandirian tidak bisa dibaca."));
         }
         setState(dial);
       })
-      .catch((err: unknown) => {
+      .catch(() => {
         if (!cancelled)
-          setError(
-            `Gagal memuat dial otonomi: ${err instanceof Error ? err.message : "error tak dikenal"}`,
-          );
+setError(t("ui.common.unknown_error", "Ada yang salah. Coba lagi."));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -90,11 +89,9 @@ export function AutonomyDialPanel({
               areas: current.areas.map((item) => (item.area === area.area ? moved : item)),
             },
       );
-      setStatus(`${area.label} kini ${CEILING_LABELS[ceiling]}.`);
+      setStatus(t("ui.common.saved", "Tersimpan."));
     } catch (err) {
-      setError(
-        `Gagal mengubah ${area.label}: ${err instanceof Error ? err.message : "error tak dikenal"}`,
-      );
+setError(t("ui.settings.save_failed2", "Gagal menyimpan. Coba lagi."));
     } finally {
       setBusyArea("");
     }
@@ -112,13 +109,9 @@ export function AutonomyDialPanel({
 
   return (
     <section>
-      <h2>Dial otonomi</h2>
-      <p className="muted">
-        Seberapa mandiri Puspa di tiap area. Semua area mulai dari Tanya dulu; naik hanya
-        ditawarkan setelah {state?.threshold_text ?? "10 draf diterima berturut-turut"}. Uang
-        terkunci di Tanya dulu dan tidak pernah mandiri.
-      </p>
-      {loading ? <p aria-live="polite" className="muted">Memuat dial otonomi…</p> : null}
+      <h2>{t("ui.panel.autonomy", "Batas kemandirian")}</h2>
+<p className="muted">{t("ui.panel.autonomy_note", "Seberapa mandiri Puspa di tiap area. Uang selalu tanya dulu.")}</p>
+      {loading ? <p aria-live="polite" className="muted">{t("ui.panel.loading", "Memuat…")}</p> : null}
       {error ? (
         <p aria-live="polite" className="error">
           {error}
@@ -133,15 +126,15 @@ export function AutonomyDialPanel({
         <fieldset key={area.area} disabled={busyArea === area.area}>
           <legend>
             {area.label}
-            {area.locked ? " — Terkunci: selalu tanya dulu" : ""}
+            {area.locked ? ` — ${t("ui.panel.locked", "Terkunci: selalu tanya dulu")}` : ""}
           </legend>
           <p className="muted">{area.description}</p>
           <p className="muted">
-            {`Saat ini: ${STAGE_LABELS[area.effective_stage] ?? area.effective_stage} · ${area.streak} / ${area.threshold} draf diterima berturut-turut`}
+            {`${t("ui.panel.now", "Saat ini")}: ${t(`ui.panel.${STAGE_LABELS[area.effective_stage] ?? "ask_first"}`, "Tanya dulu")} · ${area.streak} / ${area.threshold}`}
           </p>
           {area.suggestion ? (
             <p>
-              {`Siap naik ke ${CEILING_LABELS[area.suggestion.to_ceiling]}: ${area.suggestion.threshold_text} (${area.suggestion.streak} tercapai).`}
+              {t(`ui.panel.${CEILING_LABELS[area.suggestion.to_ceiling]}`, area.suggestion.to_ceiling === "balanced" ? "Seimbang" : area.suggestion.to_ceiling === "autonomous" ? "Mandiri" : "Tanya dulu")}
             </p>
           ) : null}
           {CEILINGS.map((ceiling) => (
@@ -154,7 +147,7 @@ export function AutonomyDialPanel({
                 disabled={raiseDisabled(area, ceiling)}
                 onChange={() => void changeCeiling(area, ceiling)}
               />{" "}
-              {CEILING_LABELS[ceiling]}
+              {t(`ui.panel.${CEILING_LABELS[ceiling]}`, ceiling === "balanced" ? "Seimbang" : ceiling === "autonomous" ? "Mandiri" : "Tanya dulu")}
             </label>
           ))}
         </fieldset>

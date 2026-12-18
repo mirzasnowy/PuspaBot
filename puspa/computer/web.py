@@ -52,6 +52,8 @@ from .vision import (
     VisualFallbackError,
     ground_text,
 )
+from .web_fake import FakeWebBackend
+from .web_page import WebPage, _strip_web_prefix, is_web_target
 
 __all__ = [
     "TOOL_WEB_CLICK",
@@ -74,31 +76,6 @@ TOOL_WEB_CLICK = "computer.web_click"
 #: page. A fill types into a live page, so it is gated like a
 #: click, under its own name.
 TOOL_WEB_FILL = "computer.web_fill"
-
-
-@dataclass(frozen=True)
-class WebPage:
-    """A page the bridge has open: its URL and title."""
-
-    url: str
-    title: str = ""
-
-    def to_dict(self) -> dict:
-        return {"url": self.url, "title": self.title}
-
-
-def is_web_target(target: str) -> bool:
-    """True when ``target`` names a web page: an http(s) URL, or
-    an explicit ``web:`` prefix (``web:https://...``)."""
-    text = target.strip()
-    return text.startswith(("http://", "https://", "web:http://", "web:https://"))
-
-
-def _strip_web_prefix(target: str) -> str:
-    text = target.strip()
-    if text.startswith("web:"):
-        return text[len("web:") :]
-    return text
 
 
 class WebBackend(Protocol):
@@ -146,113 +123,6 @@ class WebBackend(Protocol):
 
 
 # ------------------------------------------------------------------
-# Fake backend (tests + demos)
-# ------------------------------------------------------------------
-
-
-class FakeWebBackend:
-    """In-memory web page.
-
-    ``pages`` maps a URL to a page spec: ``{"title": ...,
-    "elements": [{"label": ..., "x": ..., "y": ..., "width": ...,
-    "height": ..., "after_click": {...}}],
-    "fields": [{"selector": ..., "label": ..., "value": ...}]}``.
-    An element spec may carry ``after_click``: ``{"label": ...}``
-    renames the element and ``{"removes": True}`` deletes it (a
-    dialog that closes). A field spec names one form field by its
-    CSS ``selector`` (matched exactly, or by its ``label`` when
-    the caller passes the label instead). Clicking outside every
-    element returns False.
-    """
-
-    name = "fake"
-
-    def __init__(self, pages: dict | None = None) -> None:
-        # Deep-copied: clicks mutate the page (after_click), so
-        # two backends built from one spec must not share state.
-        import copy
-
-        self._pages: dict = copy.deepcopy(pages) if pages is not None else {}
-        self._current: str | None = None
-        self.opened: list[str] = []
-        self.clicks: list[tuple[int, int]] = []
-        self.closed = False
-
-    def is_available(self) -> bool:
-        return True
-
-    def open(self, url: str) -> WebPage:
-        self._current = url
-        self.opened.append(url)
-        spec = self._pages.get(url, {})
-        return WebPage(url=url, title=str(spec.get("title", "")))
-
-    def _elements(self) -> list[dict]:
-        if self._current is None:
-            return []
-        return list(self._pages.get(self._current, {}).get("elements", []))
-
-    def _fields(self) -> list[dict]:
-        if self._current is None:
-            return []
-        return list(self._pages.get(self._current, {}).get("fields", []))
-
-    def read_text(self) -> str:
-        """The fake page's visible text: its element labels."""
-        return " ".join(str(element.get("label", "")) for element in self._elements())
-
-    def fill(self, selector: str, value: str) -> str:
-        """Set the named field's value and return it. The field
-        is matched by its ``selector`` first, then by its
-        ``label`` (so a caller may pass either)."""
-        if self._current is None:
-            raise VisualFallbackError("no page is open: call open(url) first")
-        want = selector.strip()
-        for field in self._fields():
-            if want in (str(field.get("selector", "")), str(field.get("label", ""))):
-                field["value"] = value
-                return value
-        raise VisualFallbackError(f"no form field {selector!r} on the open page")
-
-    def find_text(self, query: str) -> VisualElement | None:
-        want = query.strip().lower()
-        if not want or self._current is None:
-            return None
-        for element in self._elements():
-            label = str(element.get("label", ""))
-            if want in label.lower():
-                return VisualElement(
-                    label=label,
-                    x=int(element.get("x", 0)),
-                    y=int(element.get("y", 0)),
-                    width=int(element.get("width", 0)),
-                    height=int(element.get("height", 0)),
-                    source="dom",
-                )
-        return None
-
-    def click_at(self, x: int, y: int) -> bool:
-        self.clicks.append((x, y))
-        if self._current is None:
-            return False
-        for element in self._elements():
-            left, top = int(element.get("x", 0)), int(element.get("y", 0))
-            right, bottom = left + int(element.get("width", 0)), top + int(element.get("height", 0))
-            if left <= x < right and top <= y < bottom:
-                after = element.get("after_click") or {}
-                if "label" in after:
-                    element["label"] = after["label"]
-                if after.get("removes"):
-                    self._pages[self._current]["elements"].remove(element)
-                return True
-        return False
-
-    def screenshot(self) -> Screenshot:
-        return Screenshot(png=b"", width=800, height=600, source=self.name)
-
-    def close(self) -> None:
-        self.closed = True
-
 
 # ------------------------------------------------------------------
 # Real backend: Playwright + headless Chromium
@@ -289,7 +159,16 @@ class PlaywrightWebBackend:
         executable = os.environ.get("PUSPA_CHROMIUM_EXECUTABLE")
         if executable:
             return os.path.exists(executable)
-        return True
+        try:
+            from playwright.sync_api import Error as PlaywrightError
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            return False
+        try:
+            with sync_playwright() as pw:
+                return os.path.exists(pw.chromium.executable_path)
+        except (PlaywrightError, OSError, RuntimeError):
+            return False
 
     def _ensure_page(self):
         if self._page is not None:
@@ -807,7 +686,9 @@ class WebBridge:
         instead of failing the verify step."""
         try:
             return self.backend.read_text()
-        except Exception:
+        except VisualFallbackError:
+            # The WebBackend protocol's read failure. Anything else
+            # is a backend bug and must surface, not read as "".
             return ""
 
     def close(self) -> None:

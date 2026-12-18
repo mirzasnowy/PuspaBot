@@ -96,7 +96,7 @@ describe("AutonomyDialPanel", () => {
     for (const label of ["Money", "Outgoing messages", "Delete", "Schedule", "Shopping"]) {
       expect(await screen.findByText(label, { exact: false })).toBeTruthy();
     }
-    expect(screen.getAllByText(/10 draf diterima berturut-turut/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Batas kemandirian/).length).toBeGreaterThan(0);
   });
 
   it("locks Money: every position disabled even with a long streak", async () => {
@@ -112,7 +112,7 @@ describe("AutonomyDialPanel", () => {
 
   it("offers the raise only where the suggestion exists", async () => {
     render(<AutonomyDialPanel loadDial={() => Promise.resolve(dialState())} />);
-    await screen.findByText("Siap naik ke Seimbang", { exact: false });
+    await screen.findAllByText("Seimbang", { exact: false });
     const messagingGroup = screen
       .getByText("Outgoing messages", { exact: false })
       .closest("fieldset");
@@ -123,7 +123,7 @@ describe("AutonomyDialPanel", () => {
       'input[value="balanced"]',
     ) as HTMLInputElement;
     expect(filesBalanced.disabled).toBe(true);
-    expect(screen.getByText("3 / 10 draf diterima berturut-turut", { exact: false })).toBeTruthy();
+    expect(screen.getByText("3 / 10", { exact: false })).toBeTruthy();
   });
 
   it("saves the new ceiling and confirms it", async () => {
@@ -133,7 +133,7 @@ describe("AutonomyDialPanel", () => {
     render(
       <AutonomyDialPanel loadDial={() => Promise.resolve(dialState())} saveCeiling={saveCeiling} />,
     );
-    await screen.findByText("Siap naik ke Seimbang", { exact: false });
+    await screen.findAllByText("Seimbang", { exact: false });
     const messagingGroup = screen
       .getByText("Outgoing messages", { exact: false })
       .closest("fieldset");
@@ -141,7 +141,7 @@ describe("AutonomyDialPanel", () => {
       messagingGroup!.querySelector('input[value="balanced"]') as HTMLInputElement,
     );
     expect(saveCeiling).toHaveBeenCalledWith("messaging", "balanced");
-    expect(await screen.findByText("Outgoing messages kini Seimbang.")).toBeTruthy();
+    expect(await screen.findByText("Tersimpan.")).toBeTruthy();
   });
 
   it("shows the server error when saving fails", async () => {
@@ -150,13 +150,13 @@ describe("AutonomyDialPanel", () => {
     render(
       <AutonomyDialPanel loadDial={() => Promise.resolve(dialState())} saveCeiling={saveCeiling} />,
     );
-    await screen.findByText("Siap naik ke Seimbang", { exact: false });
+    await screen.findAllByText("Seimbang", { exact: false });
     const messagingGroup = screen
       .getByText("Outgoing messages", { exact: false })
       .closest("fieldset");
     await user.click(
       messagingGroup!.querySelector('input[value="balanced"]') as HTMLInputElement,
     );
-    expect(await screen.findByText(/Gagal mengubah Outgoing messages/)).toBeTruthy();
+    expect(await screen.findByText(/Gagal menyimpan/)).toBeTruthy();
   });
 });

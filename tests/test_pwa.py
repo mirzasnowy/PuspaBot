@@ -128,15 +128,16 @@ def test_api_agent_create_and_delete_puspa_rejected(client, make_user):
 
 
 def test_api_task_and_stop(client):
+    # Executor tugas nyata belum ada: API harus jujur 503, bukan
+    # fake-complete. Stop tetap operator-only dan idempoten.
     resp = client.post("/api/tugas", data={"purpose": "riset dan rangkum lima artikel"})
-    assert resp.status_code == 200
-    task_id = resp.json()["task_id"]
-    assert resp.json()["status"] == "completed"
-    henti = client.post(f"/api/tugas/{task_id}/hentikan")
+    assert resp.status_code == 503
+    assert resp.json()["error"] == "Belum tersedia."
+    henti = client.post("/api/tugas/tidak-ada/hentikan")
     assert henti.status_code == 200
     assert henti.json()["stopped"] == 0  # tidak ada sub-agen aktif
 
 
 def test_service_worker_and_manifest(client):
     assert client.get("/sw.js").status_code == 200
-    assert client.get("/manifest.json").json()["name"] == "Puspa"
+    assert client.get("/manifest.json").json()["name"] == "PuspaBot"

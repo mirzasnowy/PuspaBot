@@ -216,7 +216,10 @@ def test_intercepted_tools_never_reach_the_registry():
         tool_call=registry,
         intercepts=_intercepted(),
     )
-    result = loop.run_turn([InternalMessage.user("List my todos.")])
+    result = loop.run_turn(
+        [InternalMessage.user("List my todos.")],
+        tools=[{"type": "function", "function": {"name": "todo", "parameters": {}}}],
+    )
     assert result.status == "completed"
     assert registry_calls == [], "an intercepted tool must never reach the registry"
     tool_messages = [m for m in result.messages if m.role == "tool"]
@@ -248,7 +251,10 @@ def test_non_intercepted_tool_reaches_the_registry():
         return ModelReply(text="Rice costs Rp15.000.", input_tokens=10, output_tokens=5)
 
     loop = TurnLoop(model_call=model_call, tool_call=registry)
-    result = loop.run_turn([InternalMessage.user("What is the price of rice?")])
+    result = loop.run_turn(
+        [InternalMessage.user("What is the price of rice?")],
+        tools=[{"type": "function", "function": {"name": "check_price", "parameters": {}}}],
+    )
     assert result.status == "completed"
     assert result.text == "Rice costs Rp15.000."
     assert registry_calls == [("check_price", {"item": "rice"})]

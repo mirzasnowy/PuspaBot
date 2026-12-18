@@ -21,6 +21,9 @@ TABLES = (
     "module_versions",
     "module_tables",
     "module_rows",
+    "workflow_effects",
+    "workflow_notifications",
+    "workflow_payment_drafts",
 )
 
 

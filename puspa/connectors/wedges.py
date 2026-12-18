@@ -3,8 +3,7 @@
 The Puspa wedges are price comparison for new products
 (Tokopedia, Shopee, Blibli) and bill autopilot (PLN, PDAM, pulsa,
 data). This module defines them as connector definitions with
-request/response contracts, plus deterministic fake providers that
-return sample data for tests and demos.
+request/response contracts, with no provider data.
 
 ToS gate (decision 15, still open with Nero): live execution
 (scraping or live API calls to a marketplace or biller) is ON HOLD
@@ -13,13 +12,11 @@ until Nero decides. Nothing in this module performs a live call:
 - ``live_execution_enabled`` defaults to OFF and is only ON when
   explicitly enabled via the ``PUSPA_CONNECTORS_LIVE_EXECUTION``
   environment variable or an explicit argument.
-- Fake providers run without the flag: they return fixed sample
-  data and never touch the network.
+- No sample provider exists; unavailable operations refuse.
 - ``execute_live`` refuses when the flag is OFF, and even when the
   flag is ON it raises ``LiveExecutionError`` because no live
   marketplace or biller client exists yet. Building one is a
-  follow-up gated on Nero's ToS decision; it must never be faked
-  into looking connected.
+  follow-up gated on Nero's ToS decision; it must never look connected before it is real.
 """
 
 from __future__ import annotations
@@ -29,13 +26,9 @@ import os
 from .native import ConnectorDefinition, CuratedDirectory, Operation
 
 __all__ = [
-    "FAKE_BILL_RESULTS",
-    "FAKE_PRICE_RESULTS",
     "LIVE_EXECUTION_ENV",
     "WEDGE_CONNECTOR_IDS",
     "ApprovalRequiredError",
-    "FakeBillProvider",
-    "FakeMarketplaceProvider",
     "LiveExecutionDisabledError",
     "LiveExecutionError",
     "LiveExecutionGate",
@@ -57,40 +50,6 @@ WEDGE_CONNECTOR_IDS = (
     "pulsa",
     "data",
 )
-
-#: Deterministic sample price results returned by fake providers.
-FAKE_PRICE_RESULTS = (
-    {
-        "title": "Sample Wireless Earbuds X1",
-        "price_idr": 299000,
-        "seller": "sample-store",
-        "url": "https://example.id/product/x1",
-    },
-    {
-        "title": "Sample Wireless Earbuds X2",
-        "price_idr": 349000,
-        "seller": "sample-store-2",
-        "url": "https://example.id/product/x2",
-    },
-)
-
-#: Deterministic sample bill results returned by fake providers.
-FAKE_BILL_RESULTS = {
-    "pln": {
-        "customer_number": "12345678901",
-        "amount_idr": 132500,
-        "period": "2026-11",
-        "status": "unpaid",
-    },
-    "pdam": {
-        "customer_number": "7654321",
-        "amount_idr": 87500,
-        "period": "2026-11",
-        "status": "unpaid",
-    },
-    "pulsa": {"phone_number": "081200000000", "amount_idr": 50000, "status": "unpaid"},
-    "data": {"phone_number": "081200000000", "amount_idr": 75000, "status": "unpaid"},
-}
 
 
 class LiveExecutionError(RuntimeError):
@@ -131,7 +90,7 @@ class LiveExecutionGate:
             raise LiveExecutionDisabledError(
                 "live wedge execution is OFF: the marketplace/biller "
                 "ToS decision (decision 15) is still open with Nero. "
-                "Use the fake providers for tests and demos."
+                "This feature is not available yet."
             )
 
 
@@ -258,74 +217,6 @@ def curated_wedge_directory() -> CuratedDirectory:
     return directory
 
 
-class FakeMarketplaceProvider:
-    """Deterministic fake for tokopedia / shopee / blibli.
-
-    Returns the same sample results for every query (filtered only
-    by ``max_results``). Never touches the network, so it runs with
-    the live flag OFF. The sample data is clearly fake: example.id
-    URLs and ``sample-store`` sellers.
-    """
-
-    def __init__(self, connector_id: str):
-        if connector_id not in ("tokopedia", "shopee", "blibli"):
-            raise ValueError(f"not a marketplace wedge: {connector_id!r}")
-        self.connector_id = connector_id
-
-    def check_price(self, query: str, *, max_results: int = 10) -> dict:
-        """Fake price check: deterministic sample results."""
-        if not isinstance(query, str) or not query.strip():
-            raise ValueError("query must be a non-empty string")
-        if max_results < 1:
-            raise ValueError("max_results must be at least 1")
-        return {
-            "connector": self.connector_id,
-            "query": query,
-            "results": [dict(result) for result in FAKE_PRICE_RESULTS[:max_results]],
-        }
-
-
-class FakeBillProvider:
-    """Deterministic fake for pln / pdam / pulsa / data.
-
-    Returns the fixed sample bill for the connector. ``pay_bill``
-    and ``top_up`` refuse without approval, mirroring the real
-    approval gate; with approval they return a deterministic fake
-    receipt and never move money.
-    """
-
-    def __init__(self, connector_id: str):
-        if connector_id not in ("pln", "pdam", "pulsa", "data"):
-            raise ValueError(f"not a bill wedge: {connector_id!r}")
-        self.connector_id = connector_id
-
-    def check_bill(self, customer_number: str) -> dict:
-        """Fake bill check: the fixed sample bill for this biller."""
-        if not isinstance(customer_number, str) or not customer_number:
-            raise ValueError("customer_number must be a non-empty string")
-        bill = dict(FAKE_BILL_RESULTS[self.connector_id])
-        bill["customer_number"] = customer_number
-        return bill
-
-    def pay_bill(self, customer_number: str, amount_idr: int, *, approved=False) -> dict:
-        """Fake payment: approval required, receipt is deterministic."""
-        if not approved:
-            raise ApprovalRequiredError("paying a bill needs user approval (single gate)")
-        return {
-            "receipt_id": f"fake-{self.connector_id}-{customer_number}",
-            "status": "paid (fake)",
-        }
-
-    def top_up(self, phone_number: str, amount_idr: int, *, approved=False) -> dict:
-        """Fake top-up: approval required, receipt is deterministic."""
-        if not approved:
-            raise ApprovalRequiredError("topping up needs user approval (single gate)")
-        return {
-            "receipt_id": f"fake-{self.connector_id}-{phone_number}",
-            "status": "topped up (fake)",
-        }
-
-
 def execute_live(connector_id: str, operation: str, request: dict, *, gate=None):
     """Live wedge execution. Always refuses today.
 
@@ -342,5 +233,5 @@ def execute_live(connector_id: str, operation: str, request: dict, *, gate=None)
     raise LiveExecutionError(
         f"no live client for {connector_id}.{operation} yet: live "
         "marketplace/biller execution waits for the ToS decision "
-        "(decision 15). Use the fake providers until then."
+        "(decision 15). This feature is not available yet."
     )

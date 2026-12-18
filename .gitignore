@@ -1,4 +1,5 @@
 .venv/
+.venv*/
 __pycache__/
 *.pyc
 .pytest_cache/
@@ -13,3 +14,10 @@ node_modules/
 dist/
 
 nightly-smoke/
+
+# Env & rahasia lokal: tidak pernah masuk repo.
+.env
+.env.*
+!.env.example
+*.env
+apps/pwa/tsconfig.tsbuildinfo

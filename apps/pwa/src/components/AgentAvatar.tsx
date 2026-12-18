@@ -16,6 +16,7 @@
  * setting alone is not the control).
  */
 import { useState } from "react";
+import { useLanguage } from "../state/language";
 import type { AgentAvatarState } from "../state/avatar";
 
 export function AgentAvatar({
@@ -26,7 +27,8 @@ export function AgentAvatar({
   photoSrc: string;
 }) {
   const [paused, setPaused] = useState(false);
-  const statusText = state === "working" ? "Puspa sedang bekerja" : "Puspa menunggu";
+  const { t } = useLanguage();
+  const statusText = state === "working" ? t("ui.avatar.working", "Puspa sedang bekerja") : t("ui.avatar.waiting", "Puspa menunggu");
   return (
     <div
       className={`agent-avatar agent-avatar--${state}${paused ? " agent-avatar--paused" : ""}`}
@@ -36,7 +38,7 @@ export function AgentAvatar({
         <img
           className="agent-avatar-photo"
           src={photoSrc}
-          alt="Foto agen Puspa"
+          alt={t("ui.avatar.photo", "Foto agen Puspa")}
           width={56}
           height={56}
         />
@@ -48,9 +50,9 @@ export function AgentAvatar({
         type="button"
         className="button-secondary agent-avatar-pause"
         onClick={() => setPaused((prev) => !prev)}
-        aria-label={paused ? "Putar animasi avatar" : "Jeda animasi avatar"}
+        aria-label={paused ? t("ui.avatar.play_label", "Putar animasi avatar") : t("ui.avatar.pause_label", "Jeda animasi avatar")}
       >
-        {paused ? "Putar" : "Jeda"}
+        {paused ? t("ui.avatar.play", "Putar") : t("ui.avatar.pause", "Jeda")}
       </button>
     </div>
   );

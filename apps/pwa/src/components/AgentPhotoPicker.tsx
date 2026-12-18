@@ -17,13 +17,15 @@ import {
   uploadAgentPhoto,
   type AvatarStatus,
 } from "../api/client";
-import { avatarPhotoSrc, DEFAULT_AVATAR_SRC } from "../state/avatar";
+import { avatarPhotoSrc } from "../state/avatar";
 import { AgentAvatar } from "./AgentAvatar";
+import { useLanguage } from "../state/language";
 
 const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 const ACCEPT = "image/jpeg,image/png,image/webp,image/gif";
 
 export function AgentPhotoPicker() {
+  const { t } = useLanguage();
   const [status, setStatus] = useState<AvatarStatus | null>(null);
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
@@ -35,7 +37,7 @@ export function AgentPhotoPicker() {
         if (!cancelled) setStatus(loaded);
       })
       .catch(() => {
-        if (!cancelled) setMessage("Foto agen belum bisa dimuat; logo default dipakai.");
+        if (!cancelled) setMessage(t("ui.photo.load_failed", "Foto belum bisa dimuat. Logo dipakai."));
       });
     return () => {
       cancelled = true;
@@ -46,7 +48,7 @@ export function AgentPhotoPicker() {
     const file = event.target.files?.[0];
     if (!file) return;
     if (file.size > MAX_PHOTO_BYTES) {
-      setMessage("Foto terlalu besar; maksimal 2 MB.");
+      setMessage(t("ui.photo.too_big", "Foto terlalu besar. Maksimal 2 MB."));
       return;
     }
     setBusy(true);
@@ -54,11 +56,9 @@ export function AgentPhotoPicker() {
     try {
       const saved = await uploadAgentPhoto(file);
       setStatus(saved);
-      setMessage("Foto agen tersimpan.");
+      setMessage(t("ui.photo.saved", "Foto tersimpan."));
     } catch (err) {
-      setMessage(
-        `Gagal menyimpan foto: ${err instanceof Error ? err.message : "error tak dikenal"}`,
-      );
+setMessage(t("ui.photo.failed", "Foto gagal disimpan. Coba lagi."));
     } finally {
       setBusy(false);
     }
@@ -76,11 +76,9 @@ export function AgentPhotoPicker() {
         updated_at: null,
         mime_type: null,
       });
-      setMessage("Foto agen dihapus; logo default dipakai lagi.");
+      setMessage(t("ui.photo.removed", "Foto dihapus. Logo dipakai lagi."));
     } catch (err) {
-      setMessage(
-        `Gagal menghapus foto: ${err instanceof Error ? err.message : "error tak dikenal"}`,
-      );
+setMessage(t("ui.photo.remove_failed", "Foto gagal dihapus. Coba lagi."));
     } finally {
       setBusy(false);
     }
@@ -91,10 +89,10 @@ export function AgentPhotoPicker() {
       <AgentAvatar state="idle" photoSrc={avatarPhotoSrc(status)} />
       <p className="muted">
         {status?.has_photo
-          ? "Foto agen kustom terpasang."
-          : `Belum ada foto kustom; logo default Puspa dipakai (${DEFAULT_AVATAR_SRC}).`}
+          ? t("ui.photo.current", "Foto Puspa terpasang.")
+          : t("ui.photo.none", "Belum ada foto. Logo Puspa dipakai.")}
       </p>
-      <label htmlFor="agent-photo-input">Foto agen baru</label>
+      <label htmlFor="agent-photo-input">{t("ui.photo.new", "Foto baru")}</label>
       <input
         id="agent-photo-input"
         name="agent-photo"
@@ -105,11 +103,11 @@ export function AgentPhotoPicker() {
         disabled={busy}
       />
       <p id="agent-photo-help" className="muted">
-        JPEG, PNG, WebP, atau GIF, maksimal 2 MB.
+{t("ui.photo.help", "JPEG, PNG, WebP, atau GIF. Maksimal 2 MB.")}
       </p>
       {status?.has_photo ? (
         <button type="button" className="button-secondary" onClick={() => void onRemove()} disabled={busy}>
-          {busy ? "Menghapus…" : "Hapus foto, pakai logo default"}
+          {busy ? t("ui.photo.removing", "Menghapus…") : t("ui.photo.remove", "Hapus foto")}
         </button>
       ) : null}
       {message ? (

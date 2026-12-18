@@ -8,7 +8,6 @@ import type {
   ComparisonWidget,
   DiagramWidget,
   FormWidget,
-  SimulationWidget,
 } from "../api/client";
 
 const calculatorWidget: CalculatorWidget = {
@@ -56,29 +55,6 @@ const diagramWidget: DiagramWidget = {
     { id: "pay", label: "Bayar", detail: "Transfer atau COD." },
   ],
   edges: [{ from: "pick", to: "pay" }],
-};
-
-const simulationWidget: SimulationWidget = {
-  kind: "simulation",
-  title: "Price + bill simulation",
-  product_id: "phone-x1",
-  stores: ["Tokopedia", "Shopee", "Blibli"],
-  start_day: 15,
-  day: 15,
-  bill_id: "bill-pln-001",
-  bill_paid: false,
-  prices: { Tokopedia: 5250000, Shopee: 5100000, Blibli: 5300000 },
-  bill: {
-    status: "not_due",
-    amount_due: 150000,
-    amount: 150000,
-    due_day: 20,
-    bill_id: "bill-pln-001",
-    day: 15,
-  },
-  history: [
-    { day: 15, prices: { Tokopedia: 5250000, Shopee: 5100000, Blibli: 5300000 } },
-  ],
 };
 
 /** A fetch stub that answers with one JSON body, like HintBanner.test.tsx does. */
@@ -170,48 +146,5 @@ describe("ChatWidget diagram", () => {
     expect(screen.getByText("Ketuk satu langkah untuk melihat detailnya.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Pilih toko" }));
     expect(screen.getByTestId("diagram-detail").textContent).toContain("Bandingkan harga dulu.");
-  });
-});
-
-describe("ChatWidget simulation", () => {
-  it("steps a day forward through the server and reports the new message", async () => {
-    const user = userEvent.setup();
-    const stepped: SimulationWidget = {
-      ...simulationWidget,
-      day: 16,
-      prices: { Tokopedia: 5248000, Shopee: 5103000, Blibli: 5300000 },
-      history: [
-        { day: 15, prices: { Tokopedia: 5250000, Shopee: 5100000, Blibli: 5300000 } },
-        { day: 16, prices: { Tokopedia: 5248000, Shopee: 5103000, Blibli: 5300000 } },
-      ],
-    };
-    const message: ChatMessage = {
-      sender: "puspa",
-      text: "Hari simulasi 16: Tokopedia Rp5.248.000, Shopee Rp5.103.000, Blibli Rp5.300.000.",
-      created_at: 2,
-      widget: stepped,
-    };
-    const fetchMock = mockFetchJson(message);
-    vi.stubGlobal("fetch", fetchMock);
-    try {
-      const onNewMessage = vi.fn();
-      render(<ChatWidget widget={simulationWidget} onNewMessage={onNewMessage} />);
-      expect(screen.getByText("Rp5.250.000")).toBeTruthy();
-      expect(screen.getAllByTestId("simulation-bar")).toHaveLength(3);
-      await user.click(screen.getByRole("button", { name: "Hari berikutnya" }));
-      expect(onNewMessage).toHaveBeenCalledWith(message);
-      const sent = JSON.parse(String(fetchMock.mock.calls[0][1].body));
-      expect(sent.action).toEqual({ type: "advance_day" });
-      expect(sent.widget.day).toBe(15);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it("disables the pay button once the bill is paid", () => {
-    const paid = { ...simulationWidget, bill_paid: true, bill: { ...simulationWidget.bill, status: "paid" as const, amount_due: 0 } };
-    render(<ChatWidget widget={paid} />);
-    const button = screen.getByRole("button", { name: "Tagihan lunas" });
-    expect((button as HTMLButtonElement).disabled).toBe(true);
   });
 });

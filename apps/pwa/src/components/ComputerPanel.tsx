@@ -1,3 +1,4 @@
+import { translate as t } from "../state/language";
 import { useEffect, useState } from "react";
 import {
   addComputerAllowlistApp,
@@ -67,13 +68,13 @@ export function ComputerPanel({
       .then(([allowlist, stopState, audit]) => {
         if (cancelled) return;
         if (!allowlist || !Array.isArray(allowlist.apps)) {
-          throw new Error("daftar aplikasi tidak bisa dibaca dari server");
+          throw new Error(t("ui.computer.apps_failed", "Daftar aplikasi tidak bisa dibaca."));
         }
         if (!stopState || typeof stopState.active !== "boolean") {
-          throw new Error("status berhenti tidak bisa dibaca dari server");
+          throw new Error(t("ui.computer.stop_status_failed", "Status berhenti tidak bisa dibaca."));
         }
         if (!audit || !Array.isArray(audit.entries)) {
-          throw new Error("audit tidak bisa dibaca dari server");
+          throw new Error(t("ui.computer.audit_failed", "Riwayat tidak bisa dibaca."));
         }
         setApps(allowlist.apps);
         setStop(stopState);
@@ -82,7 +83,7 @@ export function ComputerPanel({
       .catch((err: unknown) => {
         if (!cancelled)
           setError(
-            `Gagal memuat panel komputer: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+            t("ui.computer.load_failed", "Panel komputer gagal dimuat: {error}", { error: err instanceof Error ? err.message : t("ui.common.unknown_error_plain", "Ada yang salah. Coba lagi.") }),
           );
       })
       .finally(() => {
@@ -102,11 +103,11 @@ export function ComputerPanel({
     try {
       const changed = await addApp(name);
       if (changed.changed) setApps((current) => [...current, changed.app]);
-      setStatus(`${changed.app} kini diizinkan: klik biasa di dalamnya tidak tanya lagi.`);
+      setStatus(t("ui.computer.app_allowed", "{app} sekarang diizinkan. Klik biasa di dalamnya tidak tanya lagi.", { app: changed.app }));
       setNewApp("");
     } catch (err) {
       setError(
-        `Gagal menambah ${name}: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.computer.add_failed", "Gagal menambah {name}: {error}", { name, error: err instanceof Error ? err.message : t("ui.common.unknown_error_plain", "Ada yang salah. Coba lagi.") }),
       );
     } finally {
       setBusy(false);
@@ -120,10 +121,10 @@ export function ComputerPanel({
     try {
       const changed = await removeApp(app);
       if (changed.changed) setApps((current) => current.filter((item) => item !== app));
-      setStatus(`${app} dicabut: klik di dalamnya tanya lagi.`);
+      setStatus(t("ui.computer.app_revoked", "{app} dicabut. Klik di dalamnya tanya lagi.", { app }));
     } catch (err) {
       setError(
-        `Gagal mencabut ${app}: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.computer.revoke_failed", "Gagal mencabut {app}: {error}", { app, error: err instanceof Error ? err.message : t("ui.common.unknown_error_plain", "Ada yang salah. Coba lagi.") }),
       );
     } finally {
       setBusy(false);
@@ -138,12 +139,12 @@ export function ComputerPanel({
     setBusy(true);
     setError("");
     try {
-      const state = await requestStop("dihentikan dari panel komputer");
+      const state = await requestStop(t("ui.computer.stopped_reason", "Dihentikan dari panel komputer"));
       setStop(state);
-      setStatus("Tangan komputer dihentikan.");
+      setStatus(t("ui.panel.stopped", "Berhenti."));
     } catch (err) {
       setError(
-        `Gagal menghentikan: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.computer.stop_failed", "Gagal menghentikan: {error}", { error: err instanceof Error ? err.message : t("ui.common.unknown_error_plain", "Ada yang salah. Coba lagi.") }),
       );
     } finally {
       setBusy(false);
@@ -155,12 +156,12 @@ export function ComputerPanel({
     setBusy(true);
     setError("");
     try {
-      const state = await clearStop("dijalankan lagi dari panel komputer");
+      const state = await clearStop(t("ui.computer.restarted_reason", "Dijalankan lagi dari panel komputer"));
       setStop(state);
-      setStatus("Tangan komputer jalan lagi.");
+      setStatus(t("ui.panel.running_again", "Jalan lagi."));
     } catch (err) {
       setError(
-        `Gagal menjalankan lagi: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.computer.restart_failed", "Gagal menjalankan lagi: {error}", { error: err instanceof Error ? err.message : t("ui.common.unknown_error_plain", "Ada yang salah. Coba lagi.") }),
       );
     } finally {
       setBusy(false);
@@ -174,7 +175,7 @@ export function ComputerPanel({
       setEntries(audit.entries);
     } catch (err) {
       setError(
-        `Gagal memuat audit: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.computer.audit_load_failed", "Riwayat gagal dimuat: {error}", { error: err instanceof Error ? err.message : t("ui.common.unknown_error_plain", "Ada yang salah. Coba lagi.") }),
       );
     } finally {
       setBusy(false);
@@ -184,19 +185,16 @@ export function ComputerPanel({
   if (loading) {
     return (
       <div className="card">
-        <strong>Tangan komputer</strong>
-        <p className="muted">Memuat…</p>
+        <strong>{t("ui.panel.computer", "Tangan komputer")}</strong>
+        <p className="muted">{t("ui.panel.loading", "Memuat…")}</p>
       </div>
     );
   }
 
   return (
     <div className="card">
-      <strong>Tangan komputer</strong>
-      <p>
-        Klik biasa gratis di aplikasi yang diizinkan; yang merusak (tulis papan klip, seret,
-        tutup jendela) selalu tanya dulu. Semua tindakan tercatat di audit.
-      </p>
+      <strong>{t("ui.panel.computer", "Tangan komputer")}</strong>
+      <p>{t("ui.panel.computer_note", "Klik biasa gratis di aplikasi yang kamu izinkan. Tindakan berisiko selalu tanya dulu. Semua tindakan tercatat.")}</p>
       {error ? (
         <p aria-live="polite" className="error">
           {error}
@@ -204,40 +202,40 @@ export function ComputerPanel({
       ) : null}
       {status ? <p aria-live="polite">{status}</p> : null}
 
-      <strong>Aplikasi yang diizinkan</strong>
+      <strong>{t("ui.modules.connectors", "Aplikasi terhubung")}</strong>
       {apps.length === 0 ? (
-        <p className="muted">Belum ada: semua klik masih tanya dulu.</p>
+        <p className="muted">{t("ui.panel.ask_first", "Tanya dulu")}</p>
       ) : (
         <ul>
           {apps.map((app) => (
             <li key={app}>
               {app}{" "}
               <button type="button" onClick={() => void revoke(app)} disabled={busy}>
-                Cabut
+                {t("ui.panel.remove", "Cabut")}
               </button>
             </li>
           ))}
         </ul>
       )}
       <label>
-        Tambah aplikasi
+        {t("ui.panel.add_app", "Tambah aplikasi")}
         <input
           type="text"
           value={newApp}
           onChange={(event) => setNewApp(event.target.value)}
-          placeholder="Contoh: Notes"
+          placeholder={t("ui.panel.app_example", "Contoh: Notes")}
         />
       </label>
       <button type="button" onClick={() => void add()} disabled={busy || !newApp.trim()}>
-        Tambah
+        {t("ui.panel.add", "Tambah")}
       </button>
 
-      <strong>Berhenti darurat</strong>
+      <strong>{t("ui.panel.stop_computer", "Hentikan tangan komputer")}</strong>
       {stop?.active ? (
         <p aria-live="polite">
-          Dihentikan{stop.reason ? `: ${stop.reason}` : ""}.{" "}
+          {t("ui.panel.stopped_reason", "Dihentikan")}{stop.reason ? `: ${stop.reason}` : ""}.{" "}
           <button type="button" onClick={() => void resume()} disabled={busy}>
-            Jalankan lagi
+            {t("ui.panel.resume", "Jalankan lagi")}
           </button>
         </p>
       ) : (
@@ -248,22 +246,22 @@ export function ComputerPanel({
             onClick={() => void pressStop()}
             disabled={busy}
           >
-            {busy ? "Menghentikan…" : confirmingStop ? "Yakin hentikan tangan komputer?" : "Hentikan tangan komputer"}
+            {busy ? t("ui.panel.stopping", "Menghentikan…") : confirmingStop ? t("ui.panel.confirm_stop", "Yakin hentikan?") : t("ui.panel.stop_computer", "Hentikan tangan komputer")}
           </button>{" "}
           {confirmingStop && !busy ? (
             <button type="button" className="button-secondary" onClick={() => setConfirmingStop(false)}>
-              Batal
+              {t("ui.panel.cancel", "Batal")}
             </button>
           ) : null}
         </p>
       )}
 
-      <strong>Audit terakhir</strong>
+      <strong>{t("ui.audit.title", "Riwayat aman")}</strong>
       <button type="button" onClick={() => void reloadAudit()} disabled={busy}>
-        Muat ulang
+        {t("ui.panel.reload", "Muat ulang")}
       </button>
       {entries.length === 0 ? (
-        <p className="muted">Belum ada tindakan tercatat.</p>
+        <p className="muted">{t("ui.audit.empty", "Belum ada riwayat.")}</p>
       ) : (
         <ul>
           {entries.slice(0, 20).map((entry, index) => (

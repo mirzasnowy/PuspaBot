@@ -171,3 +171,23 @@ def test_gate_expired_token_denial_is_server_lines(ephemeral_keys):
             kind="send",
             content={"recipient": "a@contoh.id"},
         )
+
+
+def test_ui_catalog_parity_and_used_keys_exist():
+    import json
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    id_cat = json.loads((root / "puspa/i18n/locales/id.json").read_text())
+    en_cat = json.loads((root / "puspa/i18n/locales/en.json").read_text())
+    assert set(id_cat) == set(en_cat)
+    for key in id_cat:
+        ph = lambda s: sorted(re.findall(r"\{(\w+)\}", s))  # noqa: E731
+        assert ph(id_cat[key]) == ph(en_cat[key]), key
+    used = set()
+    for path in (root / "apps/pwa/src").rglob("*.ts*"):
+        if ".test." in path.name:
+            continue
+        used.update(re.findall(r'"(ui\.[a-z0-9_.]+)"', path.read_text()))
+    assert used <= set(id_cat), sorted(used - set(id_cat))

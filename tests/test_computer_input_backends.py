@@ -74,12 +74,18 @@ def test_xtest_drag_without_display_fails_closed(no_session):
         XTestInputBackend().drag(_node(), _node())
 
 
-def test_libxtst_is_missing_on_this_vm():
-    # libX11 is installed, libXtst is not: the loader must say
-    # so plainly instead of crashing on a missing symbol.
+def test_libxtst_loader_matches_this_vm():
+    # CI images differ: some ship libXtst, the dev VM does not.
+    # Either way the loader must agree with reality, never crash
+    # on a missing symbol or pretend a missing library loaded.
     assert ctypes.CDLL("libX11.so.6") is not None
-    with pytest.raises(BackendUnavailableError, match="XTest libraries not found"):
-        _load_xtest_libs()
+    try:
+        ctypes.CDLL("libXtst.so.6")
+    except OSError:
+        with pytest.raises(BackendUnavailableError, match="XTest libraries not found"):
+            _load_xtest_libs()
+    else:
+        assert _load_xtest_libs() is not None
 
 
 def test_libatspi_binds_the_editable_text_symbols():

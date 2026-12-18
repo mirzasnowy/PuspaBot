@@ -45,6 +45,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from puspa.db import connect as _db_connect
+from puspa.db import resolve_dsn as _resolve_dsn
 
 #: Fallback DSN when no DSN is passed and no env var is set (same
 #: convention as the rest of the codebase).
@@ -56,11 +57,11 @@ def _connect(dsn=None):
 
     The vault used to take this helper from the multi-user accounts
     module, which moved private with the hosted accounts. The
-    resolution order is unchanged: explicit DSN, then ``PUSPA_DSN``,
-    then ``PUSPA_TEST_DSN``, then the local default.
+    Same canonical resolution as the rest of Puspa, including
+    ``DATABASE_URL``. Vault rows must live in the same persistent
+    database as chat/config/sessions.
     """
-    resolved = dsn or os.environ.get("PUSPA_DSN") or os.environ.get("PUSPA_TEST_DSN") or DEFAULT_DSN
-    return _db_connect(resolved)
+    return _db_connect(_resolve_dsn(dsn))
 
 
 __all__ = [

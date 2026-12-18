@@ -1,7 +1,7 @@
 /**
- * ChatWidget (P-14): the five interactive widgets that render
+ * ChatWidget (P-14): the four interactive widgets that render
  * inside a chat message — calculator, form, comparison,
- * diagram, and simulation. The widget payload is declarative
+ * and diagram. The widget payload is declarative
  * JSON (see `puspa/pwa/chat_widgets.py`): the component only
  * renders what the payload describes, and holds the widget's
  * state (input values, the picked diagram node, the sort
@@ -17,44 +17,20 @@
  *   sort, and the cheapest row in each numeric column is
  *   highlighted.
  * - Diagram: an acyclic flow; tapping a node shows its detail.
- * - Simulation: the deterministic world simulator as a widget
- *   (prices per store, the PLN bill, a price chart, a day
- *   stepper, pay-bill and buy actions). Every step goes through
- *   the server, which re-derives the world from the widget's
- *   day and bill state; the new message replaces the widget in
- *   the thread.
- *
- * Honest limit: this is verified by vitest/jsdom interaction
- * tests, not by a tap or a slider drag on a real screen — this
- * VM has no live browser. The simulation shows only what the
- * deterministic simulator computes (fixed daily price drifts,
- * one PLN bill), not live market data.
  */
 import { useState } from "react";
 import {
-  formatRupiah,
-  simulateWidget,
   submitWidgetForm,
   type ChatMessage,
   type ChatWidget,
-  type SimulateWidgetAction,
 } from "../api/client";
 import { evaluateFormula, formatWidgetValue } from "../state/chatWidgets";
+import { translate as t, useLanguage } from "../state/language";
 
 export interface ChatWidgetProps {
   widget: ChatWidget;
   onNewMessage?: (message: ChatMessage) => void;
 }
-
-const CHART_WIDTH = 320;
-const CHART_HEIGHT = 160;
-
-const BILL_STATUS_LABELS: Record<string, string> = {
-  not_due: "Belum jatuh tempo",
-  due_soon: "Segera jatuh tempo",
-  due: "Jatuh tempo",
-  paid: "Lunas",
-};
 
 function CalculatorWidgetView({
   widget,
@@ -69,7 +45,7 @@ function CalculatorWidgetView({
   try {
     result = evaluateFormula(widget.formula, values);
   } catch (err) {
-    error = err instanceof Error ? err.message : "Rumus tidak bisa dihitung.";
+    error = err instanceof Error ? err.message : t("ui.widget.formula_error", "Rumus tidak bisa dihitung.");
   }
 
   return (
@@ -152,7 +128,7 @@ function FormWidgetView({
       setSubmitted(true);
       onNewMessage?.(message);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal mengirim formulir.");
+      setError(err instanceof Error ? err.message : t("ui.widget.form_error", "Gagal mengirim formulir."));
     } finally {
       setBusy(false);
     }
@@ -196,7 +172,7 @@ function FormWidgetView({
                 disabled={submitted}
                 onChange={(e) => setAnswer(field.id, e.target.value || null)}
               >
-                <option value="">Pilih…</option>
+                <option value="">{t("ui.widget.choose", "Pilih…")}</option>
                 {field.options?.map((option) => (
                   <option key={option} value={option}>
                     {option}
@@ -287,6 +263,7 @@ function ComparisonWidgetView({
       data-testid="chat-widget-comparison"
     >
       <strong>{widget.title}</strong>
+      <div className="table-wrap">
       <table>
         <thead>
           <tr>
@@ -319,6 +296,7 @@ function ComparisonWidgetView({
           ))}
         </tbody>
       </table>
+      </div>
     </article>
   );
 }
@@ -339,169 +317,41 @@ function DiagramWidgetView({
   return (
     <article className="card chat-card chat-widget-diagram" data-testid="chat-widget-diagram">
       <strong>{widget.title}</strong>
-      <ol>
-        {widget.nodes.map((node) => (
-          <li key={node.id}>
+      <div className="diagram-flow">
+        {widget.nodes.map((node, nodeIndex) => (
+          <span key={node.id} className="md-diagram-step">
+            {nodeIndex > 0 ? (
+              <span className="md-diagram-arrow" aria-hidden="true">↓</span>
+            ) : null}
             <button
               type="button"
-              className="button-secondary"
+              className="diagram-node"
               aria-pressed={selectedId === node.id}
               onClick={() => setSelectedId(node.id)}
             >
               {node.label}
             </button>
-            {(outgoing.get(node.id) ?? []).length > 0 ? (
+            {(outgoing.get(node.id) ?? []).length > 1 ? (
               <span className="muted">
-                {" "}
-                → {(outgoing.get(node.id) ?? []).map((id) => labelById.get(id)).join(", ")}
+                ke {(outgoing.get(node.id) ?? []).map((id) => labelById.get(id)).join(", ")}
               </span>
             ) : null}
-          </li>
+          </span>
         ))}
-      </ol>
+      </div>
       {selected ? (
         <p data-testid="diagram-detail">
-          <strong>{selected.label}:</strong> {selected.detail ?? "Tidak ada detail."}
+          <strong>{selected.label}:</strong> {selected.detail ?? t("ui.widget.no_detail", "Tidak ada detail.")}
         </p>
       ) : (
-        <p className="muted">Ketuk satu langkah untuk melihat detailnya.</p>
+        <p className="muted">{t("ui.widget.tap_step", "Ketuk satu langkah untuk melihat detailnya.")}</p>
       )}
     </article>
   );
 }
 
-function SimulationWidgetView({
-  widget,
-  onNewMessage,
-}: {
-  widget: Extract<ChatWidget, { kind: "simulation" }>;
-  onNewMessage?: (message: ChatMessage) => void;
-}) {
-  const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const maxPrice = Math.max(
-    1,
-    ...widget.history.flatMap((day) => Object.values(day.prices)),
-  );
-  const barGroupWidth = CHART_WIDTH / Math.max(1, widget.history.length);
-  const barWidth = Math.max(2, barGroupWidth / (widget.stores.length + 1));
-
-  async function runAction(action: SimulateWidgetAction) {
-    if (busyAction !== null) return;
-    setBusyAction(action.type);
-    setError(null);
-    try {
-      const message = await simulateWidget(widget, action);
-      onNewMessage?.(message);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Langkah simulasi gagal.");
-    } finally {
-      setBusyAction(null);
-    }
-  }
-
-  return (
-    <article
-      className="card chat-card chat-widget-simulation"
-      data-testid="chat-widget-simulation"
-    >
-      <strong>{widget.title}</strong>
-      <p className="muted">
-        Hari simulasi {widget.day} (mulai hari {widget.start_day}) — harga simulasi, bukan harga
-        pasar.
-      </p>
-      <table>
-        <thead>
-          <tr>
-            <th>Toko</th>
-            <th>Harga hari ini</th>
-            <th />
-          </tr>
-        </thead>
-        <tbody>
-          {widget.stores.map((store) => (
-            <tr key={store}>
-              <th scope="row">{store}</th>
-              <td>{formatRupiah(widget.prices[store] ?? 0)}</td>
-              <td>
-                <button
-                  type="button"
-                  className="button-secondary"
-                  disabled={busyAction !== null}
-                  onClick={() => void runAction({ type: "buy_from_store", store })}
-                >
-                  Beli di {store}
-                </button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <svg
-        width={CHART_WIDTH}
-        height={CHART_HEIGHT}
-        role="img"
-        aria-label={`Harga simulasi per hari: ${widget.history
-          .map((d) => `hari ${d.day}`)
-          .join(", ")}`}
-      >
-        {widget.history.map((day, dayIndex) =>
-          widget.stores.map((store, storeIndex) => {
-            const value = day.prices[store] ?? 0;
-            const height = (value / maxPrice) * (CHART_HEIGHT - 24);
-            return (
-              <rect
-                key={`${day.day}-${store}`}
-                data-testid="simulation-bar"
-                x={dayIndex * barGroupWidth + storeIndex * barWidth + 1}
-                y={CHART_HEIGHT - 20 - height}
-                width={barWidth - 1}
-                height={height}
-                fill="currentColor"
-                opacity={0.45 + storeIndex * 0.2}
-              >
-                <title>
-                  Hari {day.day} {store}: {formatRupiah(value)}
-                </title>
-              </rect>
-            );
-          }),
-        )}
-      </svg>
-      <p>
-        Tagihan {widget.bill_id}: {BILL_STATUS_LABELS[widget.bill.status] ?? widget.bill.status} —{" "}
-        {widget.bill_paid
-          ? "lunas"
-          : `Rp${widget.bill.amount_due.toLocaleString("id-ID")} jatuh tempo hari ${widget.bill.due_day}`}
-      </p>
-      <div className="approval-actions">
-        <button
-          type="button"
-          disabled={busyAction !== null || widget.day >= 30}
-          onClick={() => void runAction({ type: "advance_day" })}
-        >
-          {busyAction === "advance_day" ? "Lanjut…" : "Hari berikutnya"}
-        </button>
-        <button
-          type="button"
-          className="button-secondary"
-          disabled={busyAction !== null || widget.bill_paid}
-          onClick={() => void runAction({ type: "pay_bill" })}
-        >
-          {widget.bill_paid ? "Tagihan lunas" : "Bayar tagihan"}
-        </button>
-      </div>
-      {error ? (
-        <p role="alert" className="error">
-          {error}
-        </p>
-      ) : null}
-    </article>
-  );
-}
-
 export function ChatWidget({ widget, onNewMessage }: ChatWidgetProps) {
+  useLanguage();
   switch (widget.kind) {
     case "calculator":
       return <CalculatorWidgetView widget={widget} />;
@@ -511,8 +361,6 @@ export function ChatWidget({ widget, onNewMessage }: ChatWidgetProps) {
       return <ComparisonWidgetView widget={widget} />;
     case "diagram":
       return <DiagramWidgetView widget={widget} />;
-    case "simulation":
-      return <SimulationWidgetView widget={widget} onNewMessage={onNewMessage} />;
     default:
       return null;
   }

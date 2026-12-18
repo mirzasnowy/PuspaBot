@@ -21,10 +21,14 @@
 import { useState } from "react";
 import { formatRupiah, type CardOption, type ChatCard } from "../api/client";
 import { mapTiles, projectPoint } from "../state/chatCards";
+import { translate as t } from "../state/language";
 
 export interface ChatCardProps {
   card: ChatCard;
   onPickOption?: (option: CardOption) => void;
+  /** Jawaban yang sudah tercatat di riwayat persisten (sesudah
+   * reload/restart kartu tampil terkunci, tidak bisa dijawab ulang). */
+  pickedLabel?: string;
 }
 
 const MAP_WIDTH = 320;
@@ -68,12 +72,12 @@ function DraftCardView({ card }: { card: Extract<ChatCard, { kind: "draft" }> })
   return (
     <article className="card chat-card chat-card-draft" data-testid="chat-card-draft">
       <strong>{card.title}</strong>
-      {card.recipient ? <p className="muted">Ke: {card.recipient}</p> : null}
-      {card.subject ? <p className="muted">Perihal: {card.subject}</p> : null}
+      {card.recipient ? <p className="muted">{t("ui.chatcard.to", "Ke")}: {card.recipient}</p> : null}
+      {card.subject ? <p className="muted">{t("ui.chatcard.subject", "Perihal")}: {card.subject}</p> : null}
       <pre>{card.body}</pre>
       <div className="approval-actions">
         <button type="button" onClick={onCopy}>
-          {copied ? "Disalin" : "Salin draft"}
+          {copied ? t("ui.chatcard.copied", "Tersalin") : t("ui.chatcard.copy_draft", "Salin draf")}
         </button>
         {card.mailto ? (
           <a className="button-secondary" href={card.mailto}>
@@ -93,16 +97,30 @@ function DraftCardView({ card }: { card: Extract<ChatCard, { kind: "draft" }> })
 function OptionsCardView({
   card,
   onPickOption,
+  pickedLabel: recordedLabel,
 }: {
   card: Extract<ChatCard, { kind: "options" }>;
   onPickOption?: (option: CardOption) => void;
+  pickedLabel?: string;
 }) {
-  const [pickedId, setPickedId] = useState<string | null>(null);
+  const [pickedId, setPickedId] = useState<string | null>(
+    recordedLabel ? "recorded" : null,
+  );
+  const [pickedLabel, setPickedLabel] = useState<string | null>(recordedLabel ?? null);
+  const [showOther, setShowOther] = useState(false);
+  const [otherText, setOtherText] = useState("");
 
   function onPick(option: CardOption) {
     if (pickedId !== null) return;
     setPickedId(option.id);
+    setPickedLabel(option.label);
     onPickOption?.(option);
+  }
+
+  function onSendOther() {
+    const label = otherText.trim();
+    if (!label || pickedId !== null) return;
+    onPick({ id: "other", label });
   }
 
   return (
@@ -121,9 +139,31 @@ function OptionsCardView({
             {option.detail ? ` — ${option.detail}` : ""}
           </button>
         ))}
+        <button
+          type="button"
+          className="button-secondary"
+          disabled={pickedId !== null}
+          onClick={() => setShowOther(true)}
+        >
+          {t("ui.chatcard.other", "Lainnya")}
+        </button>
       </div>
+      {showOther && pickedId === null ? (
+        <div className="approval-actions">
+          <input
+            value={otherText}
+            onChange={(e) => setOtherText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") onSendOther(); }}
+            placeholder={t("ui.chatcard.other_placeholder", "Tulis pilihanmu sendiri…")}
+            aria-label={t("ui.chatcard.other", "Lainnya")}
+          />
+          <button type="button" className="button-primary" disabled={otherText.trim().length === 0} onClick={onSendOther}>
+            {t("ui.chat.send", "Kirim")}
+          </button>
+        </div>
+      ) : null}
       {pickedId !== null ? (
-        <p className="muted">Dipilih: {card.options.find((o) => o.id === pickedId)?.label}</p>
+        <p className="muted">{t("ui.chatcard.picked", "Dipilih")}: {pickedLabel}</p>
       ) : null}
     </article>
   );
@@ -140,7 +180,8 @@ function ChartCardView({ card }: { card: Extract<ChatCard, { kind: "chart" }> })
     <article className="card chat-card chat-card-chart" data-testid="chat-card-chart">
       <strong>{card.title}</strong>
       <svg
-        width={CHART_WIDTH}
+        viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
+        width="100%"
         height={CHART_HEIGHT}
         role="img"
         aria-label={`${card.title}: ${card.points.map((p) => `${p.label} ${formatChartValue(card.metric, p.value)}`).join(", ")}`}
@@ -161,8 +202,11 @@ function ChartCardView({ card }: { card: Extract<ChatCard, { kind: "chart" }> })
                 height={height}
                 fill="currentColor"
               />
+              <text x={x + (barWidth - 4) / 2} y={Math.max(10, CHART_HEIGHT - 24 - height)} textAnchor="middle" fontSize="10" fontWeight="700">
+                {formatChartValue(card.metric, point.value)}
+              </text>
               <text x={x + (barWidth - 4) / 2} y={CHART_HEIGHT - 6} textAnchor="middle" fontSize="9">
-                {point.label.slice(5)}
+                {/^\d{4}-\d{2}-\d{2}/.test(point.label) ? point.label.slice(5) : point.label}
               </text>
             </g>
           );
@@ -243,18 +287,20 @@ function MapCardView({ card }: { card: Extract<ChatCard, { kind: "map" }> }) {
       </div>
       <p className="muted">
         Peta: OpenStreetMap (tile gratis). {card.markers.length} marker
-        {card.route.length >= 2 ? `, rute ${card.route.length} titik` : ""}.
+        {card.route.length >= 2 ? `, ${t("ui.chatcard.route", "rute {count} titik", { count: card.route.length })}` : ""}.
       </p>
     </article>
   );
 }
 
-export function ChatCard({ card, onPickOption }: ChatCardProps) {
+export function ChatCard({ card, onPickOption, pickedLabel }: ChatCardProps) {
   switch (card.kind) {
     case "draft":
       return <DraftCardView card={card} />;
     case "options":
-      return <OptionsCardView card={card} onPickOption={onPickOption} />;
+      return (
+        <OptionsCardView card={card} onPickOption={onPickOption} pickedLabel={pickedLabel} />
+      );
     case "chart":
       return <ChartCardView card={card} />;
     case "map":

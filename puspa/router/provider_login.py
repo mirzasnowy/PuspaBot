@@ -556,7 +556,7 @@ class ProviderLoginConfig:
             client_id=self.client_id,
             client_secret=self.client_secret,
             scope=self.scope,
-            simulated=True,
+            simulated=False,
             notes=self.notes,
             refresh_json=(self.token_request_format == "json"),
             refresh_grant=self.refresh_supported,

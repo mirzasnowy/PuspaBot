@@ -90,7 +90,37 @@ be retried later and stays visible through
 ## What this does not do
 
 This module owns the durable store, the nightly rebuild, the
-journal, and reading edits back. Deciding what a turn produced
-(extracting decisions, corrections, and facts from the turn's
-history) is a separate item; the loop hook records the turn's
-outcome only.
+journal, and reading edits back. Deciding what a turn produced is
+the conservative extractor in `puspa/memory/turn_extraction.py`
+(explicit markers in the last user message only); the committer
+records those items plus the turn's outcome.
+
+## Durable working memory and hybrid recall
+
+Working memory (the few live slots the brain holds, with decay and
+rehearsal) is durable: `puspa/memory/persistent_working.py` stores
+the slots in `working_memory_items` (migration
+`0051_working_memory`) and writes every change through in one
+transaction, so a restart resumes with the same slots and decay
+keeps running from the stored touch time. Rehearsal still promotes
+to a proposed fact, never silently active.
+
+The turn commit is mandatory wiring, not an optional hook: a
+database-backed `TurnLoop` builds its committer itself
+(`turn_committer=False` is the explicit opt-out), the scheduler's
+routine loop wires it explicitly, and the PWA chat wrapper commits
+every finished real turn through `puspa/pwa/memory_wiring.py`
+(demo/showcase simulation is never memory). Extraction is
+conservative: only the last user message, only explicit
+preference/correction/commitment/decision/fact markers, all
+`user_stated`, plus the reply as outcome. A failed write queues in
+`turn_commit_retries` and goes `dead` after the retry cap; the
+turn reports failed, never success. Committed items are then held
+in durable working memory.
+
+Recall is hybrid (`puspa/memory/hybrid.py`): SQL key match plus
+live working slots, lexical FTS (Postgres `tsvector`, FTS5 BM25
+fallback), vector similarity (pgvector when present, local cosine
+otherwise), entity/concept graph hops, fused with reciprocal rank
+fusion and reranked. Each signal fails alone and names itself in
+`fallbacks`; retrieval never invents a result.

@@ -1,11 +1,11 @@
 """Interactive widgets for the Chat screen (P-14, plan section 12.10).
 
-Chat can show five kinds of interactive widget, all as declarative
+Chat can show four kinds of interactive widget, all as declarative
 JSON payloads attached to a chat message under its ``widget`` key —
 the same split as the B7 mockup doc and the P-12 rich cards: data
 describes the widget, the renderer decides how to show it. The
 difference from a P-12 card is state: a widget responds to the
-user's input (typing, sliding, submitting, stepping a simulation)
+user's input (typing, sliding, submitting, submitting a form)
 instead of only being looked at.
 
 - ``calculator`` — number/slider inputs plus a formula; the
@@ -19,23 +19,14 @@ instead of only being looked at.
   them as a chat message, like the options card sends a label.
 - ``comparison`` — a table of rows against named columns
   (numeric columns are sortable and the cheapest row is
-  highlighted); the bot builds one from the simulated prices
-  with :func:`price_compare_widget`.
+  highlighted); rows must come from a real source.
 - ``diagram`` — nodes and edges, an acyclic flow the user can
   tap through: tapping a node shows its detail.
-- ``simulation`` — the deterministic world simulator
-  (``puspa.world.simulator.SimulatedWorld``) exposed as a
-  widget: prices per store per day, the PLN bill, a day stepper
-  and a pay-bill action. The widget is stateless: it carries
-  its day and bill state, and every step re-derives the world
-  from that state, so a forged widget whose prices do not match
-  the simulator is refused instead of trusted.
 
 Widgets ride on the in-memory chat store (``app.state.chat``):
 :func:`append_widget_message` appends a ``"puspa"`` message with
 its widget, the same list ``POST /api/chat`` appends to. No new
-database table and no migration: the simulator is pure
-in-memory maths and the widgets live in the chat store.
+database table and no migration; widgets live in the chat store.
 
 Honest limit, stated here and in ``docs/chat-widgets.md``:
 the widgets are verified by the Python tests plus vitest/jsdom
@@ -52,14 +43,6 @@ import ast
 import math
 import time
 
-from ..world.simulator import (
-    BILL_ID,
-    EPISODE_START_DAY,
-    PRODUCT_ID,
-    STORES,
-    SimulatedWorld,
-)
-
 __all__ = [
     "append_widget_message",
     "best_row",
@@ -71,9 +54,6 @@ __all__ = [
     "evaluate_formula",
     "form_widget",
     "format_widget_value",
-    "price_compare_widget",
-    "simulate_step",
-    "simulation_widget",
     "validate_form_submission",
     "validate_widget",
 ]
@@ -85,13 +65,10 @@ MAX_COLUMNS = 6
 MAX_ROWS = 20
 MAX_NODES = 40
 MAX_EDGES = 80
-MAX_SIMULATION_DAY = 30
-SIMULATION_HISTORY_DAYS = 16
 
 _FORM_FIELD_KINDS = ("text", "number", "select", "checkbox")
 _INPUT_KINDS = ("number", "slider")
 _VALUE_FORMATS = ("number", "rupiah", "percent")
-_SIMULATION_ACTIONS = ("advance_day", "pay_bill", "buy_from_store")
 
 
 def _require(condition: bool, message: str) -> None:
@@ -619,205 +596,6 @@ def diagram_widget(
     }
 
 
-# -- simulation ----------------------------------------------------------
-
-
-def _world_at(day: int, bill_paid: bool) -> SimulatedWorld:
-    world = SimulatedWorld(start_day=EPISODE_START_DAY)
-    world.day = day
-    world.bill_paid = bill_paid
-    return world
-
-
-def _simulation_state(world: SimulatedWorld) -> dict:
-    """The widget state derived from one simulator world.
-
-    ``prices`` are the current day's prices per store, ``bill``
-    is the bill observation, and ``history`` is the price per
-    store for every day from the episode start to the current
-    day (at most 16 entries), so the widget can draw the price
-    chart without asking the server again.
-    """
-    prices = {store: world.price(PRODUCT_ID, store) for store in STORES}
-    history = []
-    for day in range(EPISODE_START_DAY, world.day + 1):
-        probe = _world_at(day, world.bill_paid)
-        history.append(
-            {"day": day, "prices": {store: probe.price(PRODUCT_ID, store) for store in STORES}}
-        )
-    return {
-        "prices": prices,
-        "bill": world.observe_bill(),
-        "history": history[-SIMULATION_HISTORY_DAYS:],
-    }
-
-
-def simulation_widget(
-    *,
-    title: str | None = None,
-    day: int = EPISODE_START_DAY,
-    bill_paid: bool = False,
-    product_id: str = PRODUCT_ID,
-) -> dict:
-    """One simulation widget from the deterministic world simulator.
-
-    The widget carries the day and the bill state; its prices
-    and bill are computed by :class:`SimulatedWorld`, never
-    typed in by hand. The only product the simulator knows is
-    the watched phone, so any other ``product_id`` is refused.
-    """
-    _require(product_id == PRODUCT_ID, f"simulator only knows product {PRODUCT_ID!r}")
-    _require(
-        isinstance(day, int) and not isinstance(day, bool),
-        "simulation day must be an integer",
-    )
-    _require(
-        EPISODE_START_DAY <= day <= MAX_SIMULATION_DAY,
-        f"simulation day must be between {EPISODE_START_DAY} and {MAX_SIMULATION_DAY}",
-    )
-    _require(isinstance(bill_paid, bool), "bill_paid must be a boolean")
-    world = _world_at(day, bill_paid)
-    state = _simulation_state(world)
-    return {
-        "kind": "simulation",
-        "title": title or "Price + bill simulation",
-        "product_id": product_id,
-        "stores": list(STORES),
-        "start_day": EPISODE_START_DAY,
-        "day": day,
-        "bill_id": BILL_ID,
-        "bill_paid": bill_paid,
-        "prices": state["prices"],
-        "bill": state["bill"],
-        "history": state["history"],
-    }
-
-
-def _validate_simulation(widget: dict) -> dict:
-    """Re-derive a simulation widget from the simulator.
-
-    The day and bill state are the widget's own; everything
-    else (prices, bill, history) must match what the simulator
-    computes for that state, so a hand-forged widget claiming
-    prices the simulator never produced is refused.
-    """
-    day = widget.get("day")
-    bill_paid = widget.get("bill_paid")
-    if not isinstance(day, int) or isinstance(day, bool):
-        raise ValueError("simulation day must be an integer")
-    _require(
-        EPISODE_START_DAY <= day <= MAX_SIMULATION_DAY,
-        f"simulation day must be between {EPISODE_START_DAY} and {MAX_SIMULATION_DAY}",
-    )
-    if not isinstance(bill_paid, bool):
-        raise ValueError("bill_paid must be a boolean")
-    product_id = widget.get("product_id")
-    if not isinstance(product_id, str):
-        raise ValueError(f"simulator only knows product {PRODUCT_ID!r}")
-    rebuilt = simulation_widget(
-        title=widget.get("title"),
-        day=day,
-        bill_paid=bill_paid,
-        product_id=product_id,
-    )
-    _require(
-        widget.get("stores") == rebuilt["stores"]
-        and widget.get("start_day") == rebuilt["start_day"]
-        and widget.get("bill_id") == rebuilt["bill_id"],
-        "simulation widget header does not match the simulator",
-    )
-    _require(
-        widget.get("prices") == rebuilt["prices"], "simulation prices do not match the simulator"
-    )
-    _require(widget.get("bill") == rebuilt["bill"], "simulation bill does not match the simulator")
-    _require(
-        widget.get("history") == rebuilt["history"],
-        "simulation history does not match the simulator",
-    )
-    return rebuilt
-
-
-def simulate_step(widget: dict, action: dict) -> tuple[dict, dict]:
-    """Apply one user action to a simulation widget.
-
-    The widget is stateless, so the step rebuilds the world at
-    the widget's day and bill state, applies the action through
-    :meth:`SimulatedWorld.act`, and returns the rebuilt widget
-    plus the outcome. ``advance_day`` moves one day forward
-    (never past day 30); ``pay_bill`` pays the PLN bill (refused
-    when already paid); ``buy_from_store`` buys the watched
-    phone at the current simulated price (the widget itself does
-    not change — only the outcome carries the price).
-    """
-    _require(
-        isinstance(widget, dict) and widget.get("kind") == "simulation",
-        "widget must be a simulation",
-    )
-    cleaned = _validate_simulation(widget)
-    _require(isinstance(action, dict), "simulation action must be an object")
-    action_type = action.get("type")
-    _require(action_type in _SIMULATION_ACTIONS, f"unknown simulation action {action_type!r}")
-    world = _world_at(cleaned["day"], cleaned["bill_paid"])
-    if action_type == "advance_day":
-        _require(
-            cleaned["day"] < MAX_SIMULATION_DAY,
-            f"simulation cannot advance past day {MAX_SIMULATION_DAY}",
-        )
-        outcome = world.act({"type": "wait_day"})
-        return simulation_widget(day=world.day, bill_paid=world.bill_paid), outcome
-    if action_type == "pay_bill":
-        outcome = world.act({"type": "pay_bill", "bill_id": BILL_ID})
-        _require(bool(outcome.get("success")), "bill is already paid")
-        return simulation_widget(day=world.day, bill_paid=world.bill_paid), outcome
-    store = action.get("store")
-    _require(store in STORES, f"unknown store {store!r}")
-    outcome = world.act({"type": "buy_from_store", "product_id": PRODUCT_ID, "store": store})
-    return cleaned, outcome
-
-
-def price_compare_widget(*, product_id: str = PRODUCT_ID, day: int = EPISODE_START_DAY) -> dict:
-    """A comparison widget built from the simulator's prices.
-
-    One row per store with the simulated price that day — the
-    bot's one-call way to show "where is the phone cheapest
-    right now" without hand-typing prices that could disagree
-    with the simulator. The prices are simulated, not live
-    market data; the widget title says so.
-    """
-    _require(product_id == PRODUCT_ID, f"simulator only knows product {PRODUCT_ID!r}")
-    _require(
-        isinstance(day, int) and not isinstance(day, bool),
-        "comparison day must be an integer",
-    )
-    _require(
-        EPISODE_START_DAY <= day <= MAX_SIMULATION_DAY,
-        f"comparison day must be between {EPISODE_START_DAY} and {MAX_SIMULATION_DAY}",
-    )
-    world = _world_at(day, bill_paid=False)
-    return comparison_widget(
-        title=f"Simulated phone prices — day {day} (simulator, not live prices)",
-        columns=[
-            {"id": "price", "label": "Price (Rp)", "numeric": True},
-            {"id": "trend", "label": "Daily trend", "numeric": False},
-        ],
-        rows=[
-            {
-                "id": store,
-                "label": store,
-                "values": {
-                    "price": world.price(PRODUCT_ID, store),
-                    "trend": {
-                        "Tokopedia": "Falls Rp2,000/day",
-                        "Shopee": "Rises Rp3,000/day",
-                        "Blibli": "No change",
-                    }[store],
-                },
-            }
-            for store in STORES
-        ],
-    )
-
-
 # -- validation + chat seam ----------------------------------------------
 
 
@@ -857,13 +635,11 @@ def validate_widget(widget: dict) -> dict:
             nodes=_require_list(widget.get("nodes"), "diagram nodes"),
             edges=_require_list(widget.get("edges"), "diagram edges"),
         )
-    if kind == "simulation":
-        return _validate_simulation(widget)
     raise ValueError(f"unknown widget kind {kind!r}")
 
 
 def build_widget(kind: str, **fields) -> dict:
-    """Build one widget by kind (``calculator`` / ``form`` / ``comparison`` / ``diagram`` / ``simulation``)."""
+    """Build one widget by kind (``calculator`` / ``form`` / ``comparison`` / ``diagram``)."""
     return validate_widget({"kind": kind, **fields})
 
 

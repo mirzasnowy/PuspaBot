@@ -9,9 +9,9 @@ import type { Agent } from "../api/client";
 export type ConnectorName = "gmail" | "drive" | "calendar";
 
 export const CONNECTORS: { name: ConnectorName; label: string; scope: string }[] = [
-  { name: "gmail", label: "Gmail", scope: "Read mail" },
-  { name: "drive", label: "Drive", scope: "Read files" },
-  { name: "calendar", label: "Calendar", scope: "Read events" },
+  { name: "gmail", label: "Gmail", scope: "baca email" },
+  { name: "drive", label: "Drive", scope: "baca berkas" },
+  { name: "calendar", label: "Kalender", scope: "baca acara" },
 ];
 
 export interface ConnectorsState {
@@ -55,20 +55,8 @@ export interface ChannelStatus {
 
 export function channelList(): ChannelStatus[] {
   return [
-    { name: "Gmail", kind: "connector", status: "available", note: "Grant per agent below." },
-    { name: "Drive", kind: "connector", status: "available", note: "Grant per agent below." },
-    { name: "Calendar", kind: "connector", status: "available", note: "Grant per agent below." },
-    {
-      name: "Telegram",
-      kind: "messaging",
-      status: "not_available",
-      note: "Planned after MVP (G14 gateway).",
-    },
-    {
-      name: "WhatsApp",
-      kind: "messaging",
-      status: "not_available",
-      note: "Planned after MVP (G14 gateway).",
-    },
+    { name: "Gmail", kind: "connector", status: "available", note: "Izin diberikan per agen di bawah." },
+    { name: "Drive", kind: "connector", status: "available", note: "Izin diberikan per agen di bawah." },
+    { name: "Kalender", kind: "connector", status: "available", note: "Izin diberikan per agen di bawah." },
   ];
 }

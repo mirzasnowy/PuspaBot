@@ -270,6 +270,21 @@ def validate_base_url(base_url: str) -> str:
         raise ValueError(f"base URL {cleaned!r} has no host")
     if parsed.username or parsed.password:
         raise ValueError("base URL must not contain credentials (userinfo)")
+    from puspa.pwa.model_settings import (
+        assert_public_https_url,
+        ssrf_strict_env,
+    )
+    from puspa.pwa.model_settings import (
+        validate_base_url as _validate_model_base_url,
+    )
+
+    _validate_model_base_url(cleaned)  # literal metadata/private IP: semua mode
+
+    if ssrf_strict_env():
+        # Showcase/hosted: https publik saja, tanpa host lokal/IP
+        # private/metadata (P0 SSRF 18 Dec 2026). Instance privat
+        # tetap boleh provider lokal.
+        return assert_public_https_url(cleaned)
     return cleaned
 
 
@@ -558,6 +573,22 @@ def resolve_capability(user_id, capability: str, dsn=None) -> dict:
     """
     route = get_route(user_id, capability, dsn=dsn)
     provider = route.provider
+    if capability in ("chat", "vision") and route.is_default:
+        kwargs = _resolve_model_selection_kwargs(user_id, dsn=dsn)
+        # Chat default IS the selection; vision only inherits format/auth
+        # when it already routes to the same provider (never silently
+        # swaps the vision provider/model for the chat selection).
+        if kwargs and (capability == "chat" or kwargs.get("provider") == provider):
+            return {
+                "provider": kwargs.get("provider", "openrouter"),
+                "model": kwargs.get("model") or route.model,
+                "base_url": kwargs.get("base_url") or route.base_url,
+                "api_key": kwargs.get("api_key"),
+                "api_format": kwargs.get("api_format", "openai_chat"),
+                "auth_header": kwargs.get("auth_header"),
+                "auth_scheme": kwargs.get("auth_scheme"),
+                "custom_headers": kwargs.get("custom_headers") or {},
+            }
     if provider is None:
         raise ValueError(
             f"capability {capability!r} has no provider yet: pick one in Settings first"
@@ -574,12 +605,38 @@ def resolve_capability(user_id, capability: str, dsn=None) -> dict:
             "model": kwargs.get("model"),
             "base_url": kwargs.get("base_url"),
             "api_key": kwargs.get("api_key"),
+            "api_format": kwargs.get("api_format", "openai_chat"),
+            "auth_header": kwargs.get("auth_header"),
+            "auth_scheme": kwargs.get("auth_scheme"),
+            "custom_headers": kwargs.get("custom_headers") or {},
         }
+    # Stored route has no format column: derive the provider's official
+    # format so anthropic/gemini routes are not sent OpenAI-shaped.
+    derived_format = {
+        "anthropic": "anthropic_messages",
+        "gemini": "gemini_native",
+        "google": "gemini_native",
+    }.get(provider, "openai_chat")
+    base_url = route.base_url or KNOWN_BASE_URLS.get(provider)
+    if derived_format == "gemini_native" and not route.base_url:
+        from puspa.pwa.model_settings import GEMINI_NATIVE_BASE_URL
+
+        base_url = GEMINI_NATIVE_BASE_URL
+    if base_url:
+        # Legacy/hand-edited rows: literal metadata/private IPs are
+        # rejected in every mode before a vault key is resolved.
+        from puspa.pwa.model_settings import validate_base_url as _validate_model_base_url
+
+        base_url = _validate_model_base_url(base_url)
     return {
         "provider": provider,
         "model": route.model,
-        "base_url": route.base_url or KNOWN_BASE_URLS.get(provider),
+        "base_url": base_url,
         "api_key": _resolve_key(user_id, provider, dsn=dsn),
+        "api_format": derived_format,
+        "auth_header": None,
+        "auth_scheme": None,
+        "custom_headers": {},
     }
 
 
@@ -603,6 +660,9 @@ def resolve_chat_kwargs(user_id, dsn=None) -> dict:
         kwargs["api_key"] = resolved["api_key"]
     if resolved["model"] is not None:
         kwargs["model"] = resolved["model"]
+    for field in ("api_format", "auth_header", "auth_scheme", "custom_headers"):
+        if resolved.get(field):
+            kwargs[field] = resolved[field]
     return kwargs
 
 
@@ -627,7 +687,22 @@ def complete_vision_for_user(
     """
     from puspa.router.complete import complete_messages
 
+    forbidden = {
+        "api_key",
+        "provider",
+        "api_format",
+        "auth_header",
+        "auth_scheme",
+        "custom_headers",
+        "base_url",
+    } & set(kwargs)
+    if forbidden:
+        raise ValueError(
+            "Pengaturan model tidak boleh ditimpa pemanggil: " + ", ".join(sorted(forbidden))
+        )
     resolved = resolve_capability(user_id, "vision", dsn=dsn)
+    if resolved["provider"] != "hosted" and "key_resolver" in kwargs:
+        raise ValueError("Pengaturan model tidak boleh ditimpa pemanggil: key_resolver")
     if resolved["provider"] == "hosted":
         merged = dict(kwargs)
     else:
@@ -636,6 +711,10 @@ def complete_vision_for_user(
             "model": resolved["model"],
             "base_url": resolved["base_url"],
             "api_key": resolved["api_key"],
+            "api_format": resolved.get("api_format", "openai_chat"),
+            "auth_header": resolved.get("auth_header"),
+            "auth_scheme": resolved.get("auth_scheme"),
+            "custom_headers": resolved.get("custom_headers") or {},
             **kwargs,
         }
     return complete_messages(messages, role="vision", user_id=user_id, dsn=dsn, **merged)
@@ -715,13 +794,14 @@ def generate_image(
     http = client
     if http is None:
         if transport is not None:
-            http = httpx.Client(transport=transport, timeout=timeout)
+            http = httpx.Client(transport=transport, timeout=timeout, follow_redirects=False)
         else:
             http = httpx.Client(
                 proxy=_proxy_from_env(),
                 trust_env=False,
                 verify=ssl.create_default_context(),
                 timeout=timeout,
+                follow_redirects=False,
             )
     try:
         try:
@@ -730,14 +810,20 @@ def generate_image(
                 json={"model": model, "prompt": prompt.strip(), "size": size},
                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
                 timeout=timeout,
+                follow_redirects=False,
             )
         except httpx.TimeoutException as exc:
             raise RuntimeError(
                 f"{provider}/{model} image request timed out after {timeout}s"
             ) from exc
         except httpx.HTTPError as exc:
+            from puspa.router.complete import _redact
+
             raise RuntimeError(
-                f"{provider}/{model} image request failed: {type(exc).__name__}: {exc}"
+                _redact(
+                    f"{provider}/{model} image request failed: {type(exc).__name__}: {exc}",
+                    [key],
+                )
             ) from exc
         if response.status_code < 200 or response.status_code >= 300:
             detail = ""
@@ -747,9 +833,11 @@ def generate_image(
                 ) or response.text[:300]
             except ValueError:
                 detail = response.text[:300]
+            from puspa.router.complete import _redact
+
             raise RuntimeError(
                 f"{provider}/{model} rejected the image request"
-                + (f": {detail}" if detail else ""),
+                + (f": {_redact(detail, [key])}" if detail else ""),
             )
         try:
             payload = response.json()

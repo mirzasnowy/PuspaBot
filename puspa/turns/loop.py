@@ -46,11 +46,9 @@ import contextlib
 import threading
 import time
 import uuid
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from puspa.db import Error as PsycopgError
 from puspa.observability import metrics as observability_metrics
 from puspa.observability import tracing as observability_tracing
 from puspa.router.fallback import AllTiersFailed, ProviderFailure
@@ -62,66 +60,48 @@ if TYPE_CHECKING:  # pragma: no cover - typing only, no runtime import
 from .budget import IterationBudget, SubagentIterationBudget, TurnBudgetExceeded
 from .config import TurnConfig
 from .conflict_wiring import apply_conflict_gate
+from .finish import TurnFinishMixin
 from .intercepts import InterceptedTools
 from .interrupt import TurnInterrupted, TurnTimeout
 from .messages import InternalMessage, enforce_alternation
+from .result import (
+    TURN_BUDGET_EXCEEDED,
+    TURN_COMPLETED,
+    TURN_FAILED,
+    TURN_INTERRUPTED,
+    TurnResult,
+    _last_user_text,
+    _result_text,
+)
 from .turn_api import ModelReply, call_model
 from .turn_api_error import describe_failure
 from .turn_overflow import check_overflow
 from .turn_prepare import prepare_iteration
-from .turn_recover import (
-    interruption_note,
-    recovery_note,
-    restore_checkpoint,
-    take_checkpoint,
-    timeout_note,
-)
+from .turn_recover import take_checkpoint, timeout_note
 from .turn_truncate import truncate_history
 
 __all__ = ["TurnLoop", "TurnResult", "make_task_executor"]
 
-#: Turn statuses. "failed" covers timeouts, all-tiers failures,
-#: and Rupiah-budget exhaustion; the message says which.
-TURN_COMPLETED = "completed"
-TURN_INTERRUPTED = "interrupted"
-TURN_BUDGET_EXCEEDED = "budget_exceeded"
-TURN_FAILED = "failed"
+
+def _is_intercepted_read_only(name: str, arguments: dict) -> bool:
+    """Whether an intercepted call cannot mutate state.
+
+    Unknown/malformed actions are treated as writes so a takeover
+    hold fails closed before interception. ``check_before_buy`` can
+    persist evidence/ledger rows, so it is never read-only here.
+    """
+    if not isinstance(arguments, dict):
+        return False
+    if name == "session_search":
+        return True
+    if name == "todo":
+        return arguments.get("action", "list") == "list"
+    if name == "memory":
+        return arguments.get("action", "recall") in {"list", "recall"}
+    return False
 
 
-@dataclass
-class TurnResult:
-    """What one turn produced, and what it cost."""
-
-    status: str
-    text: str = ""
-    message: str = ""
-    messages: list[InternalMessage] = field(default_factory=list)
-    iterations_used: int = 0
-    iterations_limit: int = 0
-    subagent_iterations_used: int = 0
-    cost_rp: int = 0
-    tier_used: str = ""
-    attempts: list = field(default_factory=list)
-    hops: list = field(default_factory=list)
-    repairs: list[str] = field(default_factory=list)
-    notes: list[str] = field(default_factory=list)
-    #: Act-vs-ask verdicts the intent advisor gave during this turn
-    #: (K1, ``puspa.intent.turn_wiring.IntentTurnAdvisor``): one
-    #: ``ActAskDecision`` per tool call the advisor was consulted
-    #: on, in order. Empty when no advisor is wired in — the loop's
-    #: behaviour without an advisor is unchanged.
-    intent_decisions: list = field(default_factory=list)
-    #: Autonomy-dial verdicts the dial gave during this turn (K11,
-    #: ``puspa.autonomy.dial.AutonomyDial``): one ``DialDecision``
-    #: per tool call the dial was consulted on, in order. Empty
-    #: when no dial is wired in — the loop's behaviour without a
-    #: dial is unchanged.
-    dial_decisions: list = field(default_factory=list)
-    #: Conflict verdicts the gate gave during this turn (K13), one per tool call, in order.
-    conflict_decisions: list = field(default_factory=list)
-
-
-class TurnLoop:
+class TurnLoop(TurnFinishMixin):
     """One conversational loop, shared by every surface.
 
     ``model_call`` is the ``(entry, wire_messages, tools) ->
@@ -176,15 +156,21 @@ class TurnLoop:
     before the next model call and no further tool call runs.
     A hold check that fails fails open, like the advisor and
     the dial: a broken signal must never block the turn.
-    ``turn_committer`` is an optional write-through hook, a
+    ``turn_committer`` is the mandatory write-through hook, a
     callable ``(*, user_id, task_id, agent_id, reply_text,
     history)`` (see :func:`puspa.memory.commit_turn.
-    make_turn_committer`): when wired in, a turn that reached a
-    final reply commits that reply through it before it may
-    report completed. A committer that raises ends the turn as
-    ``failed`` with the failure shown in the message, so a turn
-    whose memory did not land never reports success. Without a
-    committer the loop behaves exactly as before.
+    make_turn_committer`): a turn that reached a final reply
+    commits through it before it may report completed, and a
+    committer that raises ends the turn as ``failed`` with the
+    failure shown in the message, so a turn whose memory did not
+    land never reports success (the failed write is queued for
+    retry, dead after the retry cap). Wiring is not optional on a
+    database-backed loop: with ``dsn`` given and no committer
+    passed, the loop builds the real committer itself. Passing
+    ``turn_committer=False`` is the explicit opt-out (offline or
+    test loops with nowhere to commit); a loop with neither ``dsn``
+    nor a committer has no store to commit to and runs uncommitted,
+    which callers must choose on purpose, not by omission.
     """
 
     def __init__(
@@ -254,7 +240,15 @@ class TurnLoop:
         self.dial_area_for_tool = dict(dial_area_for_tool) if dial_area_for_tool else {}
         self.conflict_gate = conflict_gate
         self.takeover_hold = takeover_hold
-        self.turn_committer = turn_committer
+        # Mandatory commit wiring: a database-backed loop commits
+        # every completed user turn, whether or not the caller
+        # remembered to pass a committer. False is the explicit
+        # opt-out; None with no DSN means no store to commit to.
+        if turn_committer is None and dsn is not None:
+            from puspa.memory.commit_turn import make_turn_committer
+
+            turn_committer = make_turn_committer(dsn)
+        self.turn_committer = turn_committer or None
         self._refusal_message = ""
         self._event: list[dict] = []
         self.persona_home = Path(persona_home).expanduser() if persona_home is not None else None
@@ -416,6 +410,14 @@ class TurnLoop:
                         tool_call=tool_call,
                         budget=budget,
                     )
+        # P0 offered-tools: no explicit tools and no catalog means
+        # the model was offered NOTHING. Passing None through used
+        # to mean "unrestricted", so a hallucinated tool call (or a
+        # default intercepted write) dispatched anyway. Normalize
+        # to the empty offered set; callers that want tools pass
+        # schemas explicitly or wire a catalog.
+        if tools is None:
+            tools = []
         return self._run_turn_inner(
             messages,
             user_id=user_id,
@@ -749,7 +751,12 @@ class TurnLoop:
                 )
             try:
                 history, turn_intent, turn_dial, turn_conflict = self._run_tool_calls(
-                    history, reply, agent_id=agent_id, task_id=task_id, tool_call=tool_call
+                    history,
+                    reply,
+                    agent_id=agent_id,
+                    task_id=task_id,
+                    tool_call=tool_call,
+                    offered_tools=tools,
                 )
             except TurnInterrupted as exc:
                 # A takeover hold landed mid-turn: no further tool
@@ -846,11 +853,12 @@ class TurnLoop:
         agent_id: str,
         task_id: str | None,
         tool_call=None,
+        offered_tools: list[dict] | None = None,
     ) -> tuple[list[InternalMessage], list, list, list]:
         """Dispatch the reply's tool calls; return (history, intent decisions, dial decisions, conflict decisions).
 
-        Intercepted tools run first, as before — they are internal
-        state operations, not user-facing actions, so the intent
+        Offered-tool and takeover gates run before dispatch.
+        Intercepted tools then run before the registry; the intent
         advisor, the autonomy dial, and the conflict gate never
         see them. For a registry tool, when an intent advisor is wired in, the
         advisor is consulted first with the last user message: on
@@ -877,6 +885,18 @@ class TurnLoop:
         Even at ``do_silently`` a conflicted action is surfaced.
         """
         registry = tool_call if tool_call is not None else self.tool_call
+        # None means nothing was offered (see _run_turn_impl), never
+        # "unrestricted": intercepted tools also only run when offered.
+        offered_names: set[str] = set()
+        if offered_tools is not None:
+            for schema in offered_tools:
+                if not isinstance(schema, dict):
+                    continue
+                function = schema.get("function")
+                if isinstance(function, dict) and isinstance(function.get("name"), str):
+                    offered_names.add(function["name"])
+                elif isinstance(schema.get("name"), str):
+                    offered_names.add(schema["name"])
         intent_decisions: list = []
         dial_decisions: list = []
         conflict_decisions: list = []
@@ -884,6 +904,21 @@ class TurnLoop:
             name = call.get("name", "")
             arguments = call.get("arguments") or {}
             call_id = call.get("id") or ""
+            if name not in offered_names:
+                self._record(
+                    "tool_not_offered",
+                    {"agent_id": agent_id, "task_id": task_id, "tool": name},
+                )
+                history.append(
+                    InternalMessage.tool_result(
+                        call_id,
+                        f"tool {name!r} was not offered in this turn and was not run",
+                        is_error=True,
+                    )
+                )
+                continue
+            if not _is_intercepted_read_only(name, arguments):
+                self._check_takeover_hold(agent_id, for_write=True)
             intercepted = self.intercepts.try_intercept(name, arguments, task_id=task_id)
             if intercepted is not None:
                 self._record(
@@ -946,12 +981,13 @@ class TurnLoop:
                         )
                         continue
             if registry is not None:
-                # P-09: a takeover hold stops the turn before the
-                # next tool call runs — never after it started.
-                # (Intercepted tools above are internal state ops,
-                # not user-facing actions, so the hold does not
-                # block them, like the dial and the conflict gate.)
-                self._check_takeover_hold(agent_id)
+                # Re-check immediately before registry dispatch in
+                # case a hold landed during advisor/dial checks.
+                # Registry tools are treated as writes unless proven
+                # read-only above, so a hold-signal error fails closed.
+                self._check_takeover_hold(
+                    agent_id, for_write=not _is_intercepted_read_only(name, arguments)
+                )
                 # The conflict gate (K13): last check before the call runs, after the dial.
                 if self.conflict_gate is not None:
                     conflict_decision, event, message = apply_conflict_gate(
@@ -1040,27 +1076,27 @@ class TurnLoop:
         except Exception:
             return None
 
-    def _check_takeover_hold(self, agent_id: str) -> None:
+    def _check_takeover_hold(self, agent_id: str, *, for_write: bool = False) -> None:
         """Raise :class:`TurnInterrupted` when the agent is held (P-09).
 
-        Called before every model call and every registry tool
-        call. No hold callable wired in means no hold: the loop
-        behaves exactly as before. A hold check that fails fails
-        open (the narrowed failure modes are a database error
-        from the store and a bad agent id or callable) — a broken
-        signal must never block the turn, like the advisor and
-        the dial above.
+        Called before every model call and every tool call. No hold
+        callable wired in means no hold. A hold check that ERRORS
+        fails closed for writes (``for_write=True``): if we cannot
+        prove the user has not taken over, a mutating tool must not
+        run. For the model call / read-only tools it still fails
+        open, so a broken signal does not brick plain conversation.
         """
         if self.takeover_hold is None:
             return
         try:
             held = bool(self.takeover_hold(agent_id))
-        except (AttributeError, TypeError, ValueError, OSError):
-            return
-        except PsycopgError:
-            # PsycopgError is a (sqlite, psycopg) tuple alias: it
-            # cannot sit inside another except tuple, so it gets
-            # its own clause with the same fail-open body.
+        except Exception as exc:
+            if for_write:
+                raise TurnInterrupted(
+                    "turn held: takeover state could not be verified "
+                    f"({type(exc).__name__}); write tools are paused "
+                    "until the hold check recovers"
+                ) from exc
             return
         if held:
             raise TurnInterrupted(
@@ -1077,13 +1113,27 @@ class TurnLoop:
     def _run_turn_committer(self, *, user_id, agent_id, task_id, reply, history) -> str | None:
         """Write-through at turn completion; failure message or None.
 
-        No committer wired in means nothing to commit: returns
-        None and the turn completes as before. A committer that
-        raises ends the turn failed: the message names the
-        failure, and the sink carries a ``turn_commit_failed``
-        event so the failure is shown, not swallowed.
+        The commit is mandatory for a user turn on a wired loop: a
+        committer that raises ends the turn failed, the message
+        names the failure, and the sink carries a
+        ``turn_commit_failed`` event so the failure is shown, not
+        swallowed. Two cases commit nothing, both explicit: no
+        committer wired (no DSN, or ``turn_committer=False``), and
+        a turn with no ``user_id`` — there is no owner whose memory
+        the turn could land in, so the skip is recorded as a
+        ``turn_commit_skipped`` event instead of passing silently.
         """
         if self.turn_committer is None:
+            return None
+        if not user_id:
+            self._record(
+                "turn_commit_skipped",
+                {
+                    "agent_id": agent_id,
+                    "task_id": task_id,
+                    "reason": "no user_id: no memory owner to commit to",
+                },
+            )
             return None
         try:
             self.turn_committer(
@@ -1105,194 +1155,9 @@ class TurnLoop:
             return message
         return None
 
-    def _finish_completed(
-        self,
-        history,
-        budget,
-        reply,
-        repairs,
-        notes,
-        attempts,
-        hops,
-        cost_rp,
-        tier_used,
-        agent_id,
-        task_id,
-        intent_decisions=None,
-        dial_decisions=None,
-        conflict_decisions=None,
-    ) -> TurnResult:
-        self._record(
-            "turn_completed",
-            {
-                "agent_id": agent_id,
-                "task_id": task_id,
-                "iterations_used": budget.used,
-                "cost_rp": cost_rp,
-            },
-        )
-        return TurnResult(
-            status=TURN_COMPLETED,
-            text=reply.text,
-            message="turn completed",
-            messages=history,
-            iterations_used=budget.used,
-            iterations_limit=budget.max_iterations,
-            cost_rp=cost_rp,
-            tier_used=tier_used,
-            attempts=attempts,
-            hops=hops,
-            repairs=repairs,
-            notes=notes,
-            intent_decisions=list(intent_decisions) if intent_decisions is not None else [],
-            dial_decisions=list(dial_decisions) if dial_decisions is not None else [],
-            conflict_decisions=list(conflict_decisions) if conflict_decisions is not None else [],
-        )
-
-    def _finish_interrupted(
-        self,
-        checkpoint,
-        budget,
-        repairs,
-        notes,
-        attempts,
-        hops,
-        cost_rp,
-        agent_id,
-        task_id,
-        reason: str | None = None,
-    ) -> TurnResult:
-        restored = restore_checkpoint(checkpoint)
-        note = interruption_note()
-        event_content: dict = {
-            "agent_id": agent_id,
-            "task_id": task_id,
-            "iterations_used": budget.used,
-        }
-        result_notes = [*notes, recovery_note("interrupted by the user")]
-        if reason is not None:
-            # A takeover hold, not a user interrupt: the message
-            # says so, and the sink event carries the reason so
-            # the live view can tell the two apart.
-            note = reason
-            event_content["reason"] = reason
-            result_notes = [*notes, recovery_note(reason)]
-        self._record("turn_interrupted", event_content)
-        return TurnResult(
-            status=TURN_INTERRUPTED,
-            text="",
-            message=note,
-            messages=restored,
-            iterations_used=budget.used,
-            iterations_limit=budget.max_iterations,
-            cost_rp=cost_rp,
-            attempts=attempts,
-            hops=hops,
-            repairs=repairs,
-            notes=result_notes,
-        )
-
-    def _finish_budget(
-        self,
-        checkpoint,
-        budget,
-        exc,
-        repairs,
-        notes,
-        attempts,
-        hops,
-        cost_rp,
-        agent_id,
-        task_id,
-    ) -> TurnResult:
-        restored = restore_checkpoint(checkpoint)
-        self._record(
-            "budget_exceeded",
-            {
-                "agent_id": agent_id,
-                "task_id": task_id,
-                "iterations_used": budget.used,
-                "limit": budget.max_iterations,
-            },
-        )
-        return TurnResult(
-            status=TURN_BUDGET_EXCEEDED,
-            text="",
-            message=str(exc),
-            messages=restored,
-            iterations_used=budget.used,
-            iterations_limit=budget.max_iterations,
-            cost_rp=cost_rp,
-            attempts=attempts,
-            hops=hops,
-            repairs=repairs,
-            notes=[*notes, recovery_note("iteration budget exhausted")],
-        )
-
-    def _finish_failed(
-        self,
-        checkpoint,
-        budget,
-        message,
-        repairs,
-        notes,
-        attempts,
-        hops,
-        cost_rp,
-        agent_id,
-        task_id,
-    ) -> TurnResult:
-        restored = restore_checkpoint(checkpoint)
-        self._record(
-            "turn_failed",
-            {"agent_id": agent_id, "task_id": task_id, "reason": message},
-        )
-        return TurnResult(
-            status=TURN_FAILED,
-            text="",
-            message=message,
-            messages=restored,
-            iterations_used=budget.used,
-            iterations_limit=budget.max_iterations,
-            cost_rp=cost_rp,
-            attempts=attempts,
-            hops=hops,
-            repairs=repairs,
-            notes=[*notes, recovery_note(message)],
-        )
-
     def event_memory(self) -> list[dict]:
         """Events recorded by the default sink (for tests)."""
         return list(self._event)
-
-
-def _result_text(result) -> str:
-    """Render a tool result as the text of a tool-result message."""
-    import json
-
-    if isinstance(result, str):
-        return result
-    if isinstance(result, dict) and "error" in result and len(result) == 1:
-        return str(result["error"])
-    return json.dumps(result, ensure_ascii=False, default=str)
-
-
-def _last_user_text(messages: list[InternalMessage]) -> str:
-    """Text of the last user message, or "" when there is none.
-
-    Only ``text`` blocks count; a user message with no text
-    (images only) narrows on "" and therefore fails open.
-    """
-    for message in reversed(messages):
-        if message.role != "user":
-            continue
-        parts = [
-            block.get("text", "")
-            for block in message.blocks
-            if block.get("type") == "text" and block.get("text")
-        ]
-        return " ".join(parts)
-    return ""
 
 
 def make_task_executor(turn_loop: TurnLoop | None = None, **loop_kwargs) -> object:

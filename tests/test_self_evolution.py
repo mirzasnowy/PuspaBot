@@ -409,9 +409,21 @@ def test_scheduler_trigger_runs_the_pass(make_user, test_dsn):
     _insert_episodes(
         user_id,
         [
-            _episode("price-check: successful comparison for beras", task_id=session_id),
-            _episode("price-check: successful comparison for gula", task_id=session_id),
-            _episode("price-check: successful comparison for minyak", task_id=session_id),
+            _episode(
+                "price-check: successful comparison for beras",
+                task_id=session_id,
+                at=datetime.now(UTC) - timedelta(minutes=120),
+            ),
+            _episode(
+                "price-check: successful comparison for gula",
+                task_id=session_id,
+                at=datetime.now(UTC) - timedelta(minutes=120),
+            ),
+            _episode(
+                "price-check: successful comparison for minyak",
+                task_id=session_id,
+                at=datetime.now(UTC) - timedelta(minutes=120),
+            ),
         ],
         test_dsn,
     )
@@ -434,9 +446,21 @@ def test_cli_self_evolve_runs_the_pass(make_user, test_dsn, monkeypatch, capsys)
     _insert_episodes(
         user_id,
         [
-            _episode("price-check: successful comparison for beras", task_id=session_id),
-            _episode("price-check: successful comparison for gula", task_id=session_id),
-            _episode("price-check: successful comparison for minyak", task_id=session_id),
+            _episode(
+                "price-check: successful comparison for beras",
+                task_id=session_id,
+                at=datetime.now(UTC) - timedelta(minutes=120),
+            ),
+            _episode(
+                "price-check: successful comparison for gula",
+                task_id=session_id,
+                at=datetime.now(UTC) - timedelta(minutes=120),
+            ),
+            _episode(
+                "price-check: successful comparison for minyak",
+                task_id=session_id,
+                at=datetime.now(UTC) - timedelta(minutes=120),
+            ),
         ],
         test_dsn,
     )

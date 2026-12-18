@@ -42,8 +42,10 @@ def test_tick_runs_scheduled_workflow_and_shifts_to_next_month(
     assert len(result) == 1
     assert result[0]["workflow_id"] == str(workflow["id"])
     assert result[0]["missed"] is False
-    # Jalan alur tercatat (berhenti di siapkan bayar -> menunggu persetujuan).
-    assert result[0]["run"]["status"] == "pending_approval"
+    # Jalan alur tercatat; live tagihan belum tersedia -> gagal jujur,
+    # bukan pending persetujuan dari angka fixture.
+    assert result[0]["run"]["status"] == "failed"
+    assert "belum tersedia" in result[0]["run"]["reason"]
     # Jadwal berikutnya = 25 Desember (bukan 26 November / +1 hari).
     from puspa.db import connect as _db_connect
 
@@ -67,12 +69,21 @@ def test_missed_tick_runs_once_and_is_reported(make_user, test_dsn, permission_u
         make_user, test_dsn, permission_user_penuh
     )
     # Host "mati" 2 hari: bangun 27 Nov — pemicu 25 Nov terlewat.
-    result = tick_workflow(dsn=test_dsn, now=datetime(2026, 11, 27, 7, 5, tzinfo=UTC), missed=True)
+    result = tick_workflow(
+        dsn=test_dsn,
+        now=datetime(2026, 11, 27, 7, 5, tzinfo=UTC),
+        missed=True,
+    )
     assert len(result) == 1
     assert result[0]["missed"] is True
     # Dijalankan sekali (bukan berkali-kali): tick terlewat kedua kosong.
     assert (
-        tick_workflow(dsn=test_dsn, now=datetime(2026, 11, 27, 7, 6, tzinfo=UTC), missed=True) == []
+        tick_workflow(
+            dsn=test_dsn,
+            now=datetime(2026, 11, 27, 7, 6, tzinfo=UTC),
+            missed=True,
+        )
+        == []
     )
     # Kejadian pemicu_terlewat tercatat di Buku Kerja.
     from puspa.db import connect as _db_connect

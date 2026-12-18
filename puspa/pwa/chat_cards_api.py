@@ -135,6 +135,22 @@ def get_insights_card(
 def register_routes(app: FastAPI, need_user) -> FastAPI:
     """Mount the P-12 chat-card routes on ``app`` using its login resolver."""
 
+    @app.get("/api/chat/cards")
+    def list_cards_endpoint(request: Request):
+        user_id = need_user(request)
+        if user_id is None:
+            return _not_logged_in()
+        cards=[]
+        for msg in list(request.app.state.chat.get(user_id, [])):
+            if isinstance(msg, dict) and isinstance(msg.get("card"), dict):
+                cards.append({"text": msg.get("text",""), "created_at": msg.get("created_at"), "card": msg["card"]})
+            meta = msg.get("meta") if isinstance(msg, dict) else None
+            if isinstance(meta, dict):
+                for key in ("cards","approval_cards","options_cards"):
+                    for c in meta.get(key) or []:
+                        if isinstance(c, dict): cards.append({"text": msg.get("text",""), "created_at": msg.get("created_at"), "card": c})
+        return {"ok": True, "cards": cards, "count": len(cards)}
+
     @app.post("/api/chat/cards")
     async def post_card_endpoint(request: Request):
         user_id = need_user(request)

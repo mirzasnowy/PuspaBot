@@ -165,6 +165,20 @@ def validate_base_url(base_url: str) -> str:
         raise ValueError(f"base URL {cleaned!r} has no host")
     if parsed.username or parsed.password:
         raise ValueError("base URL must not contain credentials (userinfo)")
+    from puspa.pwa.model_settings import (
+        assert_public_https_url,
+        ssrf_strict_env,
+    )
+    from puspa.pwa.model_settings import (
+        validate_base_url as _validate_model_base_url,
+    )
+
+    _validate_model_base_url(cleaned)  # literal metadata/private IP: semua mode
+    if ssrf_strict_env():
+        # Showcase/hosted: https publik saja, tanpa host lokal/IP
+        # private/metadata (P0 SSRF 18 Dec 2026). Instance privat
+        # tetap boleh provider lokal.
+        return assert_public_https_url(cleaned)
     return cleaned
 
 
@@ -354,7 +368,11 @@ def save_voice_key(user_id, kind: str, provider: str, key: str, dsn=None) -> Non
     the key value is never logged or returned.
     """
     from puspa.accounts.vault import put as vault_put
+    from puspa.pwa.model_settings import SHOWCASE_BYOK_MESSAGE, showcase_byok_blocked
 
+    if showcase_byok_blocked(user_id, dsn=dsn):
+        # Showcase publik: tidak ada key apa pun yang disimpan.
+        raise ValueError(SHOWCASE_BYOK_MESSAGE)
     if kind not in ("asr", "tts"):
         raise ValueError(f"voice key kind must be 'asr' or 'tts', not {kind!r}")
     if not isinstance(provider, str) or not provider.strip():

@@ -61,9 +61,9 @@ describe("ChatCard draft", () => {
     // fireEvent, not userEvent: userEvent.setup() replaces
     // navigator.clipboard with its own stub, so the mock above
     // would never be called.
-    fireEvent.click(screen.getByRole("button", { name: "Salin draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Salin draf" }));
     expect(writeText).toHaveBeenCalledWith("Halo Sari, barang sudah sampai.");
-    expect(await screen.findByRole("button", { name: "Disalin" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Tersalin" })).toBeTruthy();
   });
 
   it("a message draft has no Mail link", () => {
@@ -85,6 +85,42 @@ describe("ChatCard options", () => {
     // A second tap does nothing: the choice is already sent.
     await user.click(screen.getByRole("button", { name: /Tunggu besok/ }));
     expect(onPickOption).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ChatCard options Lainnya", () => {
+  it("sends free text as the other option and locks", async () => {
+    const user = userEvent.setup();
+    const onPickOption = vi.fn();
+    render(<ChatCard card={optionsCard} onPickOption={onPickOption} />);
+    await user.click(screen.getByRole("button", { name: "Lainnya" }));
+    await user.type(
+      screen.getByLabelText("Lainnya"),
+      "cek tagihan PLN saja",
+    );
+    await user.click(screen.getByRole("button", { name: "Kirim" }));
+    expect(onPickOption).toHaveBeenCalledTimes(1);
+    expect(onPickOption).toHaveBeenCalledWith({
+      id: "other",
+      label: "cek tagihan PLN saja",
+    });
+    expect(screen.getByText("Dipilih: cek tagihan PLN saja")).toBeTruthy();
+  });
+
+  it("a recorded pick from history renders locked after restart", async () => {
+    const user = userEvent.setup();
+    const onPickOption = vi.fn();
+    render(
+      <ChatCard
+        card={optionsCard}
+        onPickOption={onPickOption}
+        pickedLabel="jawaban bebas lama"
+      />,
+    );
+    expect(screen.getByText("Dipilih: jawaban bebas lama")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /Kirim email/ }));
+    await user.click(screen.getByRole("button", { name: "Lainnya" }));
+    expect(onPickOption).not.toHaveBeenCalled();
   });
 });
 

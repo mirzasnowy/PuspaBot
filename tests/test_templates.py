@@ -54,16 +54,12 @@ def test_task_reference_8_reminder_bill_as_workflow(make_user, test_dsn, permiss
     user_id, workflow = _aktifkan(
         make_user, test_dsn, permission_user_penuh, "bill_monthly", trigger={"type": "manual"}
     )
+    # Live: provider tagihan resmi belum terhubung -> gagal jujur di
+    # preflight, tanpa angka fixture dan tanpa notifikasi terkirim.
     result = run_workflow(workflow["id"], user_id=user_id, trigger_type="manual", dsn=test_dsn)
-    # Berhenti di siapkan bayar (aksi keluar -> antrean persetujuan).
-    assert result["status"] == "pending_approval"
-    check = [
-        step_entry for step_entry in result["step_results"] if step_entry["block"] == "check_bill"
-    ]
-    assert len(check) == 2
-    assert check[0]["result"]["amount"] == 132500  # PLN fixture
-    assert check[1]["result"]["amount"] == 87500  # PDAM fixture
-    assert any(
+    assert result["status"] == "failed"
+    assert "check_bill" in result["reason"] and "belum tersedia" in result["reason"]
+    assert not any(
         step_entry["block"] == "send_notification" and step_entry["success"]
         for step_entry in result["step_results"]
     )
@@ -74,15 +70,19 @@ def test_task_reference_9_recap_weekly_as_workflow(make_user, test_dsn, permissi
     user_id, workflow = _aktifkan(
         make_user, test_dsn, permission_user_penuh, "rekap_bill_weekly", trigger={"type": "manual"}
     )
+    # Live gagal jujur (tagihan belum tersedia); angka fixture hanya
+    # muncul di uji kering berlabel simulasi.
     result = run_workflow(workflow["id"], user_id=user_id, trigger_type="manual", dsn=test_dsn)
-    assert result["success"] is True, result
+    assert result["status"] == "failed"
+    assert "belum tersedia" in result["reason"]
+    dry = dry_run(workflow["id"], user_id=user_id, dsn=test_dsn)
     check = [
-        step_entry for step_entry in result["step_results"] if step_entry["block"] == "check_bill"
+        step_entry for step_entry in dry["step_results"] if step_entry["block"] == "check_bill"
     ]
     assert len(check) == 4  # PLN, PDAM, pulsa, paket data
     amount = {step_entry["result"]["amount"] for step_entry in check}
     assert amount == {132500, 87500, 50000, 75000}
-    assert result["step_results"][-1]["block"] == "send_notification"
+    assert all(step_entry["result"]["source"] == "fixture" for step_entry in check)
 
 
 def test_watch_price_template_held_by_tos_gate(make_user, test_dsn):

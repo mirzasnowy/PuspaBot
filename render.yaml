@@ -1,0 +1,54 @@
+# Render Blueprint for the PuspaBot public showcase.
+#
+# One Docker web service, free plan, Singapore region, health check
+# on /health. This is a shared SIMULATION showcase only, not a
+# private instance: guests enter without Google OAuth and see
+# labelled example data. The showcase backend refuses to store or
+# test BYOK keys (can_store_byok_key / can_test_byok_key are false
+# in showcase mode) — never paste a real API key or personal data
+# here. Real BYOK keys and private chat belong only in each user's
+# own private instance (see "Private instance" in
+# docs/deploy-demo.md); a paid hosted tier is a separate deployment.
+# There is deliberately NO server-side model API key and NO vault
+# master key in this file: the showcase never spends the operator's
+# money and has no visitor keys to store.
+#
+# Honest free-tier limits (see docs/deploy-demo.md):
+#   - The service sleeps when idle; the first request after sleep is
+#     slow (cold start).
+#   - The disk is ephemeral. Chat history, visitor accounts and
+#     sessions survive restart/redeploy ONLY when DATABASE_URL
+#     points at an external Postgres (sync: false below — set it in
+#     the Render dashboard, never commit the value). The code
+#     resolves DATABASE_URL before the image SQLite default
+#     (puspa.db.resolve_dsn). Without it, everything falls back to
+#     SQLite on the ephemeral disk and is LOST on redeploy/restart.
+
+services:
+  - type: web
+    name: puspabot-demo
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: PUSPA_DEMO_MODE
+        value: "1"
+      - key: PUSPA_SERVE_MODE
+        value: local
+      # Deliberately NO PUSPA_VAULT_MASTER_KEY here: showcase mode
+      # refuses BYOK key storage/testing and starts fine without a
+      # vault key. Only a private (or separate hosted) instance
+      # sets a strong vault master key, outside this blueprint.
+      # PORT is assigned by Render; the Dockerfile CMD honours it.
+      # PUSPA_SQLITE_PATH / PUSPA_HOME keep their image defaults
+      # (/home/puspa/.puspa) on the ephemeral disk; they are only
+      # the fallback when DATABASE_URL is unset/empty.
+      - key: DATABASE_URL
+        sync: false
+      # Optional: keep this deployment in its own Postgres schema
+      # when one external database hosts several deployments.
+      - key: PUSPA_DB_SCHEMA
+        sync: false

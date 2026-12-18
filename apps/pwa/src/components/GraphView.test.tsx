@@ -22,7 +22,7 @@ const edges: GraphEdge[] = [
 describe("GraphView", () => {
   it("draws nodes and their edge relation", () => {
     render(<GraphView nodes={nodes} edges={edges} selectedName={null} onSelect={() => {}} />);
-    expect(screen.getByRole("img", { name: "Graf pengetahuan" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Peta ingatan" })).toBeTruthy();
     expect(screen.getByText("sells")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Node samsung galaxy s24" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Node tokopedia" })).toBeTruthy();
@@ -43,6 +43,6 @@ describe("GraphView", () => {
 
   it("shows an empty state when the graph has no nodes", () => {
     render(<GraphView nodes={[]} edges={[]} selectedName={null} onSelect={() => {}} />);
-    expect(screen.getByText(/Graf masih kosong/)).toBeTruthy();
+    expect(screen.getByText(/Belum ada ingatan/)).toBeTruthy();
   });
 });

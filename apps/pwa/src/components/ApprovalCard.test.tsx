@@ -23,8 +23,8 @@ describe("ApprovalCard", () => {
     expect(screen.getByText("Pay Rp50.000 to PLN")).toBeTruthy();
     expect(screen.getByText("Rp50.000")).toBeTruthy();
     expect(screen.getByText("PLN")).toBeTruthy();
-    expect(screen.getByTestId("approval-hash").textContent).toBe("abc123hashva…");
-    expect(screen.getByTestId("approval-status").textContent).toBe("Menunggu");
+    expect(screen.getByTestId("approval-hash").textContent).toContain("abc123hashva…");
+    expect(screen.getByTestId("approval-status").textContent).toBe("Perlu izin");
   });
 
   it("approves with one tap and calls onDecide once", async () => {
@@ -44,12 +44,49 @@ describe("ApprovalCard", () => {
     expect(onDecide).toHaveBeenCalledWith("req-1", false);
   });
 
+  it("shows honest final status and execution note after approve runs", () => {
+    render(
+      <ApprovalCard
+        item={item({
+          status: "completed",
+          execution: { executed: true, money_moved: false, note: "Selesai: file dibaca." },
+        })}
+        deciding={false}
+        onDecide={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("approval-status").textContent).toBe("Selesai");
+    expect(screen.getByTestId("approval-execution-note").textContent).toContain("file dibaca");
+    expect(screen.queryByRole("button", { name: "Setuju" })).toBeNull();
+  });
+
+  it("shows failed honestly when the action could not run", () => {
+    render(
+      <ApprovalCard
+        item={item({
+          status: "failed",
+          execution: {
+            executed: false,
+            money_moved: false,
+            note: "Gagal: pembayaran belum bisa dijalankan. Tidak ada uang bergerak.",
+          },
+        })}
+        deciding={false}
+        onDecide={() => {}}
+      />,
+    );
+    expect(screen.getByTestId("approval-status").textContent).toBe("Gagal");
+    expect(screen.getByTestId("approval-execution-note").textContent).toContain(
+      "Tidak ada uang bergerak",
+    );
+  });
+
   it("locks the buttons once the card is decided", () => {
     render(
       <ApprovalCard item={item({ status: "approved" })} deciding={false} onDecide={() => {}} />,
     );
-    expect(screen.getByRole("button", { name: "Setuju" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("button", { name: "Tolak" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByTestId("approval-status").textContent).toBe("Disetujui");
+    expect(screen.queryByRole("button", { name: "Setuju" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Tolak" })).toBeNull();
+    expect(screen.getByTestId("approval-status").textContent).toBe("Disetujui, belum dijalankan");
   });
 });

@@ -37,6 +37,7 @@ Safety properties kept from the original implementation:
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import secrets
 
@@ -95,6 +96,15 @@ class AccessDeniedError(Exception):
 
 
 _PASSWORD_HASHER = PasswordHasher(time_cost=2, memory_cost=65536, parallelism=1)
+
+#: Hash Argon2id dummy (bukan kredensial siapa pun) untuk menyamakan
+#: waktu authenticate email-tidak-dikenal dengan password-salah,
+#: supaya login tidak membocorkan email mana yang terdaftar lewat
+#: timing. Parameternya sama dengan _PASSWORD_HASHER.
+_DUMMY_PASSWORD_HASH = (  # nosec B105 - dummy timing hash, bukan kredensial
+    "$argon2id$v=19$m=65536,t=2,p=1$w6PUZ01l2brVWbHIynoeMQ"
+    "$65GnyC7/RDi+Ikz+MaraZPioMccvpXdQXlqm3FBM4O4"
+)
 
 
 def resolve_dsn(dsn: str | None = None) -> str:
@@ -158,12 +168,32 @@ def authenticate(email, password, dsn=None):
         )
         row = cur.fetchone()
     if row is None:
+        # Verifikasi dummy: biaya Argon2 yang sama dengan jalur
+        # password-salah, hasil selalu gagal.
+        with contextlib.suppress(VerifyMismatchError, VerificationError, InvalidHash):
+            _PASSWORD_HASHER.verify(_DUMMY_PASSWORD_HASH, password or "")
         raise AuthError("email or password is wrong")
     user_id, password_hash = row
     try:
         _PASSWORD_HASHER.verify(password_hash, password)
     except (VerifyMismatchError, VerificationError, InvalidHash) as err:
         raise AuthError("email or password is wrong") from err
+    if _PASSWORD_HASHER.check_needs_rehash(password_hash):
+        # Parameter hash naik sejak user dibuat: simpan ulang hash
+        # dengan parameter kini. Gagal simpan tidak menggagalkan
+        # login yang sudah terbukti benar.
+        try:
+            with _connect(dsn) as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "UPDATE users SET password_hash = %s WHERE id = %s",
+                        (_PASSWORD_HASHER.hash(password), user_id),
+                    )
+                conn.commit()
+        except db.Error:
+            # Rehash gagal disimpan (DB error): login tetap sah,
+            # hash lama masih valid untuk login berikutnya.
+            pass
     return str(user_id)
 
 

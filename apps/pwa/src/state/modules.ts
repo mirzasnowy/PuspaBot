@@ -1,36 +1,43 @@
 /**
- * Modules screen data: the two built-in modules from revision 7
- * §2.12, plus the custom-module flow (§2.13). Modules open as
- * panels inside this screen — they never add an 8th screen.
- * There is no module registry API yet, so enable/pause state is
- * not invented here: built-ins are always available, and custom
- * modules are created through chat.
+ * Data layar Modul: dua modul bawaan. Belum ada API registry
+ * modul, jadi status aktif/jeda tidak dikarang: modul bawaan
+ * selalu tersedia lewat Beranda.
  */
+import { translate } from "./language";
+
 export interface BuiltinModule {
   id: string;
   name: string;
   description: string;
-  status: "available";
+  status: "example_only" | "unavailable";
+  prompt: string;
 }
 
 export const BUILTIN_MODULES: BuiltinModule[] = [
   {
     id: "price_compare",
-    name: "Price Compare",
+    name: "Bandingkan Harga",
     description:
-      "Compare new-product prices across Tokopedia, Shopee, and Blibli. Every price carries evidence: source, fetch time, and a checker verdict.",
-    status: "available",
+      "Belum tersedia.",
+    status: "example_only",
+    prompt: "Bandingkan harga TWS Sony WF-1000XM5",
   },
   {
     id: "bill_autopilot",
-    name: "Bill Autopilot",
+    name: "Tagihan Otomatis",
     description:
-      "Pay PLN, PDAM, mobile credit, and data on schedule. Every payment waits in the approval queue first — nothing leaves without one tap.",
-    status: "available",
+      "Belum tersedia.",
+    status: "example_only",
+    prompt: "Cek & siapkan bayar tagihan PLN/PDAM",
   },
 ];
 
-/** hermes-agent Skills page, as a section: skills ship inside modules. */
-export const SKILLS_NOTE =
-  "Skills ship inside modules and flows. A skill registry with versions " +
-  "and rollback is a follow-up (G23); modules created in chat appear here once the registry lands.";
+export const SKILLS_NOTE = "Belum tersedia.";
+
+/** CTA prefill prompt for a module, in the chosen language. */
+export function modulePrompt(module: BuiltinModule): string {
+  if (module.id === "price_compare") return translate("ui.chat.chip_price_full", module.prompt);
+  if (module.id === "bill_autopilot")
+    return translate("ui.chat.chip_bills_full", "Cek dan siapkan bayar tagihan PLN/PDAM");
+  return module.prompt;
+}

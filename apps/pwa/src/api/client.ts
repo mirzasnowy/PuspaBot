@@ -14,7 +14,29 @@ export type ChatMessage = components["schemas"]["ChatMessage"];
 export type Agent = components["schemas"]["Agent"];
 export type TaskOutcome = components["schemas"]["TaskOutcome"];
 export type StopResult = components["schemas"]["StopResult"];
-export type ApprovalRequest = components["schemas"]["ApprovalRequest"];
+export type ApprovalRequest = Omit<
+  components["schemas"]["ApprovalRequest"],
+  "status" | "execution"
+> & {
+  status:
+    | "pending"
+    | "running"
+    | "approved"
+    | "rejected"
+    | "completed"
+    | "executed"
+    | "failed"
+    | "expired";
+  execution?: {
+    executed?: boolean;
+    failed?: boolean;
+    prepared?: boolean;
+    money_moved?: boolean;
+    outcome?: string;
+    note?: string;
+    result?: string | Record<string, unknown>;
+  } | null;
+};
 export type ConnectorResult = components["schemas"]["ConnectorResult"];
 export type OfficeProjection = components["schemas"]["OfficeProjection"];
 export type OfficeAgent = components["schemas"]["OfficeAgent"];
@@ -217,7 +239,7 @@ export type ChartPoint = components["schemas"]["ChartPoint"];
 export type MapCard = components["schemas"]["MapCard"];
 export type MapPoint = components["schemas"]["MapPoint"];
 export type ChatCardRequest = components["schemas"]["ChatCardRequest"];
-export type ChatWidget = components["schemas"]["ChatWidget"];
+export type ChatWidget = Exclude<components["schemas"]["ChatWidget"], { kind: "simulation" }>;
 export type CalculatorWidget = components["schemas"]["CalculatorWidget"];
 export type CalculatorInput = components["schemas"]["CalculatorInput"];
 export type FormWidget = components["schemas"]["FormWidget"];
@@ -228,15 +250,10 @@ export type ComparisonRow = components["schemas"]["ComparisonRow"];
 export type DiagramWidget = components["schemas"]["DiagramWidget"];
 export type DiagramNode = components["schemas"]["DiagramNode"];
 export type DiagramEdge = components["schemas"]["DiagramEdge"];
-export type SimulationWidget = components["schemas"]["SimulationWidget"];
-export type SimulationBill = components["schemas"]["SimulationBill"];
-export type SimulationHistoryDay = components["schemas"]["SimulationHistoryDay"];
 export type ChatWidgetRequest = components["schemas"]["ChatWidgetRequest"];
 export type ComputeWidgetRequest = components["schemas"]["ComputeWidgetRequest"];
 export type ComputeWidgetResult = components["schemas"]["ComputeWidgetResult"];
 export type SubmitWidgetRequest = components["schemas"]["SubmitWidgetRequest"];
-export type SimulateWidgetRequest = components["schemas"]["SimulateWidgetRequest"];
-export type SimulateWidgetAction = SimulateWidgetRequest["action"];
 
 export type FetchFn = typeof fetch;
 
@@ -929,10 +946,15 @@ export function decideApproval(
   requestId: string,
   approve: boolean,
   fetchFn: FetchFn = fetch,
-): Promise<{ ok: boolean; status: "approved" | "rejected" }> {
+  contentHash = "",
+): Promise<{
+  ok: boolean;
+  status: ApprovalRequest["status"];
+  approval?: ApprovalRequest;
+}> {
   return postForm(
     `/api/persetujuan/${encodeURIComponent(requestId)}`,
-    { approve: approve ? "ya" : "tidak" },
+    { approve: approve ? "ya" : "tidak", content_hash: contentHash },
     fetchFn,
   );
 }
@@ -1021,7 +1043,7 @@ export function saveByokKey(
   provider: string,
   key: string,
   fetchFn: FetchFn = fetch,
-): Promise<{ ok: boolean }> {
+): Promise<{ ok: boolean; session_only?: boolean; persistent?: boolean; vault_ready?: boolean }> {
   return postJson("/api/model-settings/byok-key", { provider, key }, fetchFn);
 }
 
@@ -1868,24 +1890,4 @@ export function submitWidgetForm(
   fetchFn: FetchFn = fetch,
 ): Promise<ChatMessage> {
   return postJson<ChatMessage>("/api/chat/widgets/submit", { widget, answers }, fetchFn);
-}
-
-export function simulateWidget(
-  widget: SimulationWidget,
-  action: SimulateWidgetAction,
-  fetchFn: FetchFn = fetch,
-): Promise<ChatMessage> {
-  return postJson<ChatMessage>("/api/chat/widgets/simulate", { widget, action }, fetchFn);
-}
-
-export function fetchPriceCompareWidget(
-  fetchFn: FetchFn = fetch,
-): Promise<ChatMessage> {
-  return getJson<ChatMessage>("/api/chat/widgets/price-compare", fetchFn);
-}
-
-export function fetchSimulationWidget(
-  fetchFn: FetchFn = fetch,
-): Promise<ChatMessage> {
-  return getJson<ChatMessage>("/api/chat/widgets/simulation", fetchFn);
 }

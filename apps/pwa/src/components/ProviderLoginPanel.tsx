@@ -1,3 +1,4 @@
+import { translate as t } from "../state/language";
 import { useEffect, useRef, useState } from "react";
 import type {
   ProviderLoginStart,
@@ -56,10 +57,10 @@ const PROVIDER_LABELS: Record<string, string> = {
 };
 
 const STATE_LABELS: Record<string, string> = {
-  logged_in: "Masuk",
-  expiring: "Segera kedaluwarsa",
-  expired: "Kedaluwarsa",
-  not_logged_in: "Belum masuk",
+  logged_in: "logged_in",
+  expiring: "expiring",
+  expired: "expired",
+  not_logged_in: "not_signed_in",
 };
 
 export function providerLabel(provider: string): string {
@@ -129,7 +130,7 @@ export function ProviderLoginPanel({
         setDevice(null);
         setPolling(null);
         setBusyProvider(null);
-        setMessage(`Login ${providerLabel(provider)} berhasil.`);
+        setMessage(t("ui.provider_login.ok", "Login {provider} berhasil.", { provider: providerLabel(provider) }));
         onRefresh();
         return;
       }
@@ -138,7 +139,7 @@ export function ProviderLoginPanel({
       setPolling(null);
       setBusyProvider(null);
       setMessage(
-        `Login ${providerLabel(provider)} gagal: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.provider_login.failed", "Login {provider} gagal: {error}", { provider: providerLabel(provider), error: err instanceof Error ? err.message : t("ui.common.unknown_error_plain", "Ada yang salah. Coba lagi.") }),
       );
       return;
     }
@@ -158,7 +159,7 @@ export function ProviderLoginPanel({
         window.open(started.url, "_blank", "noopener");
         setBusyProvider(null);
         setMessage(
-          `Tab login ${providerLabel(provider)} dibuka. Selesaikan di tab itu, lalu kembali ke sini.`,
+          t("ui.provider_login.tab_opened", "Tab login {provider} dibuka. Selesaikan di tab itu, lalu kembali ke sini.", { provider: providerLabel(provider) }),
         );
         onRefresh();
       } else if (started.flow === "device") {
@@ -170,7 +171,7 @@ export function ProviderLoginPanel({
         };
         setDevice({ provider, prompt });
         setMessage(
-          `Buka ${started.verification_uri} dan masukkan kode ${started.user_code}.`,
+          t("ui.provider_login.open_code", "Buka {url} dan masukkan kode {code}.", { url: started.verification_uri, code: started.user_code }),
         );
         void attemptPoll(provider, prompt, Math.max(1, started.interval));
       } else if (started.flow === "polling") {
@@ -180,7 +181,7 @@ export function ProviderLoginPanel({
           expiresIn: started.expires_in,
         };
         setPolling({ provider, prompt });
-        setMessage(`Buka ${started.verification_uri} dan masuk di sana.`);
+        setMessage(t("ui.provider_login.open", "Buka {url} dan masuk di sana.", { url: started.verification_uri }));
         void attemptPoll(provider, prompt, Math.max(1, started.interval));
       } else {
         setBusyProvider(null);
@@ -198,7 +199,7 @@ export function ProviderLoginPanel({
     } catch (err) {
       setBusyProvider(null);
       setMessage(
-        `Login ${providerLabel(provider)} gagal: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.provider_login.failed", "Login {provider} gagal: {error}", { provider: providerLabel(provider), error: err instanceof Error ? err.message : t("ui.common.unknown_error_plain", "Ada yang salah. Coba lagi.") }),
       );
     }
   }
@@ -212,11 +213,11 @@ export function ProviderLoginPanel({
       await onFinishToken(paste.provider, pasteValue);
       setPaste(null);
       setPasteValue("");
-      setMessage(`Login ${providerLabel(paste.provider)} berhasil.`);
+      setMessage(t("ui.provider_login.ok", "Login {provider} berhasil.", { provider: providerLabel(paste.provider) }));
       onRefresh();
     } catch (err) {
       setPasteError(
-        `Login gagal: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.provider_login.failed_plain", "Login gagal: {error}", { error: err instanceof Error ? err.message : t("ui.common.unknown_error_plain", "Ada yang salah. Coba lagi.") }),
       );
     } finally {
       setPasteBusy(false);
@@ -228,11 +229,11 @@ export function ProviderLoginPanel({
     setMessage("");
     try {
       await onLogout(provider);
-      setMessage(`Logout ${providerLabel(provider)} berhasil.`);
+      setMessage(t("ui.provider_login.logout_ok", "Logout {provider} berhasil.", { provider: providerLabel(provider) }));
       onRefresh();
     } catch (err) {
       setMessage(
-        `Logout ${providerLabel(provider)} gagal: ${err instanceof Error ? err.message : "error tak dikenal"}`,
+        t("ui.provider_login.logout_failed", "Logout {provider} gagal: {error}", { provider: providerLabel(provider), error: err instanceof Error ? err.message : t("ui.common.unknown_error_plain", "Ada yang salah. Coba lagi.") }),
       );
     } finally {
       setBusyProvider(null);
@@ -241,13 +242,9 @@ export function ProviderLoginPanel({
 
   return (
     <section aria-labelledby="provider-login-heading">
-      <h3 id="provider-login-heading">Login Langganan</h3>
-      <p>
-        Masuk ke langganan AI tanpa nanobot. Token hanya tersimpan di vault kamu, tidak pernah
-        ditampilkan di sini. Login langganan hanya untuk pemakaian sendiri (local): di deployment
-        hosted, login langganan ditolak supaya host tidak pernah memakai paket langganan orang lain.
-      </p>
-      {loading ? <p>Memuat status login...</p> : null}
+      <h3 id="provider-login-heading">{t("ui.panel.subscription", "Masuk langganan")}</h3>
+      <p>{t("ui.panel.subscription_note", "Masuk dengan langganan AI kamu. Data masuk tersimpan aman dan tidak pernah ditampilkan di sini. Pakai hanya di Puspa punyamu.")}</p>
+      {loading ? <p>{t("ui.panel.loading", "Memuat…")}</p> : null}
       {error ? (
         <p role="alert">Status login belum bisa dimuat: {error}</p>
       ) : null}
@@ -265,11 +262,11 @@ export function ProviderLoginPanel({
           return (
             <li key={entry.provider}>
               <span>
-                {providerLabel(entry.provider)}: {STATE_LABELS[entry.state] ?? entry.state}
+                {providerLabel(entry.provider)}: {t(`ui.panel.${STATE_LABELS[entry.state] ?? "not_signed_in"}`, entry.state === "logged_in" ? "Masuk" : entry.state === "expired" ? "Kedaluwarsa" : entry.state === "expiring" ? "Segera habis" : "Belum masuk")}
               </span>
               {entry.expires_at ? <span> (berlaku sampai {entry.expires_at})</span> : null}
               {!entry.login_ready && entry.state === "not_logged_in" ? (
-                <span> Login belum tersedia untuk provider ini.</span>
+                <span>{t("ui.panel.login_unavailable", " Masuk belum tersedia untuk layanan ini.")}</span>
               ) : null}
               {loggedIn ? (
                 <button
@@ -339,7 +336,7 @@ export function ProviderLoginPanel({
                   />
                   {pasteError ? <p role="alert">{pasteError}</p> : null}
                   <button type="submit" disabled={pasteBusy}>
-                    {pasteBusy ? "Menyimpan..." : "Simpan token"}
+                    {pasteBusy ? t("ui.panel.saving", "Menyimpan…") : t("ui.panel.save_code", "Simpan kode")}
                   </button>
                 </form>
               ) : null}

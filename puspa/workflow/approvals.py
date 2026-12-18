@@ -147,7 +147,12 @@ def decide(
                     "UPDATE workflow_approvals SET status = 'expired' WHERE id = %s RETURNING *",
                     (approval_id,),
                 )
-                row = cur.fetchone()
+                cur.execute(
+                    "UPDATE workflow_runs SET status = 'failed',"
+                    " reason = 'persetujuan kedaluwarsa; aksi dibatalkan',"
+                    " completed_at = now() WHERE id = %s AND status = 'pending_approval'",
+                    (row["jalan_id"],),
+                )
                 conn.commit()
                 raise ApprovalError("approval already expired (24h) - action cancelled")
             if current_action is not None and content_hash(current_action) != row["content_hash"]:
@@ -155,7 +160,12 @@ def decide(
                     "UPDATE workflow_approvals SET status = 'cancelled' WHERE id = %s RETURNING *",
                     (approval_id,),
                 )
-                row = cur.fetchone()
+                cur.execute(
+                    "UPDATE workflow_runs SET status = 'failed',"
+                    " reason = 'isi aksi berubah; persetujuan batal',"
+                    " completed_at = now() WHERE id = %s AND status = 'pending_approval'",
+                    (row["jalan_id"],),
+                )
                 conn.commit()
                 raise ApprovalError(
                     "action content changed after being requested - approval void, request again"
@@ -166,6 +176,13 @@ def decide(
                 (status_new, approval_id),
             )
             row = cur.fetchone()
+            if not approved:
+                cur.execute(
+                    "UPDATE workflow_runs SET status = 'failed',"
+                    " reason = 'persetujuan ditolak user; aksi dibatalkan',"
+                    " completed_at = now() WHERE id = %s AND status = 'pending_approval'",
+                    (row["jalan_id"],),
+                )
         conn.commit()
     return _row_approval(row)
 

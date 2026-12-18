@@ -1,4 +1,4 @@
-"""Tests: wedge definitions, contracts, fake providers, live flag (G10).
+"""Tests: wedge definitions, contracts, unavailable providers, live flag (G10).
 
 In-memory only: no database, no network. Live execution must be
 OFF by default and must refuse even when enabled, because no live
@@ -9,9 +9,6 @@ import pytest
 
 from puspa.connectors.wedges import (
     LIVE_EXECUTION_ENV,
-    ApprovalRequiredError,
-    FakeBillProvider,
-    FakeMarketplaceProvider,
     LiveExecutionDisabledError,
     LiveExecutionError,
     LiveExecutionGate,
@@ -67,13 +64,8 @@ def test_wedge_definitions_carry_full_contracts():
     assert pay.requires_approval is True
 
 
-def test_fake_providers_never_need_the_live_flag():
-    marketplace = FakeMarketplaceProvider("blibli")
-    result = marketplace.check_price("mouse", max_results=2)
-    assert len(result["results"]) == 2
-    assert all("price_idr" in item for item in result["results"])
-    bill = FakeBillProvider("pdam").check_bill("7654321")
-    assert bill["amount_idr"] == 87500
-    assert bill["period"] == "2026-11"
-    with pytest.raises(ApprovalRequiredError):
-        FakeBillProvider("data").top_up("081200000000", 75000, approved=False)
+def test_no_fake_providers_are_exported():
+    from puspa.connectors import wedges
+
+    assert not hasattr(wedges, "FakeMarketplaceProvider")
+    assert not hasattr(wedges, "FakeBillProvider")

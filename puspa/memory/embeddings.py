@@ -218,6 +218,11 @@ class OpenAICompatibleEmbedding:
             raise ValueError("an OpenAI-compatible embedder needs an API key")
         if not isinstance(model, str) or not model.strip():
             raise ValueError("an OpenAI-compatible embedder needs a model id")
+        from urllib.parse import urlparse as _urlparse
+
+        from puspa.router.complete import reject_non_global_literal_host
+
+        reject_non_global_literal_host(_urlparse(str(base_url)).hostname)
         self.base_url = str(base_url).rstrip("/")
         self.api_key = api_key
         self.model_name = model.strip()
@@ -247,9 +252,10 @@ class OpenAICompatibleEmbedding:
                     "Authorization": f"Bearer {self.api_key}",
                     "Content-Type": "application/json",
                 },
+                follow_redirects=False,
             )
         else:
-            with httpx.Client(timeout=60) as client:
+            with httpx.Client(timeout=60, follow_redirects=False) as client:
                 response = client.post(
                     self.base_url + "/embeddings",
                     json={"model": self.model_name, "input": texts},
@@ -257,6 +263,7 @@ class OpenAICompatibleEmbedding:
                         "Authorization": f"Bearer {self.api_key}",
                         "Content-Type": "application/json",
                     },
+                    follow_redirects=False,
                 )
         if response.status_code < 200 or response.status_code >= 300:
             raise EmbeddingUnavailable(

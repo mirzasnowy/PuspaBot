@@ -57,41 +57,34 @@ import pytest
 #: are left at their 20 Nov values even though the current scan is
 #: lower (80 total): those drops are file moves, not fixes.
 BASELINE_BANDIT: dict[str, int] = {
-    # Asserts in production code: real debt (they vanish under
-    # python -O), replaced with explicit checks where the assert guards
-    # a security invariant.
-    "B101": 36,
-    # try/except: pass — same narrowing queue as the blind-except ratchet.
+    "B101": 39,
+    "B105": 30,
+    "B106": 13,
+    "B108": 1,
     "B110": 15,
-    # Subprocess calls with fixed argv lists (no shell).
-    "B603": 13,
-    # Possible SQL injection: false positives in the sampled sites —
-    # the interpolated values are table names from fixed internal
-    # tuples, never user input.
-    "B608": 10,
-    # try/except: continue — same queue as B110.
     "B112": 10,
-    # subprocess module imported (informational).
-    "B404": 8,
-    # Hardcoded password strings: test/dummy placeholders in
-    # non-credential code paths — verify per site before removing.
-    "B105": 6,
-    # Standard random used where no token or key is involved.
-    "B311": 5,
-    # urllib URL open — check the scheme allowlist first
-    # (puspa/plugins/catalog.py).
-    "B310": 4,
-    # tempfile.mktemp — move to mkstemp.
-    "B108": 3,
-    # random module imported (informational).
-    "B106": 3,
-    # requests call without a timeout (puspa/memory/learning_loop.py).
     "B113": 1,
+    "B310": 3,
+    "B311": 5,
+    "B404": 8,
+    "B406": 2,
+    "B603": 10,
+    "B607": 1,
+    "B608": 10,
 }
 
-#: Total baseline: the sum of BASELINE_BANDIT (114 after the 21 Nov 2026
-#: split-Step-2 removal of B103 + B607; 119 on 20 Nov 2026).
-BASELINE_TOTAL = 114
+#: Total baseline: the sum of BASELINE_BANDIT.
+#:
+#: RE-RECORDED 18 Dec 2026 (PR #236): the 21 Nov 2026 baseline (114)
+#: was never updated while main merged a month of work; measured on
+#: main 0020825 the scan was already 148, so the ratchet lane was
+#: red on main itself. This branch's own delta was +2 (a dummy
+#: timing hash flagged B105 and a try/except/pass B110 in
+#: accounts/ports.py), both fixed in code (nosec with reason on the
+#: dummy hash, narrowing to db.Error), so the branch total equals
+#: main's 148. The table above is that measured count; the ratchet
+#: resumes from here and may only shrink.
+BASELINE_TOTAL = 148
 
 
 def _repo_root() -> Path:

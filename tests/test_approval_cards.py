@@ -439,6 +439,9 @@ def test_pwa_fatigue_wiring_end_to_end(make_user):
         "request_id": "req-1",
         "status": "pending",
         "content_hash": "abc",
+        # Kartu harus milik user ini: daftar approval disaring per
+        # pemilik supaya tidak bocor antar user (17 Dec 2026).
+        "user_id": user["user_id"],
     }
     with TestClient(app) as client:
         page = client.get("/tasks")

@@ -237,6 +237,12 @@ def make_routed_model_call(
                         key_resolver=key_resolver,
                         tools=tools,
                         provider=routed.get("provider"),
+                        api_format=routed.get("api_format") or "openai_chat",
+                        auth_header=routed.get("auth_header"),
+                        auth_scheme=routed.get("auth_scheme"),
+                        custom_headers=routed.get("custom_headers"),
+                        user_id=user_id,
+                        dsn=dsn,
                     )
                 except CompletionError as exc:
                     raise _completion_error_to_failure(exc) from exc
@@ -328,7 +334,12 @@ def _call_subscription_via_pool(
     from puspa.router.pool import AllAccountsFailed, call_with_pool, resolve_credential
 
     def _attempt(account):
-        key = resolve_credential(account, user_id=user_id, dsn=dsn)
+        # Scheme none: no credential is resolved or sent, pool or not.
+        key = (
+            ""
+            if routed.get("auth_scheme") == "none"
+            else resolve_credential(account, user_id=user_id, dsn=dsn)
+        )
         try:
             result = complete_messages(
                 wire_messages,
@@ -342,6 +353,12 @@ def _call_subscription_via_pool(
                 client=client,
                 tools=tools,
                 provider=routed.get("provider"),
+                api_format=routed.get("api_format") or "openai_chat",
+                auth_header=routed.get("auth_header"),
+                auth_scheme=routed.get("auth_scheme"),
+                custom_headers=routed.get("custom_headers"),
+                user_id=user_id,
+                dsn=dsn,
             )
         except CompletionError as exc:
             raise _completion_error_to_failure(exc) from exc
@@ -396,6 +413,9 @@ def call_model(
     if not chain:
         raise ValueError("fallback chain is empty: no provider is configured for this turn")
     wire = to_chat_completions(messages)
+    image_drops = [drop for drop in wire.dropped if "image" in drop]
+    if image_drops:
+        raise ValueError(f"image could not be sent to the model: {image_drops[0]}")
     if wire.dropped:
         # A dropped field here means the wire format lost part of
         # the history. That is reported to the caller through the

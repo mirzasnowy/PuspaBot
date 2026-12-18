@@ -47,8 +47,8 @@ describe("StopAllButton", () => {
     await user.click(screen.getByRole("button", { name: "Hentikan semua" }));
     await user.click(screen.getByRole("button", { name: "Yakin hentikan semua?" }));
     expect(mockedStopAll).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText(/Semua dihentikan: 1 agen, 2 subagen/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Lihat audit" })).toBeTruthy();
+    expect(await screen.findByText(/Semua berhenti: 1 agen, 2 tugas/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Lihat riwayat" })).toBeTruthy();
   });
 
   it("cancels the armed state without stopping", async () => {
@@ -66,6 +66,6 @@ describe("StopAllButton", () => {
     render(<StopAllButton />);
     await user.click(screen.getByRole("button", { name: "Hentikan semua" }));
     await user.click(screen.getByRole("button", { name: "Yakin hentikan semua?" }));
-    expect(await screen.findByText(/Gagal menghentikan semua/)).toBeTruthy();
+    expect(await screen.findByText(/Gagal menghentikan\. Coba lagi\./)).toBeTruthy();
   });
 });

@@ -15,6 +15,9 @@ describe("modelSettings state", () => {
       base_url: null,
       model: null,
       provider: null,
+      api_format: "openai_chat",
+      auth_header: null,
+      auth_scheme: null,
       has_byok_key: false,
     });
   });

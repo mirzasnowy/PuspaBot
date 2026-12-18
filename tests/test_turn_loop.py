@@ -260,3 +260,26 @@ def test_make_task_executor_failure_notice_is_honest():
     finished = runner.run(task)
     assert finished.status == "completed"
     assert "could not answer" in finished.result["respond"]["text"]
+
+
+def test_unoffered_registry_tool_is_not_dispatched():
+    calls = {"model": 0, "tool": 0}
+
+    def model_call(entry, wire_messages, tools):
+        calls["model"] += 1
+        if calls["model"] == 1:
+            return _tool_reply("dangerous_unoffered_tool")
+        return _text_reply("I could not run that tool.")
+
+    def tool_call(name, arguments):
+        calls["tool"] += 1
+        return {"ok": True}
+
+    loop = TurnLoop(model_call=model_call, tool_call=tool_call)
+    result = loop.run_turn(
+        [InternalMessage.user("Run it.")],
+        tools=[{"type": "function", "function": {"name": "safe_tool", "parameters": {}}}],
+    )
+    assert result.status == "completed"
+    assert calls == {"model": 2, "tool": 0}
+    assert any("was not offered" in message.text for message in result.messages)

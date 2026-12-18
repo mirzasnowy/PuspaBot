@@ -65,6 +65,11 @@ class OpenAICompatibleTranscriber:
             raise ValueError("ASR api_key must be a non-empty string")
         if not isinstance(model, str) or not model.strip():
             raise ValueError("ASR model must be a non-empty string")
+        from urllib.parse import urlparse as _urlparse
+
+        from puspa.router.complete import reject_non_global_literal_host
+
+        reject_non_global_literal_host(_urlparse(base_url).hostname)
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.language = language
@@ -97,11 +102,18 @@ class OpenAICompatibleTranscriber:
         try:
             if self._http_client is not None:
                 response = self._http_client.post(
-                    url, data=data, files=files, headers=headers, timeout=self.timeout_seconds
+                    url,
+                    data=data,
+                    files=files,
+                    headers=headers,
+                    timeout=self.timeout_seconds,
+                    follow_redirects=False,
                 )
             else:
-                with httpx.Client(timeout=self.timeout_seconds) as client:
-                    response = client.post(url, data=data, files=files, headers=headers)
+                with httpx.Client(timeout=self.timeout_seconds, follow_redirects=False) as client:
+                    response = client.post(
+                        url, data=data, files=files, headers=headers, follow_redirects=False
+                    )
         except httpx.HTTPError as exc:
             # Never include the request (which carries the key
             # header) in the message; only the failure kind.

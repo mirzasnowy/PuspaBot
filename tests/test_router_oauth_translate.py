@@ -157,7 +157,7 @@ def make_refresher(
             client_id=client_id,
             scope=("openid", "profile"),
             refresh_leeway_seconds=leeway,
-            simulated=True,
+            simulated=False,
         )
     )
     return refresher
@@ -397,8 +397,13 @@ def test_unregistered_provider_is_rejected_by_name():
 def test_refresh_without_token_url_or_client_id_names_the_gap():
     clock = FakeClock()
     refresher = TokenRefresher(now_fn=clock.now)
-    refresher.register_simulated(
-        "openai_codex", token_url=None, client_id=None, notes="token endpoint not verified"
+    refresher.register(
+        OAuthProviderConfig(
+            provider="openai_codex",
+            token_url=None,
+            client_id=None,
+            notes="token endpoint not verified",
+        )
     )
     refresher.store.put("openai_codex", token_set(clock, expires_in_seconds=60))
     with pytest.raises(TokenRefreshError) as excinfo:
@@ -407,11 +412,13 @@ def test_refresh_without_token_url_or_client_id_names_the_gap():
     assert "token endpoint not verified" in str(excinfo.value)
 
     refresher2 = TokenRefresher(now_fn=clock.now)
-    refresher2.register_simulated(
-        "github_copilot",
-        token_url="https://github.com/login/oauth/access_token",
-        client_id=None,
-        notes="no client id wired yet",
+    refresher2.register(
+        OAuthProviderConfig(
+            provider="github_copilot",
+            token_url="https://github.com/login/oauth/access_token",
+            client_id=None,
+            notes="no client id wired yet",
+        )
     )
     refresher2.store.put("github_copilot", token_set(clock, expires_in_seconds=60))
     with pytest.raises(TokenRefreshError) as excinfo:
@@ -559,7 +566,7 @@ def test_known_oauth_providers_register_as_simulated():
     for name in names:
         config = refresher.config(name)
         assert config is not None
-        assert config.simulated is True
+        assert config.simulated is False
     xai = refresher.config("xai")
     assert xai.token_url == "https://auth.x.ai/oauth2/token"
     assert xai.client_id is not None
@@ -590,7 +597,7 @@ def test_router_wiring_get_valid_oauth_token_delegates():
                 provider=PROVIDER,
                 token_url="https://auth.example.test/oauth2/token",
                 client_id="fake-client-id",
-                simulated=True,
+                simulated=False,
             )
         )
         fresh.store.put(PROVIDER, token_set(clock, expires_in_seconds=60))

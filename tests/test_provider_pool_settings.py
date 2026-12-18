@@ -22,7 +22,7 @@ from fastapi.testclient import TestClient
 
 from puspa.pwa.app import create_app
 from puspa.pwa.model_settings import create_schema, pool_quota_bars, save_byok_key
-from puspa.router.oauth import TokenRefresher, TokenSet
+from puspa.router.oauth import OAuthProviderConfig, TokenRefresher, TokenSet
 from puspa.router.pool import (
     build_pool_for_user,
     discover_accounts,
@@ -163,8 +163,12 @@ def test_resolve_oauth_credential_returns_a_valid_token(user_id, test_dsn, vault
     VaultTokenStore(dsn=test_dsn).save(user_id, "openrouter", tokens)
     pool = build_pool_for_user("openrouter", user_id, dsn=test_dsn)
     refresher = TokenRefresher(now_fn=lambda: BASE_TIME)
-    refresher.register_simulated(
-        "openrouter", token_url="https://api.openrouter.ai/oauth/token", client_id="test-client"
+    refresher.register(
+        OAuthProviderConfig(
+            provider="openrouter",
+            token_url="https://api.openrouter.ai/oauth/token",
+            client_id="test-client",
+        )
     )
     resolved = resolve_credential(
         pool.accounts[0], user_id=user_id, dsn=test_dsn, oauth_refresher=refresher

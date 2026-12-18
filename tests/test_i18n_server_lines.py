@@ -43,7 +43,7 @@ def test_default_locale_is_indonesian_and_both_locales_ship():
 def test_catalog_has_every_key_the_code_renders():
     """The shipped catalog covers all keys the wired code asks for."""
     keys = all_keys()
-    assert len(keys) == 63
+    assert len(keys) == 669
     assert "error.not_logged_in" in keys
     assert "error.unknown_request" in keys
     assert "error.spending_limit_denied" in keys
@@ -127,9 +127,7 @@ def test_render_english_catalog():
     assert render("error.unknown_request", locale="en") == "unknown request"
     assert render("hint.first_modules_visit.title", locale="en") == "Modules add capabilities"
     assert render("ui.nav.tasks", locale="en") == "Tasks"
-    assert render("ui.chat.input_placeholder", locale="en", bot="Puspa") == (
-        "Write a message to Puspa..."
-    )
+    assert render("ui.chat.input_placeholder", locale="en", bot="Puspa") == ("Write to Puspa…")
     assert render("cli.unknown_command", locale="en", command="'frobnicate'") == (
         "unknown command: 'frobnicate'"
     )
@@ -191,7 +189,7 @@ def test_merged_catalog_fills_missing_keys_never_blank():
     assert merged == {"a": "A-en", "b": "B-id"}
     assert merged_catalog("xx", {"id": {"a": "A-id"}, "en": {"a": "A-en"}}) == {"a": "A-id"}
     full = catalog("en")
-    assert len(full) == 63
+    assert len(full) == 669
     assert all(full.values())
     assert full["error.not_logged_in"] == "not signed in"
     assert catalog("id")["error.not_logged_in"] == "belum masuk"
@@ -212,6 +210,24 @@ def test_every_key_renders_with_example_variables():
         "ceiling": "Rp2.000",
         "command": "'frobnicate'",
         "bot": "Puspa",
+        "count": 2,
+        "date": "18 Dec 2026",
+        "value": "x",
+        "nodes": 1,
+        "edges": 1,
+        "pct": 50,
+        "time": "1 jam",
+        "subject": "a",
+        "relation": "b",
+        "object": "c",
+        "name": "chat",
+        "id": "123",
+        "agents": 1,
+        "tasks": 1,
+        "app": "Notes",
+        "error": "boom",
+        "provider": "Claude",
+        "prefix": "sk-ant-",
     }
     for key in sorted(all_keys()):
         assert render(key, **examples), key

@@ -62,12 +62,17 @@ def run_scheduler_loop(
         if max_ticks is not None and ticks >= max_ticks:
             break
         if loop is None:
-            from puspa.turns.loop import TurnLoop
-
             # COW-08: the loop gets the DSN so a routine turn for a
             # user runs through that user's routed chat provider
             # (no DSN means the old default adapter, as before).
-            loop = TurnLoop(dsn=dsn)
+            # The turn committer is wired explicitly (it resolves
+            # the DSN itself when none is given): a routine turn
+            # that cannot commit its memory must not report
+            # completed, same as a chat turn.
+            from puspa.memory.commit_turn import make_turn_committer
+            from puspa.turns.loop import TurnLoop
+
+            loop = TurnLoop(dsn=dsn, turn_committer=make_turn_committer(dsn))
         try:
             runs = tick(
                 sink=sink,

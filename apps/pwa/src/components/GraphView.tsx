@@ -1,4 +1,5 @@
 import type { GraphEdge, GraphNode } from "../api/client";
+import { translate as t } from "../state/language";
 
 export interface GraphViewProps {
   nodes: GraphNode[];
@@ -35,7 +36,7 @@ export function GraphView({ nodes, edges, selectedName, onSelect }: GraphViewPro
     name.length > 18 ? `${name.slice(0, 17)}…` : name;
 
   if (nodes.length === 0) {
-    return <p className="muted">Graf masih kosong. Puspa membangunnya dari percakapanmu.</p>;
+    return <p className="muted">{t("ui.graph.empty", "Belum ada ingatan.")}</p>;
   }
 
   return (
@@ -45,7 +46,7 @@ export function GraphView({ nodes, edges, selectedName, onSelect }: GraphViewPro
         height={height}
         viewBox={`0 0 ${width} ${height}`}
         role="img"
-        aria-label="Graf pengetahuan"
+        aria-label={t("ui.graph.aria", "Peta ingatan")}
         style={{ maxWidth: "100%", height: "auto", display: "block" }}
       >
         {edges.map((edge) => {
@@ -118,7 +119,7 @@ export function GraphView({ nodes, edges, selectedName, onSelect }: GraphViewPro
               {node.name}
             </button>
             {node.kind ? ` (${node.kind})` : ""}
-            {node.is_code_node ? " — kode, hanya bisa dibaca" : ""}
+            {node.is_code_node ? ` — ${t("ui.graph.code", "kode, hanya bisa dibaca")}` : ""}
             {node.name === selectedName ? " — dipilih" : ""}
           </li>
         ))}

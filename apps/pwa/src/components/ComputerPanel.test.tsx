@@ -58,7 +58,7 @@ describe("ComputerPanel", () => {
         addApp={addApp}
       />,
     );
-    await screen.findByText("Belum ada: semua klik masih tanya dulu.");
+    await screen.findByText("Tanya dulu");
     await user.type(screen.getByLabelText(/Tambah aplikasi/), "Notes");
     await user.click(screen.getByRole("button", { name: "Tambah" }));
     expect(addApp).toHaveBeenCalledWith("Notes");
@@ -78,9 +78,9 @@ describe("ComputerPanel", () => {
     );
     await user.click(await screen.findByRole("button", { name: "Hentikan tangan komputer" }));
     expect(requestStop).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Yakin hentikan tangan komputer?" }));
+    await user.click(screen.getByRole("button", { name: "Yakin hentikan?" }));
     expect(requestStop).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText(/Dihentikan/)).toBeTruthy();
+    expect(await screen.findByText(/Berhenti\./)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Jalankan lagi" })).toBeTruthy();
   });
 
@@ -97,6 +97,6 @@ describe("ComputerPanel", () => {
     );
     await user.click(await screen.findByRole("button", { name: "Jalankan lagi" }));
     expect(clearStop).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText(/jalan lagi/)).toBeTruthy();
+    expect(await screen.findByText(/Jalan lagi/)).toBeTruthy();
   });
 });

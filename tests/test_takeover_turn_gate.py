@@ -6,8 +6,8 @@ gate the loop consults before every model call and every
 registry tool call: a held turn ends as ``interrupted`` with a
 takeover note, no further tool call runs, and the history is
 restored to before the turn; releasing the hold lets the same
-loop run again; a hold check that fails fails open, like the
-intent advisor and the autonomy dial.
+loop run again; a hold check that fails fails open for plain
+conversation but closed for write tools (retest a6bf793 item 5).
 """
 
 from __future__ import annotations
@@ -70,7 +70,11 @@ def test_hold_landing_mid_turn_stops_the_next_tool_call():
         takeover_hold=lambda agent_id: held["now"],
         config=TurnConfig(max_iterations=10),
     )
-    result = loop.run_turn([InternalMessage.user("Find this.")], agent_id="agen-1")
+    result = loop.run_turn(
+        [InternalMessage.user("Find this.")],
+        agent_id="agen-1",
+        tools=[{"type": "function", "function": {"name": "search_listings", "parameters": {}}}],
+    )
     assert result.status == "interrupted"
     assert "taken over" in result.message
     assert calls == {"model": 1, "tool": 1}
@@ -112,7 +116,11 @@ def test_unheld_turn_runs_exactly_as_before():
         tool_call=tool_call,
         takeover_hold=lambda agent_id: False,
     )
-    result = loop.run_turn([InternalMessage.user("Find this.")], agent_id="agen-1")
+    result = loop.run_turn(
+        [InternalMessage.user("Find this.")],
+        agent_id="agen-1",
+        tools=[{"type": "function", "function": {"name": "search_listings", "parameters": {}}}],
+    )
     assert result.status == "completed"
     assert calls == {"model": 2, "tool": 1}
 
@@ -138,3 +146,23 @@ def test_no_hold_callable_means_no_hold():
     loop = TurnLoop(model_call=lambda entry, wire, tools: _text_reply("Hello."))
     result = loop.run_turn([InternalMessage.user("Hello")], agent_id="agen-1")
     assert result.status == "completed"
+
+
+def test_hold_landing_after_model_reply_blocks_intercepted_write():
+    held = {"now": False}
+    calls = {"model": 0}
+
+    def model_call(entry, wire_messages, tools):
+        calls["model"] += 1
+        held["now"] = True
+        return _tool_reply("todo", {"action": "add", "text": "must not be stored"})
+
+    loop = TurnLoop(model_call=model_call, takeover_hold=lambda agent_id: held["now"])
+    result = loop.run_turn(
+        [InternalMessage.user("Add a todo.")],
+        agent_id="agen-1",
+        tools=[{"type": "function", "function": {"name": "todo", "parameters": {}}}],
+    )
+    assert result.status == "interrupted"
+    assert calls["model"] == 1
+    assert loop.intercepts.todo_store is None
