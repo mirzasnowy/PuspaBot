@@ -845,14 +845,14 @@ def _chain(*fetchers):
 
 
 _DIRECT = {
-    "Tokopedia": _chain(fetch_tokopedia, fetch_tokopedia_page, fetch_via_cors_proxy("Tokopedia")),
-    "Shopee": _chain(fetch_shopee, fetch_shopee_page, fetch_via_cors_proxy("Shopee")),
-    "Blibli": _chain(fetch_blibli, fetch_blibli_page, fetch_via_cors_proxy("Blibli")),
+    "Tokopedia": _chain(fetch_tokopedia, fetch_tokopedia_page, fetch_via_cors_proxy("Tokopedia"), fetch_via_proxy_pool("Tokopedia"), fetch_brave("Tokopedia"), fetch_bing("Tokopedia")),
+    "Shopee": _chain(fetch_shopee, fetch_shopee_page, fetch_via_cors_proxy("Shopee"), fetch_via_proxy_pool("Shopee"), fetch_brave("Shopee"), fetch_bing("Shopee")),
+    "Blibli": _chain(fetch_blibli, fetch_blibli_page, fetch_via_cors_proxy("Blibli"), fetch_via_proxy_pool("Blibli"), fetch_brave("Blibli"), fetch_bing("Blibli")),
     "Lazada": _chain(fetch_lazada, fetch_via_cors_proxy("Lazada"), fetch_via_proxy_pool("Lazada"), fetch_brave("Lazada"), fetch_bing("Lazada")),
     "Bukalapak": _chain(fetch_bukalapak, fetch_via_cors_proxy("Bukalapak"), fetch_via_proxy_pool("Bukalapak"), fetch_brave("Bukalapak"), fetch_bing("Bukalapak")),
 }
 _DIRECT["Pricebook"] = _chain(fetch_pricebook)
-_SOURCES = ["Tokopedia", "Shopee", "Blibli"]
+_SOURCES = ["Tokopedia", "Shopee", "Blibli", "Lazada", "Bukalapak", "Pricebook"]
 
 
 def search_prices(query: str, environ=None) -> tuple[list[dict], dict]:
