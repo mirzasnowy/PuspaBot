@@ -34,6 +34,8 @@ is needed here.
 
 from __future__ import annotations
 
+import re
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
@@ -105,10 +107,15 @@ def register_routes(app: FastAPI, need_user) -> FastAPI:
             )
         except ArtifactError as exc:
             return _artifact_error(exc)
+        safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", name) or "artifact"
         return Response(
             content=content,
             media_type=media_type,
-            headers={"Content-Disposition": f'attachment; filename="{name}"'},
+            headers={
+                "Content-Disposition": f'attachment; filename="{safe_name}"',
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "private, no-store",
+            },
         )
 
     return app

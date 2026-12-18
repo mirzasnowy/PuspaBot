@@ -27,7 +27,7 @@ export function ApprovalCard({ item, deciding, simulated, onDecide }: ApprovalCa
           {item.status === "pending"
             ? t("ui.state.need_permission", "Perlu izin")
             : item.status === "approved"
-              ? t("ui.state.approved", "Disetujui")
+              ? t("ui.state.approved_not_run", "Disetujui, belum dijalankan")
               : item.status === "rejected"
                 ? t("ui.state.rejected", "Ditolak")
                 : item.status === "running"

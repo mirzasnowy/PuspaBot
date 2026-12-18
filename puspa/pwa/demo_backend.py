@@ -277,6 +277,8 @@ class GeneratedFileStore:
             self._ready = True
 
     def create(self, user_id, filename: str, mime_type: str, content: str) -> dict:
+        # Hard cap at the store, whatever the caller produced.
+        content = (content or "")[:200_000]
         self._ensure()
         file_id = uuid.uuid4().hex
         with _connect(self.dsn) as conn:

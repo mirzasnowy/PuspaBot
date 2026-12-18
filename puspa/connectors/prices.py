@@ -19,6 +19,7 @@ from __future__ import annotations
 import base64
 import html as _html
 import json
+import math
 import os
 import re
 import urllib.parse
@@ -58,8 +59,9 @@ _STOP = {
 def extract_query(text: str) -> str:
     cleaned = re.sub(r"[^\w\s.-]", " ", text or "")
     words = [w for w in cleaned.split() if w.lower() not in _STOP]
-    query = " ".join(words).strip()
-    return query or "Sony WF-1000XM5"
+    # No product named -> empty. Never substitute a default product:
+    # searching for something the user did not ask for invents intent.
+    return " ".join(words).strip()
 
 
 def _now() -> str:
@@ -91,14 +93,35 @@ def _post_json(url: str, payload, headers: dict | None = None, timeout: int = 12
 
 
 def _price_int(value) -> int | None:
-    if isinstance(value, (int, float)) and value > 0:
-        # Shopee encodes IDR x100000 in some payloads.
-        return int(value)
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        if math.isfinite(value) and value > 0:
+            # Shopee encodes IDR x100000 in some payloads.
+            return int(value)
+        return None
     if isinstance(value, str):
-        digits = re.sub(r"\D", "", value)
-        if digits:
-            return int(digits)
+        # First number token only: a range "Rp1.000 - Rp2.000" must
+        # not concatenate into 10002000.
+        token = re.search(r"[0-9][0-9.,]*", value)
+        if token:
+            digits = re.sub(r"\D", "", token.group(0))
+            if digits:
+                return int(digits)
     return None
+
+
+def _safe_offer_url(url) -> str | None:
+    """Only http(s) marketplace links become clickable cards."""
+    if not isinstance(url, str):
+        return None
+    cleaned = url.strip()
+    parsed = urllib.parse.urlparse(cleaned)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return None
+    if any(ch.isspace() or ord(ch) < 32 for ch in cleaned):
+        return None
+    return cleaned
 
 
 def _relevant(query: str, title: str) -> bool:
@@ -121,6 +144,7 @@ def _relevant(query: str, title: str) -> bool:
 
 
 def _offer(source, title, price, url, shop=None, free_shipping=False, captured=None):
+    url = _safe_offer_url(url)
     if not title or not price or not url:
         return None
     shipping = 0 if free_shipping else None
@@ -662,8 +686,28 @@ def _rp(amount: int) -> str:
 def price_reply(text: str, locale: str | None = None, environ=None) -> dict:
     en = isinstance(locale, str) and locale.strip().lower() == "en"
     query = extract_query(text)
-    offers, status = search_prices(query, environ=environ)
     base = {"intent": "price", "locale": "en" if en else "id", "approval": None}
+    if not query:
+        reply = (
+            "Which product should I compare? Name it, for example: "
+            "compare prices for Sony WF-1000XM5."
+            if en
+            else "Produk apa yang mau dibandingkan? Sebut namanya, "
+            "contoh: bandingkan harga Sony WF-1000XM5."
+        )
+        return {
+            **base,
+            "reply": reply,
+            "data": {
+                "available": False,
+                "memory_facts": [],
+                "query": "",
+                "offers": [],
+                "sources": {},
+                "captured_at": _now(),
+            },
+        }
+    offers, status = search_prices(query, environ=environ)
     if not offers:
         reply = (
             f"I could not fetch a live price for {query} from Tokopedia, "

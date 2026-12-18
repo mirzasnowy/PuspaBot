@@ -27,6 +27,7 @@ export function approvalSummary(action: unknown): string | undefined {
 export interface PriceItem {
   source: string;
   title?: string;
+  seller?: string;
   variant?: string;
   condition?: string;
   price_rp: number | null;
@@ -86,19 +87,48 @@ function arr(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
 }
 
+function positiveNum(value: unknown): number | null {
+  const n = num(value);
+  return n !== null && n > 0 ? n : null;
+}
+function nonNegativeNum(value: unknown): number | null {
+  const n = num(value);
+  return n !== null && n >= 0 ? n : null;
+}
+/** Only http(s) links become clickable price-card sources. */
+function safeHttpUrl(value: unknown): string | undefined {
+  const raw = str(value);
+  if (!raw) return undefined;
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" || url.protocol === "http:" ? raw : undefined;
+  } catch {
+    return undefined;
+  }
+}
+/** Generated files download from this origin only, never off-site. */
+function safeDownloadUrl(value: unknown): string | null {
+  const raw = str(value);
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\")) {
+    return null;
+  }
+  return raw;
+}
+
 function parsePrice(raw: unknown): PriceItem | null {
   const r = rec(raw);
   const source = str(r.source) ?? str(r.marketplace) ?? str(r.store) ?? str(r.name);
   if (!source) return null;
   return {
     source,
-    title: str(r.title) ?? str(r.seller) ?? str(r.product) ?? str(r.variant_name),
+    title: str(r.title) ?? str(r.product) ?? str(r.variant_name),
+    seller: str(r.seller) ?? str(r.shop) ?? str(r.shop_name),
     variant: str(r.variant),
     condition: str(r.condition),
-    price_rp: num(r.price_rp) ?? num(r.price) ?? num(r.harga_rp) ?? num(r.harga),
-    total_rp: num(r.total_rp) ?? num(r.total) ?? num(r.total_price_rp),
-    shipping_rp: num(r.shipping_rp) ?? num(r.ongkir_rp) ?? num(r.shipping),
-    url: str(r.source_url) ?? str(r.sourceUrl) ?? str(r.url) ?? str(r.link),
+    price_rp: positiveNum(r.price_rp) ?? positiveNum(r.price) ?? positiveNum(r.harga_rp) ?? positiveNum(r.harga),
+    total_rp: positiveNum(r.total_rp) ?? positiveNum(r.total) ?? positiveNum(r.total_price_rp),
+    shipping_rp: nonNegativeNum(r.shipping_rp) ?? nonNegativeNum(r.ongkir_rp) ?? nonNegativeNum(r.shipping),
+    url: safeHttpUrl(r.source_url) ?? safeHttpUrl(r.sourceUrl) ?? safeHttpUrl(r.url) ?? safeHttpUrl(r.link),
     captured_at: str(r.captured_at) ?? str(r.capturedAt) ?? str(r.fetched_at),
     verdict: str(r.verdict) ?? str(r.status),
     note: str(r.note) ?? str(r.reason) ?? str(r.excluded_reason),
@@ -169,13 +199,13 @@ function parseGeneratedFile(raw: unknown): GeneratedFile | null {
   const r = rec(raw);
   const id = str(r.id);
   const filename = str(r.filename);
-  const downloadUrl = str(r.download_url);
+  const downloadUrl = safeDownloadUrl(r.download_url);
   if (!id || !filename || !downloadUrl) return null;
   return {
     id,
     filename,
     mime_type: str(r.mime_type),
-    size_bytes: num(r.size_bytes),
+    size_bytes: nonNegativeNum(r.size_bytes),
     download_url: downloadUrl,
   };
 }
@@ -211,7 +241,20 @@ export function parseDemoPayload(response: unknown): DemoPayload {
       payload.prices,
   )
     .map(parsePrice)
-    .filter((p): p is PriceItem => p !== null);
+    .filter((p): p is PriceItem => p !== null)
+    .filter(
+      (p, i, all) =>
+        all.findIndex(
+          (q) => q.source === p.source && q.url === p.url && q.title === p.title,
+        ) === i,
+    )
+    .sort((a, b) => {
+      const av = a.total_rp ?? a.price_rp;
+      const bv = b.total_rp ?? b.price_rp;
+      if (av === null) return bv === null ? 0 : 1;
+      if (bv === null) return -1;
+      return av - bv;
+    });
   const generatedFiles = arr(
     merged.generated_files ?? reply.generated_files ?? message.generated_files,
   )

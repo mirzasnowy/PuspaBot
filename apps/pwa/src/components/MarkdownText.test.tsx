@@ -77,3 +77,48 @@ describe("MarkdownText table and diagram", () => {
     expect(container.textContent).not.toContain("-->");
   });
 });
+
+describe("MarkdownText safety and neatness", () => {
+  it("rejects protocol-relative and backslash links", () => {
+    const { container } = render(
+      <MarkdownText text="[a](//evil.example) [b](/\\evil.example) [c](/chat)" />,
+    );
+    const links = container.querySelectorAll("a");
+    expect(links).toHaveLength(1);
+    expect(links[0].getAttribute("href")).toBe("/chat");
+  });
+
+  it("does not mangle snake_case into italics", () => {
+    const { container } = render(
+      <MarkdownText text="pakai file_generation.py dan _penting_ serta __tegas__" />,
+    );
+    expect(container.textContent).toContain("file_generation.py");
+    expect(screen.getByText("penting").tagName).toBe("EM");
+    expect(screen.getByText("tegas").tagName).toBe("STRONG");
+  });
+
+  it("shows image alt text without loading the image", () => {
+    const { container } = render(
+      <MarkdownText text="![diagram alur](https://evil.example/track.png)" />,
+    );
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.textContent).toContain("diagram alur");
+  });
+
+  it("keeps ragged table rows and strips heading hashes", () => {
+    const { container } = render(
+      <MarkdownText text={"## Judul ##\n| A | B |\n|---|---|\n| 1 |\n| 2 | 3 | 4 |"} />,
+    );
+    expect(screen.getByRole("heading", { name: "Judul" })).toBeTruthy();
+    expect(container.querySelectorAll("tbody tr")).toHaveLength(2);
+  });
+
+  it("keeps indented continuation inside the list item", () => {
+    const { container } = render(
+      <MarkdownText text={"- Satu\n  lanjutan satu\n- Dua"} />,
+    );
+    const items = container.querySelectorAll("li");
+    expect(items).toHaveLength(2);
+    expect(items[0].textContent).toContain("lanjutan satu");
+  });
+});
