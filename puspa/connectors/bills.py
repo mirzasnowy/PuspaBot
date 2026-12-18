@@ -204,7 +204,12 @@ class BabeliiClient:
         return {}
 
     def search_bills(self, query: str) -> list[dict]:
-        data = self._tool("search_products", {"query": query, "catalogue": "bills", "limit": 20})
+        try:
+            data = self._tool("search_products", {"query": query, "catalogue": "bills", "limit": 20})
+        except BillProviderError:
+            # Catalogue search is idempotent; one retry on a dropped
+            # connection. Inquiry itself is never retried blindly.
+            data = self._tool("search_products", {"query": query, "catalogue": "bills", "limit": 20})
         products = data.get("products")
         return [p for p in products if isinstance(p, dict)] if isinstance(products, list) else []
 
@@ -252,6 +257,7 @@ class BabeliiClient:
             "selling_price": amount,
             "product": row.get("name"),
             "provider": "babelii",
+            "desc": _bill_desc(data),
         }
 
 
@@ -288,6 +294,44 @@ def _deep_name(data: dict) -> str | None:
             if found:
                 return found
     return None
+
+
+def _deep_str(data: dict, keys: tuple[str, ...]) -> str | None:
+    for key in keys:
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+        if isinstance(value, (int, float)) and value:
+            return str(value)
+    for value in data.values():
+        if isinstance(value, dict):
+            found = _deep_str(value, keys)
+            if found:
+                return found
+    return None
+
+
+def _bill_desc(data: dict) -> dict:
+    """Period/due/admin/total exactly as provider sent; never invented."""
+    desc = data.get("desc") if isinstance(data.get("desc"), dict) else {}
+    out = dict(desc)
+    for field, keys in (
+        ("period", ("period", "periode", "billing_period")),
+        ("due_date", ("due_date", "jatuh_tempo", "due")),
+        ("tarif", ("tarif", "tariff")),
+        ("daya", ("daya", "power")),
+    ):
+        if not out.get(field):
+            found = _deep_str(data, keys)
+            if found:
+                out[field] = found
+    for field, keys in (("admin", ("admin", "admin_fee", "biaya_admin")),):
+        if not out.get(field):
+            for key in keys:
+                value = data.get(key)
+                if isinstance(value, (int, float)) and value > 0:
+                    out[field] = int(value)
+    return out
 
 
 def _amount(data: dict) -> int | None:
@@ -359,12 +403,20 @@ def bill_reply(text: str, locale: str | None = None, client=None) -> dict:
         else f"Tagihan {label} {name or mask_number(req.customer_no)}: "
         f"Rp{amount:,}. Belum dibayar.".replace(",", ".")
     )
+    desc = data.get("desc") if isinstance(data.get("desc"), dict) else _bill_desc(data)
+    note_parts = [part for part in (
+        name or None,
+        f"Periode {desc['period']}" if desc.get("period") else None,
+        f"Tarif {desc['tarif']}" if desc.get("tarif") else None,
+        f"Daya {desc['daya']}" if desc.get("daya") else None,
+        f"Admin Rp{int(desc['admin']):,}".replace(",", ".") if desc.get("admin") else None,
+    ) if part]
     bill = {
         "name": label,
         "masked_id": mask_number(req.customer_no),
         "amount_rp": amount,
-        "due": None,
-        "note": name or None,
+        "due": str(desc["due_date"]) if desc.get("due_date") else None,
+        "note": " · ".join(note_parts) or None,
         "anomaly": None,
     }
     return done(reply, {"available": True, "kind": req.kind, "bills": [bill]})

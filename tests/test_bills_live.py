@@ -109,3 +109,32 @@ def test_digiflazz_inquiry_contract_and_real_amount():
     assert body["data"]["bills"][0]["amount_rp"] == 302750
     assert "302.750" in body["reply"]
     assert "Belum dibayar" in body["reply"]
+
+
+def test_bill_card_carries_name_period_due_admin():
+    def opener(request, timeout=0):
+        body = {
+            "data": {
+                "status": "Sukses",
+                "customer_name": "SUBCRIBER NAME",
+                "selling_price": 302750,
+                "desc": {
+                    "period": "202612",
+                    "due_date": "2026-12-20",
+                    "tarif": "R1",
+                    "daya": 1300,
+                    "admin": 2750,
+                },
+            }
+        }
+        return io.BytesIO(json.dumps(body).encode())
+
+    client = DigiflazzClient("buyer1", "secret-key", opener=opener)
+    body = bill_reply("cek PLN 530000000001", "id", client=client)
+    bill = body["data"]["bills"][0]
+    assert bill["amount_rp"] == 302750
+    assert bill["due"] == "2026-12-20"
+    assert "SUBCRIBER NAME" in bill["note"]
+    assert "Periode 202612" in bill["note"]
+    assert "Admin Rp2.750" in bill["note"]
+    assert bill["masked_id"].endswith("0001")
