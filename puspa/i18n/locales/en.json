@@ -713,5 +713,6 @@
   "ui.widget.form_error": "Could not send the form.",
   "ui.widget.formula_error": "The formula could not be calculated.",
   "ui.widget.no_detail": "No details.",
-  "ui.widget.tap_step": "Tap a step to see its details."
+  "ui.widget.tap_step": "Tap a step to see its details.",
+  "ui.ai.zapi_installed_server": "Zapi key is already installed on the server."
 }

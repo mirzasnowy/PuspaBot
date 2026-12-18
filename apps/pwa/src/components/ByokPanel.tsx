@@ -40,6 +40,7 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
   const [saving, setSaving] = useState(false);
   const [zapiKey, setZapiKey] = useState("");
   const [hasZapiKey, setHasZapiKey] = useState(false);
+  const [zapiSource, setZapiSource] = useState("none");
   const [zapiMessage, setZapiMessage] = useState("");
   const [zapiSaving, setZapiSaving] = useState(false);
 
@@ -57,6 +58,7 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
         setKeyProvider(settings.has_byok_key ? savedProvider : "");
         setKeySessionOnly(settings.byok_session_only === true);
         setHasZapiKey((settings as { has_zapi_key?: boolean }).has_zapi_key === true);
+        setZapiSource((settings as { zapi_key_source?: string }).zapi_key_source ?? "none");
       })
       .catch(() => {
         // Belum masuk / server belum siap: panel tetap bisa diisi,
@@ -156,6 +158,7 @@ setMessage(err instanceof ApiError && err.message ? err.message : t("ui.ai.save_
       await saveByokKey("zapi", zapiKey.trim());
       setZapiKey("");
       setHasZapiKey(true);
+      setZapiSource("user");
       setZapiMessage(t("ui.ai.zapi_saved", "Key Zapi tersimpan aman."));
     } catch (err) {
       setZapiMessage(err instanceof ApiError && err.message ? err.message : t("ui.ai.zapi_save_failed", "Key Zapi gagal disimpan."));
@@ -182,7 +185,7 @@ setMessage(err instanceof ApiError && err.message ? err.message : t("ui.ai.save_
           />
         </label>
         <p className="muted" role="status">
-          {hasZapiKey ? t("ui.ai.zapi_saved", "Key Zapi tersimpan aman.") : t("ui.ai.zapi_none", "Belum ada key Zapi. Harga bisa kosong.")}
+          {zapiSource === "server" ? t("ui.ai.zapi_installed_server", "Key Zapi sudah terpasang di server.") : hasZapiKey ? t("ui.ai.zapi_saved", "Key Zapi tersimpan aman.") : t("ui.ai.zapi_none", "Belum ada key Zapi. Harga bisa kosong.")}
         </p>
         {zapiMessage ? <p role="status">{zapiMessage}</p> : null}
         <button type="button" className="button-primary" disabled={zapiSaving || !zapiKey.trim()} onClick={() => void onSaveZapi()}>

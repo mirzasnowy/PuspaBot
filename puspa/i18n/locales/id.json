@@ -713,5 +713,6 @@
   "ui.widget.form_error": "Gagal mengirim formulir.",
   "ui.widget.formula_error": "Rumus tidak bisa dihitung.",
   "ui.widget.no_detail": "Tidak ada detail.",
-  "ui.widget.tap_step": "Ketuk satu langkah untuk melihat detailnya."
+  "ui.widget.tap_step": "Ketuk satu langkah untuk melihat detailnya.",
+  "ui.ai.zapi_installed_server": "Key Zapi sudah terpasang di server."
 }

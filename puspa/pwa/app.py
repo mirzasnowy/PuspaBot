@@ -3847,7 +3847,10 @@ def create_app(
             selection["byok_session_only"] = not _capabilities(user_id).can_store_byok_key
             if selection.get("provider") and _session_byok_key(user_id, selection["provider"]):
                 selection["has_byok_key"] = True
-            selection["has_zapi_key"] = bool(_zapi_key(user_id))
+            _user_zapi = bool(_zapi_key(user_id))
+            _env_zapi = bool(__import__("os").environ.get("PUSPA_ZAPI_API_KEY", "").strip())
+            selection["has_zapi_key"] = _user_zapi or _env_zapi
+            selection["zapi_key_source"] = "user" if _user_zapi else ("server" if _env_zapi else "none")
             return selection
         except Exception:
             return JSONResponse(

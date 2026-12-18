@@ -2,7 +2,7 @@
  * supaya Mode Demo dan riwayat audit tetap bisa dibuka offline.
  * Data API tidak pernah di-cache (selalu jaringan).
  */
-const CACHE = "puspabot-v6";
+const CACHE = "puspabot-v7";
 const SHELL = [
   "/chat",
   "/tasks",
