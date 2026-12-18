@@ -114,6 +114,7 @@ BASELINE_BLE001: dict[str, int] = {
     "puspa/policy/skill_signing.py": 3,
     "puspa/policy/trust_root.py": 2,
     "puspa/pricing/readers.py": 1,
+    "puspa/pricing/service.py": 1,
     "puspa/pricing/watchlist.py": 1,
     "puspa/pwa/admin_api.py": 1,
     "puspa/pwa/app.py": 31,
@@ -187,8 +188,11 @@ BASELINE_BLE001: dict[str, int] = {
 #: fail-closed demo checks in app.py/deployment_mode.py (recorded
 #: boundary handlers), minus demo_backend swallow removed.
 #: Narrowing the queue remains
-#: the follow-up, per docs/blind-except-audit.md.
-BASELINE_TOTAL = 266
+#: the follow-up, per docs/blind-except-audit.md. +1 18 Dec 2026
+#: Part 3-4: the pricing service's fetcher seam must stay blind by
+#: design (any fetcher failure falls back to flagged stale cache or
+#: a PricingError, never a raw fetcher exception).
+BASELINE_TOTAL = 267
 
 
 def _repo_root() -> Path:
