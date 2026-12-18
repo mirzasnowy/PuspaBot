@@ -319,16 +319,29 @@ export function statusLabel(step: string): string {
   return (currentLocale() === "en" ? STATUS_EN : STATUS_ID)[step] ?? step;
 }
 
-/** Kirim chat lewat stream: status mikir asli dari server, bukan timer. */
+/** Jawaban kartu pilihan: id "other" = input bebas "Lainnya". */
+export interface OptionAnswer {
+  id: string;
+  question: string;
+}
+
+/** Kirim chat lewat stream: status mikir asli dari server, bukan timer.
+ * Jawaban kartu (option) dikirim sebagai marker eksplisit supaya
+ * server me-routing teks jawabannya sendiri, bukan intent chip/URL
+ * yang basi. */
 export async function sendChatWithPayload(
   text: string, intentId?: string, onStatus?: (label: string) => void,
+  option?: OptionAnswer,
 ): Promise<ChatSendResult> {
   let streamStarted = false;
   try {
     const http = await fetch("/api/chat/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, intent: intentId ?? "", locale: currentLocale() }),
+      body: JSON.stringify({
+        text, intent: intentId ?? "", locale: currentLocale(),
+        option_id: option?.id ?? "", option_question: option?.question ?? "",
+      }),
       credentials: "same-origin",
     });
     if (http.ok && http.body) {
@@ -371,11 +384,11 @@ export async function sendChatWithPayload(
   const http = await fetch("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams(
-      intentId
-        ? { text, intent: intentId, locale: currentLocale() }
-        : { text, locale: currentLocale() },
-    ),
+    body: new URLSearchParams({
+      text, locale: currentLocale(),
+      ...(intentId ? { intent: intentId } : {}),
+      ...(option ? { option_id: option.id, option_question: option.question } : {}),
+    }),
     credentials: "same-origin",
   });
   const response = (await http.json().catch(() => ({}))) as Rec;

@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { getModelSettings, type Bootstrap, type ChatMessage } from "../api/client";
-import { parseDemoPayload, sendChatWithPayload, type DemoPayload } from "../api/demo";
+import {
+  parseDemoPayload,
+  sendChatWithPayload,
+  type DemoPayload,
+  type OptionAnswer,
+} from "../api/demo";
 import { requiredAgentName, resolveSenderName } from "../state/names";
 import { localEcho } from "../state/chat";
 import { ChatCard } from "../components/ChatCard";
@@ -65,6 +70,37 @@ interface Item {
   payload?: DemoPayload;
 }
 
+/** Pesan riwayat persisten membawa meta tambahan dari server. */
+export type HistoryMessage = ChatMessage & {
+  id?: string;
+  persisted?: boolean;
+  option?: { id: string; question?: string };
+};
+
+/** Jawaban tercatat untuk kartu options di indeks ini, dari pesan
+ * user sesudahnya yang meta option-nya menunjuk pertanyaan yang
+ * sama. Kartu berpertanyaan sama dijawab berurutan: kartu ke-n
+ * mengambil jawaban ke-n. Tanpa ini kartu lama aktif lagi sesudah
+ * reload/restart dan bisa dijawab ulang. */
+export function recordedPick(
+  messages: HistoryMessage[],
+  cardIndex: number,
+): string | undefined {
+  const card = messages[cardIndex]?.card;
+  if (!card || card.kind !== "options") return undefined;
+  const earlierSame = messages
+    .slice(0, cardIndex)
+    .filter((m) => m.card?.kind === "options" && m.card.question === card.question)
+    .length;
+  const answers = messages
+    .map((m, index) => ({ m, index }))
+    .filter(
+      ({ m }) => m.sender === "users" && m.option?.question === card.question,
+    );
+  const mine = answers[earlierSame];
+  return mine && mine.index > cardIndex ? mine.m.text : undefined;
+}
+
 export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
   const { t, locale } = useLanguage();
   const [items, setItems] = useState<Item[]>(() =>
@@ -83,6 +119,13 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
     () => bootstrap.shared_text ?? new URLSearchParams(window.location.search).get("prompt") ?? "",
   );
   const [draftTouched, setDraftTouched] = useState(false);
+  // Intent dari URL (?intent=) hanya untuk draft prefill yang belum
+  // disentuh, sekali kirim. Pesan berikutnya — termasuk jawaban
+  // kartu "Lainnya" — tidak boleh mewarisinya: teksnya sendiri
+  // yang di-routing server.
+  const [prefillIntent, setPrefillIntent] = useState<string | undefined>(
+    () => new URLSearchParams(window.location.search).get("intent") ?? undefined,
+  );
   // Module CTA prefill (?intent=) in the chosen language: filled
   // once that language's catalog has loaded, and follows a switch
   // until the user edits the draft themselves.
@@ -131,13 +174,22 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [items.length]);
 
-  async function sendText(text: string, intentId?: string) {
+  async function sendText(text: string, intentId?: string, option?: OptionAnswer) {
     if (!text || sending) return;
-    setItems((prev) => [...prev, { message: localEcho(text) }]);
+    setPrefillIntent(undefined);
+    setItems((prev) => [
+      ...prev,
+      {
+        message: {
+          ...localEcho(text),
+          ...(option ? { option } : {}),
+        } as HistoryMessage,
+      },
+    ]);
     setSending(true);
     setError(null);
     try {
-      const { payload } = await sendChatWithPayload(text, intentId ?? new URLSearchParams(window.location.search).get("intent") ?? undefined, setProgressLabel);
+      const { payload } = await sendChatWithPayload(text, intentId, setProgressLabel, option);
       const replyText = payload.replyText
         ? localizeServerLine(payload.replyText)
         : payload.prices.length > 0 || payload.bills.length > 0 || payload.approval
@@ -162,7 +214,9 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
     const text = draft.trim();
     if (!text || sending) return;
     setDraft("");
-    await sendText(text);
+    // Draft prefill yang belum diedit membawa intent URL-nya;
+    // teks yang user ketik/edit sendiri di-routing dari isinya.
+    await sendText(text, draftTouched ? undefined : prefillIntent);
   }
 
   return (
@@ -198,10 +252,31 @@ export function ChatScreen({ bootstrap }: { bootstrap: Bootstrap }) {
                 ) : null}
                 {m.sender === "users" ? <p>{m.text}</p> : <MarkdownText text={localizeServerLine(m.text)} />}
                 {m.card ? (
-                  <ChatCard card={m.card} onPickOption={(option) => void sendText(option.label)} />
+                  <ChatCard
+                    card={m.card}
+                    pickedLabel={recordedPick(
+                      items.map((item) => item.message as HistoryMessage),
+                      i,
+                    )}
+                    onPickOption={(option) =>
+                      void sendText(option.label, undefined, {
+                        id: option.id,
+                        question: m.card?.kind === "options" ? m.card.question : "",
+                      })
+                    }
+                  />
                 ) : null}
                 {payload?.card && !m.card ? (
-                  <ChatCard card={payload.card} onPickOption={(option) => void sendText(option.label)} />
+                  <ChatCard
+                    card={payload.card}
+                    onPickOption={(option) =>
+                      void sendText(option.label, undefined, {
+                        id: option.id,
+                        question:
+                          payload.card?.kind === "options" ? payload.card.question : "",
+                      })
+                    }
+                  />
                 ) : null}
                 {payload?.widget ? <ChatWidget widget={payload.widget} /> : null}
                 {payload ? (

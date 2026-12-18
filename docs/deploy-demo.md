@@ -57,9 +57,14 @@ assigns `$PORT`; the image's start command honours it
 
 - **It sleeps when idle.** The first request after a sleep pays a
   cold start (tens of seconds). This is a demo, not production.
-- **The disk is ephemeral.** SQLite data, showcase visitor accounts,
-  and chat history are lost on every redeploy or restart. Showcase
-  data is resettable by design — that is acceptable for a showcase.
+- **The disk is ephemeral.** Chat history, showcase visitor
+  accounts, and sessions survive restart/redeploy only when
+  `DATABASE_URL` points at an external Postgres (declared
+  `sync: false` in `render.yaml`; set the value in the Render
+  dashboard, never commit it). `puspa.db.resolve_dsn` resolves
+  `DATABASE_URL` before the image SQLite default, so the external
+  database wins. Without it, everything falls back to SQLite on
+  the ephemeral disk and is lost on every redeploy or restart.
   No BYOK keys are stored here in the first place: saving and
   test-connection are refused in showcase mode.
 - **Slim image, degraded embeddings.** No torch/transformers in the
@@ -91,7 +96,9 @@ curl -s http://127.0.0.1:8000/health
 | `PUSPA_VAULT_MASTER_KEY` | unset in showcase | Not set by `render.yaml`. A private/hosted instance must set a strong random base64url 32-byte value so its vault can store BYOK keys persistently (encrypted, per user, read-back verified on save). |
 | `PUSPA_PERSISTENT_BYOK` | unset | Operator opt-in for the showcase only: store each guest's BYOK key encrypted in the vault so it survives restart. Only honest with `PUSPA_VAULT_MASTER_KEY` set AND a persistent database (`DATABASE_URL`/`PUSPA_DSN` or a persistent volume); startup logs a warning otherwise. Default off = session-only keys. |
 | `PUSPA_SERVE_MODE` | `local` | Serve mode (`local` operator surface vs `hosted`). See `docs/serve-modes.md`. |
-| `PUSPA_SQLITE_PATH` | `/home/puspa/.puspa/puspa.db` (image default) | SQLite file. Default outside Docker: `~/.puspa/puspa.db`. See `docs/sqlite-backend.md`. |
+| `DATABASE_URL` | unset (set in dashboard) | External Postgres DSN. When set, chat history, accounts, and sessions live there and survive restart/redeploy; it wins over the SQLite default. Unset/empty falls back to ephemeral SQLite. |
+| `PUSPA_DB_SCHEMA` | unset | Optional Postgres schema name, to share one external database between deployments without mixing tables. |
+| `PUSPA_SQLITE_PATH` | `/home/puspa/.puspa/puspa.db` (image default) | SQLite file (fallback when no `DATABASE_URL`). Default outside Docker: `~/.puspa/puspa.db`. See `docs/sqlite-backend.md`. |
 | `PUSPA_HOME` | `/home/puspa/.puspa` (image default) | Puspa data home (vault, share inbox, …). Mount a volume here to persist. |
 | `PUSPA_GOOGLE_CLIENT_ID` / `PUSPA_GOOGLE_CLIENT_SECRET` | unset in demo | Optional Google login. Unset is fine: demo mode is the front door, Google is an extra. |
 | `PUSPA_ALLOW_REGISTRATION` | unset | Private instance only: `1` re-opens password registration after the first owner exists. Default is bootstrap-owner-only. |

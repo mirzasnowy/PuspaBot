@@ -795,6 +795,14 @@ def create_app(
         try:
             persisted = app.state.chat_store.list(user_id)
         except Exception:
+            # Riwayat DB tidak terbaca: tampilkan in-memory apa
+            # adanya, tapi jangan diam — operator harus tahu chat
+            # sedang tidak persisten (restart akan mengosongkannya).
+            import logging
+
+            logging.getLogger("puspa.pwa.chat").exception(
+                "riwayat chat persisten gagal dibaca untuk user %s", user_id
+            )
             persisted = []
         messages = demo_backend.merge_messages(persisted, list(app.state.chat[user_id]))
         # Kartu approval di meta pesan adalah potret saat dibuat
@@ -826,8 +834,27 @@ def create_app(
         try:
             message = app.state.chat_store.append(user_id, sender, text, meta)
         except Exception:
-            message = {"sender": sender, "text": text, "created_at": time.time(), **(meta or {})}
+            # Gagal simpan ke DB: pesan tetap tampil sesi ini, tapi
+            # ditandai persisted=False dan dicatat — tidak pernah
+            # mengaku bertahan restart/redeploy padahal hanya di RAM.
+            import logging
+            import uuid
+
+            logging.getLogger("puspa.pwa.chat").exception(
+                "pesan chat gagal disimpan persisten untuk user %s", user_id
+            )
+            message = {
+                "id": uuid.uuid4().hex,
+                "sender": sender,
+                "text": text,
+                "created_at": time.time(),
+                **(meta or {}),
+                "persisted": False,
+            }
         app.state.chat[user_id].append(message)
+        # In-memory hanya cermin sesi ini; batasi supaya proses
+        # berumur panjang tidak menumpuk riwayat tanpa batas.
+        del app.state.chat[user_id][:-200]
         return message
 
     def _memory_facts(user_id, query: str = "", locale: str | None = None) -> list[dict]:
@@ -1008,6 +1035,14 @@ def create_app(
             text = str(message.get("text") or "")[:8000]
             if not text:
                 continue
+            # Jawaban kartu pilihan (termasuk "Lainnya" bebas):
+            # model menerima pertanyaan yang dijawab, bubble user
+            # tetap teks jawabannya saja.
+            option = message.get("option")
+            if message.get("sender") == "users" and isinstance(option, dict):
+                question = str(option.get("question") or "").strip()[:300]
+                if question:
+                    text = f"[Menjawab pilihan: {question}] {text}"[:8000]
             if len(text) > budget:
                 if selected:
                     continue
@@ -1165,9 +1200,18 @@ def create_app(
         streaming=False,
         intent_id=None,
         locale=None,
+        option=None,
     ):
         """Satu giliran chat penuh: simpan, balas (model/replay/jujur),
-        catat audit. Sinkron; pemanggil async menjalankannya di thread."""
+        catat audit. Sinkron; pemanggil async menjalankannya di thread.
+
+        ``option`` = jawaban kartu pilihan (tombol preset atau
+        "Lainnya" input bebas): teks jawaban itu sendiri yang
+        di-routing (intent/sensitif/file/model sama seperti chat
+        biasa). Intent chip/URL yang basi tidak boleh menimpanya,
+        jadi intent_id dibuang bila option ada."""
+        # Rahasia tidak pernah masuk riwayat/audit/model: redaksi
+        # sebelum pesan user disimpan.
         from puspa.brain.secrets_guard import contains_secret, redact
 
         if text and contains_secret(text):
@@ -1175,12 +1219,22 @@ def create_app(
         started = time.time()
         demo_user = _is_demo(user_id)
         locale = _resolve_locale(user_id, explicit=locale)
+        if option:
+            intent_id = None
 
         def status(step):
             if on_status:
                 on_status(step)
 
-        meta = {"attachments": attachments} if attachments else None
+        meta = {}
+        if attachments:
+            meta["attachments"] = attachments
+        if option:
+            # Konteks kartu ikut persisten: sesudah restart kartu
+            # tahu sudah dijawab apa, model tahu pertanyaan apa yang
+            # dijawab teks bebas "Lainnya" ini.
+            meta["option"] = option
+        meta = meta or None
         user_message = _persist_message(user_id, "users", text, meta)
         app.state.event.append(
             {
@@ -1927,18 +1981,20 @@ def create_app(
         }
 
     def _chat_turn(user_id, text, attachments=None, on_status=None,
-                   on_token=None, streaming=False, intent_id=None, locale=None):
+                   on_token=None, streaming=False, intent_id=None, locale=None, option=None):
         from puspa.brain.secrets_guard import contains_secret, redact
         from puspa.pwa.brain_route import classify_input
 
         # Rahasia tidak pernah masuk memori/riwayat/model (secrets_guard Claude).
         if text and contains_secret(text):
             text = redact(text)
-        brain = classify_input(text, intent_id, bool(attachments))
+        # Jawaban kartu pilihan di-routing dari teksnya sendiri;
+        # intent basi tidak menimpanya.
+        brain = classify_input(text, None if option else intent_id, bool(attachments))
         result = _chat_turn_run(
             user_id, text, attachments, on_status=on_status,
             on_token=on_token, streaming=streaming,
-            intent_id=intent_id, locale=locale,
+            intent_id=intent_id, locale=locale, option=option,
         )
         if not isinstance(result, dict):
             return result
@@ -3199,12 +3255,27 @@ def create_app(
             headers={"Retry-After": str(app.state.chat_rate_limiter.retry_after(client_ip))},
         )
 
+    def _option_from(option_id, option_question):
+        """Marker jawaban kartu pilihan dari klien, divalidasi.
+
+        id "other" = input bebas "Lainnya"; id lain = tombol preset.
+        Tanpa id yang sah ini bukan jawaban kartu (None), dan chat
+        biasa tidak berubah. Pertanyaan dipotong 300 karakter —
+        cukup untuk konteks routing/model dan kunci kartu sesudah
+        restart, bukan tempat menumpuk teks bebas."""
+        oid = str(option_id or "").strip()[:64]
+        if not oid or not all(c.isalnum() or c in "-_" for c in oid):
+            return None
+        return {"id": oid, "question": str(option_question or "").strip()[:300]}
+
     @app.post("/api/chat")
     async def send_chat(
         request: Request,
         text: str = Form(""),
         intent: str = Form(""),
         locale: str = Form(""),
+        option_id: str = Form(""),
+        option_question: str = Form(""),
         files: Annotated[list[UploadFile] | None, File()] = None,
     ):
         user_id = need_user(request)
@@ -3225,6 +3296,8 @@ def create_app(
                 text = str(body.get("text") or text or "")
                 locale = str(body.get("locale") or locale or "")
                 intent = str(body.get("intent") or intent or "")
+                option_id = str(body.get("option_id") or option_id or "")
+                option_question = str(body.get("option_question") or option_question or "")
         # COW-19: a message may carry files (photo, recording,
         # document) as well as text. Each file is validated and
         # stored as an attachment on the message; a refused file
@@ -3270,7 +3343,13 @@ def create_app(
 
         resolved = _resolve_locale(user_id, explicit=locale, request=request)
         return await run_in_threadpool(
-            _chat_turn, user_id, text, attachments, intent_id=intent, locale=resolved
+            _chat_turn,
+            user_id,
+            text,
+            attachments,
+            intent_id=intent,
+            locale=resolved,
+            option=_option_from(option_id, option_question),
         )
 
     @app.post("/api/chat/stream")
@@ -3289,6 +3368,8 @@ def create_app(
         text = ""
         stream_locale = ""
         stream_intent = ""
+        stream_option_id = ""
+        stream_option_question = ""
         if "application/json" in request.headers.get("content-type", ""):
             try:
                 body = await request.json()
@@ -3298,6 +3379,8 @@ def create_app(
                 text = str(body.get("text") or "")
                 stream_locale = str(body.get("locale") or "")
                 stream_intent = str(body.get("intent") or "")
+                stream_option_id = str(body.get("option_id") or "")
+                stream_option_question = str(body.get("option_question") or "")
         else:
             form = await request.form()
             # Jalur stream teks-saja: berkas/gambar tidak boleh drop
@@ -3315,6 +3398,8 @@ def create_app(
             text = str(form.get("text") or "")
             stream_locale = str(form.get("locale") or "")
             stream_intent = str(form.get("intent") or "")
+            stream_option_id = str(form.get("option_id") or "")
+            stream_option_question = str(form.get("option_question") or "")
         if not text.strip():
             return JSONResponse(
                 {"error": "Pesan kosong. Tulis pesan dulu, lalu kirim."}, status_code=400
@@ -3331,6 +3416,7 @@ def create_app(
                     user_id,
                     text,
                     intent_id=stream_intent or None,
+                    option=_option_from(stream_option_id, stream_option_question),
                     locale=_resolve_locale(user_id, explicit=stream_locale, request=request),
                     on_status=lambda step: events.put(("status", {"step": step})),
                     on_token=lambda piece: events.put(("token", {"text": piece})),

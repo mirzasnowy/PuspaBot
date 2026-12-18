@@ -9115,6 +9115,15 @@ export interface components {
             seen: boolean;
         };
         ChatMessage: {
+            /** @description Stable message id (dedupe key between persistent history and the in-memory mirror) */
+            id?: string;
+            /** @description True only when the message is stored in the database and survives restart; false means session-memory only */
+            persisted?: boolean;
+            /** @description Present on a user message that answered an options card ("other" = free-text Lainnya) */
+            option?: {
+                id?: string;
+                question?: string;
+            };
             /** @description Sender id ("users" for the user in the demo store) */
             sender: string;
             text: string;

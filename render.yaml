@@ -16,9 +16,13 @@
 # Honest free-tier limits (see docs/deploy-demo.md):
 #   - The service sleeps when idle; the first request after sleep is
 #     slow (cold start).
-#   - The disk is ephemeral: SQLite data, showcase visitor accounts
-#     and chat history are LOST on redeploy/restart. Showcase data
-#     is resettable by design; do not treat it as storage.
+#   - The disk is ephemeral. Chat history, visitor accounts and
+#     sessions survive restart/redeploy ONLY when DATABASE_URL
+#     points at an external Postgres (sync: false below — set it in
+#     the Render dashboard, never commit the value). The code
+#     resolves DATABASE_URL before the image SQLite default
+#     (puspa.db.resolve_dsn). Without it, everything falls back to
+#     SQLite on the ephemeral disk and is LOST on redeploy/restart.
 
 services:
   - type: web
@@ -40,4 +44,11 @@ services:
       # sets a strong vault master key, outside this blueprint.
       # PORT is assigned by Render; the Dockerfile CMD honours it.
       # PUSPA_SQLITE_PATH / PUSPA_HOME keep their image defaults
-      # (/home/puspa/.puspa) on the ephemeral disk.
+      # (/home/puspa/.puspa) on the ephemeral disk; they are only
+      # the fallback when DATABASE_URL is unset/empty.
+      - key: DATABASE_URL
+        sync: false
+      # Optional: keep this deployment in its own Postgres schema
+      # when one external database hosts several deployments.
+      - key: PUSPA_DB_SCHEMA
+        sync: false
