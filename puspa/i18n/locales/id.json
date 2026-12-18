@@ -714,5 +714,10 @@
   "ui.widget.formula_error": "Rumus tidak bisa dihitung.",
   "ui.widget.no_detail": "Tidak ada detail.",
   "ui.widget.tap_step": "Ketuk satu langkah untuk melihat detailnya.",
-  "ui.ai.zapi_installed_server": "Key Zapi sudah terpasang di server."
+  "ui.ai.zapi_installed_server": "Key Zapi sudah terpasang di server.",
+  "ui.ai.key_loading": "Memuat status key…",
+  "ui.ai.key_unknown": "Status key belum bisa dicek.",
+  "ui.ai.key_none_provider": "Belum ada key {provider}.",
+  "ui.ai.key_other_provider": "Belum ada key {provider}. Key {saved} tersimpan.",
+  "ui.ai.key_saved_provider": "Key {provider} tersimpan aman."
 }

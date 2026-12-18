@@ -714,5 +714,10 @@
   "ui.widget.formula_error": "The formula could not be calculated.",
   "ui.widget.no_detail": "No details.",
   "ui.widget.tap_step": "Tap a step to see its details.",
-  "ui.ai.zapi_installed_server": "Zapi key is already installed on the server."
+  "ui.ai.zapi_installed_server": "Zapi key is already installed on the server.",
+  "ui.ai.key_loading": "Loading key status…",
+  "ui.ai.key_unknown": "Key status could not be checked yet.",
+  "ui.ai.key_none_provider": "No {provider} key yet.",
+  "ui.ai.key_other_provider": "No {provider} key yet. Your {saved} key is saved.",
+  "ui.ai.key_saved_provider": "{provider} key saved safely."
 }

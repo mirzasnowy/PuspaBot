@@ -43,6 +43,9 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
   const [zapiSource, setZapiSource] = useState("none");
   const [zapiMessage, setZapiMessage] = useState("");
   const [zapiSaving, setZapiSaving] = useState(false);
+  // Status key tidak boleh diklaim "belum ada" sebelum server menjawab:
+  // di koneksi lambat itu tampil salah walau key server/user sudah ada.
+  const [settingsState, setSettingsState] = useState<"loading" | "ready" | "unknown">("loading");
 
   useEffect(() => {
     let cancelled = false;
@@ -59,10 +62,12 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
         setKeySessionOnly(settings.byok_session_only === true);
         setHasZapiKey((settings as { has_zapi_key?: boolean }).has_zapi_key === true);
         setZapiSource((settings as { zapi_key_source?: string }).zapi_key_source ?? "none");
+        setSettingsState("ready");
       })
       .catch(() => {
-        // Belum masuk / server belum siap: panel tetap bisa diisi,
-        // error jujur muncul saat uji/simpan.
+        // Belum masuk / server belum siap: status jujur "belum bisa
+        // dicek", bukan klaim belum ada key. Panel tetap bisa diisi.
+        if (!cancelled) setSettingsState("unknown");
       });
     return () => {
       cancelled = true;
@@ -167,6 +172,31 @@ setMessage(err instanceof ApiError && err.message ? err.message : t("ui.ai.save_
     }
   }
 
+  const providerLabel = PROVIDERS.find((item) => item.id === provider)?.label ?? provider;
+  const savedProviderLabel = PROVIDERS.find((item) => item.id === keyProvider)?.label ?? keyProvider;
+  const keyStatus =
+    settingsState === "loading"
+      ? t("ui.ai.key_loading", "Memuat status key…")
+      : settingsState === "unknown"
+        ? t("ui.ai.key_unknown", "Status key belum bisa dicek.")
+        : hasKey
+          ? keySessionOnly
+            ? t("ui.ai.key_session_only", "Kunci hanya dipakai sesi ini.")
+            : t("ui.ai.key_saved_provider", "Key {provider} tersimpan aman.", { provider: providerLabel })
+          : keyProvider
+            ? t("ui.ai.key_other_provider", "Belum ada key {provider}. Key {saved} tersimpan.", { provider: providerLabel, saved: savedProviderLabel })
+            : t("ui.ai.key_none_provider", "Belum ada key {provider}.", { provider: providerLabel });
+  const zapiStatus =
+    settingsState === "loading"
+      ? t("ui.ai.key_loading", "Memuat status key…")
+      : settingsState === "unknown"
+        ? t("ui.ai.key_unknown", "Status key belum bisa dicek.")
+        : zapiSource === "server"
+          ? t("ui.ai.zapi_installed_server", "Key Zapi sudah terpasang di server.")
+          : hasZapiKey
+            ? t("ui.ai.zapi_saved", "Key Zapi tersimpan aman.")
+            : t("ui.ai.zapi_none", "Belum ada key Zapi. Harga bisa kosong.");
+
   return (
     <section className="card" id="byok" aria-label={t("ui.ai.title", "API key")}>
       <h2>{t("ui.ai.title", "API key")}</h2>
@@ -184,9 +214,7 @@ setMessage(err instanceof ApiError && err.message ? err.message : t("ui.ai.save_
             onChange={(e) => setZapiKey(e.target.value)}
           />
         </label>
-        <p className="muted" role="status">
-          {zapiSource === "server" ? t("ui.ai.zapi_installed_server", "Key Zapi sudah terpasang di server.") : hasZapiKey ? t("ui.ai.zapi_saved", "Key Zapi tersimpan aman.") : t("ui.ai.zapi_none", "Belum ada key Zapi. Harga bisa kosong.")}
-        </p>
+        <p className="muted" role="status">{zapiStatus}</p>
         {zapiMessage ? <p role="status">{zapiMessage}</p> : null}
         <button type="button" className="button-primary" disabled={zapiSaving || !zapiKey.trim()} onClick={() => void onSaveZapi()}>
           {zapiSaving ? t("ui.common.saving", "Menyimpan…") : t("ui.common.save", "Simpan")}
@@ -247,10 +275,7 @@ setMessage(err instanceof ApiError && err.message ? err.message : t("ui.ai.save_
         </label>
       </div>
       <p className="muted" role="status">
-        {t("ui.ai.status", "Status: {value}", { value: stateLabel(state) })}
-        {hasKey
-          ? ` · ${keySessionOnly ? t("ui.ai.key_session_only", "Kunci hanya dipakai sesi ini.") : t("ui.ai.key_saved", "Kunci tersimpan aman.")}`
-          : ` · ${t("ui.ai.key_none", "Belum ada kunci.")}`}
+        {t("ui.ai.status", "Status: {value}", { value: stateLabel(state) })} · {keyStatus}
       </p>
       {message ? (
         <p role={state === "success" ? "status" : "alert"} className={state === "success" ? "success-text" : "error"}>
@@ -261,7 +286,7 @@ setMessage(err instanceof ApiError && err.message ? err.message : t("ui.ai.save_
         <button
           type="button"
           className="button-secondary"
-          disabled={state === "testing"}
+          disabled={state === "testing" || settingsState === "loading"}
           onClick={() => void onTest()}
         >
           {state === "testing" ? t("ui.ai.testing2", "Mengetes…") : t("ui.ai.test2", "Tes")}
@@ -269,7 +294,7 @@ setMessage(err instanceof ApiError && err.message ? err.message : t("ui.ai.save_
         <button
           type="button"
           className="button-primary"
-          disabled={saving}
+          disabled={saving || settingsState === "loading"}
           onClick={() => void onSave()}
         >
           {saving ? t("ui.common.saving", "Menyimpan…") : t("ui.common.save", "Simpan")}
