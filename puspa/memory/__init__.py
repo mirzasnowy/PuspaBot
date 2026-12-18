@@ -1,6 +1,7 @@
 """Memori 3 lapis Puspa — Fase 1 (definisi 2.7)."""
 
 from . import (
+    chat_turn,
     consolidate,
     curriculum_guardrails,
     dream,
@@ -38,6 +39,7 @@ __all__ = [
     "FastEmbedEmbedding",
     "HashEmbedding",
     "OpenAICompatibleEmbedding",
+    "chat_turn",
     "consolidate",
     "cosine_similarity",
     "create_schema",

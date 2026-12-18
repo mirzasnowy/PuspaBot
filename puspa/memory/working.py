@@ -33,8 +33,11 @@ How it works, in plain words:
   promotion lands. No second long-term store is built here.
 
 What this module does NOT do: it does not persist across
-restarts (the store is in-memory, like ``MemoryFactStore``;
-durable sessions are a separate known gap), it does not decide
+restarts (the store is in-memory, like ``MemoryFactStore``).
+The durable chat version lives in ``puspa.memory.chat_turn``
+(table ``pwa_working_memory``, same capacity/decay/rehearsal
+rules, longer half-life); this class stays the pure in-memory
+model. It also does not decide
 what deserves attention (the caller passes the weight), and it
 does not write to the ledger or the durable document itself —
 promotion goes through the fact store, and the nightly rebuild

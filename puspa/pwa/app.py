@@ -25,6 +25,7 @@ import os
 import re
 import secrets
 import time
+import uuid
 from collections import defaultdict
 from pathlib import Path
 from typing import Annotated
@@ -808,31 +809,22 @@ def create_app(
     def _memory_facts(user_id, query: str = "", locale: str | None = None) -> list[dict]:
         if _is_demo(user_id):
             return demo_backend.demo_memory_facts(locale or _resolve_locale(user_id))
-        try:
-            from puspa.pwa.memory_api import MemoryReadService
+        # Recall hybrid asli: working memory durable + hybrid_recall
+        # (BM25/embedding/nama/recency) + konsep + graph dua
+        # lompatan, digabung RRF. Bukan lagi tumpang kata naif.
+        from puspa.memory import chat_turn as _chat_memory
 
-            service = getattr(app.state, "memory_service", None) or MemoryReadService(
-                dsn=app.state.dsn
-            )
-            facts = service.list_facts(user_id, status="active", limit=50)["facts"]
-            rows = [
-                {
-                    "category": str(f.get("category") or f.get("key") or "Fakta")[:120],
-                    "text": str(f.get("text") or f.get("content") or "")[:2000],
-                }
-                for f in facts
-                if f.get("text") or f.get("content")
-            ]
-            # Recall relevan saja: skor tumpang kata query vs fakta,
-            # maksimal 5, tanpa tumpang = tidak ada fakta disuntik
-            # (bukan semua memori masuk konteks tiap giliran).
-            words = {w for w in query.lower().split() if len(w) > 3}
-            if not words:
-                return rows[:5]
-            scored = [(sum(1 for w in words if w in row["text"].lower()), row) for row in rows]
-            return [row for score, row in sorted(scored, key=lambda x: -x[0]) if score > 0][:5]
-        except Exception:
-            return []
+        hits = _chat_memory.recall_chat_memory(app.state.dsn, user_id, query, limit=5)
+        return [
+            {
+                "category": str(hit.get("category") or "Fakta")[:120],
+                "text": str(hit.get("text") or "")[:2000],
+                "source": hit.get("source"),
+                "sources": hit.get("sources") or [],
+            }
+            for hit in hits
+            if hit.get("text")
+        ]
 
     def _model_state(user_id):
         """(selection, ready, kind): ready hanya bila model user sendiri
@@ -1820,8 +1812,54 @@ def create_app(
             on_token=on_token, streaming=streaming,
             intent_id=intent_id, locale=locale,
         )
-        if isinstance(result, dict):
-            result = {**result, "brain": brain.to_dict()}
+        if not isinstance(result, dict):
+            return result
+        result = {**result, "brain": brain.to_dict()}
+        # Turn commit WAJIB tiap chat (user asli): extraction fakta,
+        # working memory durable, edge graph, dan catatan giliran
+        # ditulis satu transaksi sebelum giliran boleh mengaku
+        # sukses. User demo/showcase dilewati eksplisit: memorinya
+        # simulasi berlabel, bukan fakta user asli.
+        if _is_demo(user_id):
+            result["memory_commit"] = {"committed": False, "skipped": "demo"}
+            return result
+        from puspa.memory import chat_turn as _chat_memory
+
+        message = result.get("message") or {}
+        reply = result.get("reply") or {}
+        turn_id = str(message.get("id") or uuid.uuid4().hex)
+        try:
+            commit = _chat_memory.commit_chat_turn(
+                app.state.dsn,
+                user_id,
+                turn_id,
+                text,
+                str(reply.get("text") or ""),
+            )
+        except Exception as exc:
+            if on_status:
+                on_status("gagal")
+            result["ok"] = False
+            result["error"] = (
+                "Pesanmu sudah terkirim, tapi memori gagal disimpan. "
+                "Giliran ini tidak saya anggap selesai; coba kirim lagi."
+            )
+            result["memory_commit"] = {
+                "committed": False,
+                "turn_id": turn_id,
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+            return result
+        result["memory_commit"] = {
+            "committed": True,
+            "turn_id": turn_id,
+            "already_committed": bool(commit.get("already_committed")),
+            "facts": [
+                {"key": f.get("key"), "action": f.get("action")}
+                for f in commit.get("facts") or []
+            ],
+            "working_items": commit.get("working_items"),
+        }
         return result
 
     def _decide_demo_approval(
