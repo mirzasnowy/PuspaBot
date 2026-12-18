@@ -87,8 +87,9 @@ curl -s http://127.0.0.1:8000/health
 | Variable | Demo value | Meaning |
 | --- | --- | --- |
 | `PORT` | assigned by host, else `8000` | Port uvicorn binds. Render sets this; the start command must honour it. |
-| `PUSPA_DEMO_MODE` | `1` | Public showcase entry without Google OAuth; example data is labelled as simulation, and BYOK key storage/testing is refused. |
-| `PUSPA_VAULT_MASTER_KEY` | unset in showcase | Not needed (and not set by `render.yaml`) in showcase mode, which stores no keys. A private/hosted instance must set a strong random base64url 32-byte value so its vault can store BYOK keys. |
+| `PUSPA_DEMO_MODE` | `1` | Public showcase entry without Google OAuth. A guest BYOK key is session-only in server memory (2 hours, cleared on logout) unless the operator opts into persistent storage below. |
+| `PUSPA_VAULT_MASTER_KEY` | unset in showcase | Not set by `render.yaml`. A private/hosted instance must set a strong random base64url 32-byte value so its vault can store BYOK keys persistently (encrypted, per user, read-back verified on save). |
+| `PUSPA_PERSISTENT_BYOK` | unset | Operator opt-in for the showcase only: store each guest's BYOK key encrypted in the vault so it survives restart. Only honest with `PUSPA_VAULT_MASTER_KEY` set AND a persistent database (`DATABASE_URL`/`PUSPA_DSN` or a persistent volume); startup logs a warning otherwise. Default off = session-only keys. |
 | `PUSPA_SERVE_MODE` | `local` | Serve mode (`local` operator surface vs `hosted`). See `docs/serve-modes.md`. |
 | `PUSPA_SQLITE_PATH` | `/home/puspa/.puspa/puspa.db` (image default) | SQLite file. Default outside Docker: `~/.puspa/puspa.db`. See `docs/sqlite-backend.md`. |
 | `PUSPA_HOME` | `/home/puspa/.puspa` (image default) | Puspa data home (vault, share inbox, …). Mount a volume here to persist. |
@@ -111,16 +112,22 @@ public showcase.
   or billing data.
 - **No production users.** This is a working demo of a product in
   development, not a launched service.
-- **BYOK is refused in the showcase, pure in private.** Saving a
-  key and test-connection return `showcase_byok_disabled` here, and
-  a key left over from another mode in the same database is never
-  used. In a private instance, chat answers come from the owner's
-  own provider key (OpenRouter / OpenAI-compatible base URL +
-  model), stored in that instance's encrypted vault, and costs land
-  on the owner's provider account.
-- **Approval gate still applies.** Outbound actions (send, prepare
-  payment) stop at an approval card bound to the exact content; the
-  spending limit defaults to Rp0, so no money moves in the demo.
+- **BYOK: session-only in the showcase, persistent vault in
+  private.** A guest key lives only in server memory for that
+  session (never in the database, never shown again, cleared on
+  logout) unless the operator sets `PUSPA_PERSISTENT_BYOK=1` with a
+  vault master key and a persistent database. In a private
+  instance the key is stored encrypted in that instance's per-user
+  vault and survives restart; costs land on the owner's provider
+  account. The save response says which happened
+  (`session_only`/`persistent`), and the UI copy matches it.
+- **Approval cards execute after Approve, never after Reject.**
+  Approve claims the card atomically and runs the safe action
+  (memory recall, reading your own generated file, preparing an
+  email draft); the final status is honest — `completed`,
+  `approved` (draft ready, not sent), or `failed` with the reason.
+  Payment has no execution path from chat and the spending limit
+  defaults to Rp0, so no money moves.
 
 ## Verify a deployment
 

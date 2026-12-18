@@ -795,7 +795,31 @@ def create_app(
             persisted = app.state.chat_store.list(user_id)
         except Exception:
             persisted = []
-        return demo_backend.merge_messages(persisted, list(app.state.chat[user_id]))
+        messages = demo_backend.merge_messages(persisted, list(app.state.chat[user_id]))
+        # Kartu approval di meta pesan adalah potret saat dibuat
+        # (pending). Status jujur sesudah Setuju/Tolak + eksekusi
+        # ada di store persisten; segarkan di sini supaya reload /
+        # restart tidak menghidupkan tombol Setuju kartu yang sudah
+        # diputuskan/dijalankan.
+        try:
+            fresh = {c["id"]: c for c in app.state.approval_store.list(user_id, limit=200)}
+        except Exception:
+            fresh = {}
+        if fresh:
+            for message in messages:
+                for key in ("approval",):
+                    card = message.get(key)
+                    if isinstance(card, dict) and card.get("id") in fresh:
+                        message[key] = {**card, **fresh[card["id"]]}
+                cards = message.get("approvals")
+                if isinstance(cards, list):
+                    message["approvals"] = [
+                        {**c, **fresh[c["id"]]}
+                        if isinstance(c, dict) and c.get("id") in fresh
+                        else c
+                        for c in cards
+                    ]
+        return messages
 
     def _persist_message(user_id, sender: str, text: str, meta: dict | None = None) -> dict:
         try:
@@ -1828,16 +1852,31 @@ def create_app(
         user_id, approval_id: str, approve: bool, expected_content_hash=None, locale=None
     ):
         locale = _resolve_locale(user_id, explicit=locale)
+
+        def _executor(card, uid):
+            from puspa.pwa.approval_execution import execute_approved_card
+
+            return execute_approved_card(
+                card,
+                uid,
+                dsn=app.state.dsn,
+                locale=locale,
+                memory_recall=_execute_memory_recall,
+                draft_sender=getattr(app.state, "draft_sender", None),
+            )
+
         card = app.state.approval_store.decide(
             approval_id,
             user_id,
             approve,
             expected_content_hash=expected_content_hash,
             locale=locale,
+            executor=_executor,
         )
         card = demo_backend.localize_approval_card(card, locale)
         if approval_id in app.state.approval:
             app.state.approval[approval_id]["status"] = card["status"]
+            app.state.approval[approval_id]["execution"] = card.get("execution")
         else:
             _register_approval_card(card, user_id)
         app.state.fatigue_tracker.record_decision(approval_id, approved=approve)
@@ -1852,6 +1891,8 @@ def create_app(
                 "amount_rp": card["amount_rp"],
                 "content_hash": card["content_hash"],
                 "status": card["status"],
+                "execution_outcome": (card.get("execution") or {}).get("outcome"),
+                "executed": bool((card.get("execution") or {}).get("executed")),
                 "demo": False,
                 "simulated": False,
                 "money_moved": False,
@@ -2131,6 +2172,12 @@ def create_app(
 
         Idempoten: tanpa sesi pun balas ok, supaya UI tidak
         terjebak. Token lama tidak bisa dipakai lagi setelah ini."""
+        # Key BYOK sesi (showcase) ikut mati saat logout, tidak
+        # menunggu kedaluwarsa 2 jam di memori server.
+        with contextlib.suppress(Exception):
+            _uid = user(request)
+            if _uid is not None:
+                app.state.session_byok_keys.pop(str(_uid), None)
         token = request.cookies.get("puspa_sesi")
         if token:
             with contextlib.suppress(Exception):
@@ -3512,9 +3559,9 @@ def create_app(
                     "key": key,
                     "expires_at": time.time() + 2 * 3600,
                 }
-                return {"ok": True, "vault_ready": False, "session_only": True}
+                return {"ok": True, "vault_ready": False, "session_only": True, "persistent": False}
             save_byok_key(user_id, provider, key, dsn=app.state.dsn)
-            return {"ok": True, "vault_ready": True, "session_only": False}
+            return {"ok": True, "vault_ready": True, "session_only": False, "persistent": True}
         except ValueError as exc:
             return JSONResponse({"error": str(exc)}, status_code=400)
         except Exception:

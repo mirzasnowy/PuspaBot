@@ -8915,8 +8915,14 @@ export interface components {
             api_format?: "openai_chat" | "anthropic_messages" | "gemini_native" | "openai_responses";
             auth_header?: string | null;
             auth_scheme?: "bearer" | "raw" | "none" | null;
-            /** @description Whether a BYOK key for `provider` exists in the vault. */
+            /** @description Whether a BYOK key for `provider` is available (vault, or session-only in the showcase). */
             has_byok_key: boolean;
+            /** @description Whether the encrypted vault can store keys persistently on this instance. */
+            vault_ready?: boolean;
+            /** @description True when a saved key lives only in server memory for this session, not in the persistent vault. */
+            byok_session_only?: boolean;
+            /** @description Whether the BYOK key form is enabled for this user/mode. */
+            byok_storage_enabled?: boolean;
         };
         /**
          * @description One quota window of one pool account (V2-40). `used_fraction` is null when the window has no registered limit (untracked: the account is usable, its usage is just not measured yet).
@@ -9560,8 +9566,21 @@ export interface components {
             /** @description Action kind, e.g. spend, send, share */
             kind?: string;
             task_id?: string;
-            /** @enum {string} */
-            status: "pending" | "approved" | "rejected";
+            /**
+             * @description Setuju menjalankan aksi aman lalu status akhir jujur: completed (selesai nyata), approved (disiapkan, belum terkirim), failed (tidak terlaksana). Tolak = rejected, tidak ada yang dijalankan.
+             * @enum {string}
+             */
+            status: "pending" | "running" | "approved" | "rejected" | "completed" | "failed" | "expired";
+            /** @description Hasil eksekusi sesudah Setuju; null selagi pending */
+            execution?: {
+                executed?: boolean;
+                prepared?: boolean;
+                money_moved?: boolean;
+                outcome?: string;
+                /** @description Penjelasan polos hasil eksekusi untuk user */
+                note?: string;
+                result?: Record<string, never>;
+            } | null;
             /** @description Full human-readable content of what is being approved */
             summary?: string;
             amount_rp?: number | null;

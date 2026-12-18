@@ -74,11 +74,23 @@ def context_screen(app, screen: str, user_id: str, chat_history) -> dict:
     elif screen == "tasks":
         # Hanya kartu milik user ini; daftar approval in-memory
         # global tidak boleh bocor antar user lewat bootstrap.
-        ctx["approval"] = [
-            item
-            for item in app.state.approval.values()
-            if isinstance(item, dict) and str(item.get("user_id") or "") == str(user_id)
-        ]
+        # Store persisten adalah sumber status jujur (termasuk
+        # sesudah restart, saat in-memory kosong); in-memory hanya
+        # melengkapi kartu legacy yang belum ada di store.
+        by_id = {}
+        for item in app.state.approval.values():
+            if isinstance(item, dict) and str(item.get("user_id") or "") == str(user_id):
+                by_id[str(item.get("request_id") or item.get("id"))] = item
+        try:
+            for card in app.state.approval_store.list(user_id):
+                merged = {**by_id.get(str(card["id"]), {}), **card}
+                content = card.get("content") or {}
+                if not merged.get("summary") and isinstance(content, dict):
+                    merged["summary"] = content.get("summary")
+                by_id[str(card["id"])] = merged
+        except Exception:
+            pass
+        ctx["approval"] = list(by_id.values())
         # E-10: first showing of each card starts the fatigue
         # clock. The timestamp is stamped on the item (so a
         # decision without a live tracker still has it) and

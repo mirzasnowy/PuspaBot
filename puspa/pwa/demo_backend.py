@@ -309,6 +309,29 @@ class GeneratedFileStore:
             return None
         return {"filename": row[0], "mime_type": row[1], "content": row[2]}
 
+    def find_by_filename(self, user_id, filename: str) -> dict | None:
+        """File hasil generate terbaru milik user dengan nama persis
+        ini, atau None. Dipakai eksekusi kartu read_file: hanya file
+        milik user sendiri yang boleh dibaca, bukan path server."""
+        self._ensure()
+        with _connect(self.dsn) as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT id, filename, mime_type, content FROM pwa_generated_files"
+                " WHERE user_id = %s AND filename = %s"
+                " ORDER BY created_at DESC LIMIT 1",
+                (str(user_id), str(filename)),
+            )
+            row = cur.fetchone()
+        if row is None:
+            return None
+        return {
+            "id": row[0],
+            "filename": row[1],
+            "mime_type": row[2],
+            "content": row[3],
+            "download_url": f"/api/chat/generated-files/{row[0]}",
+        }
+
 
 def merge_messages(persisted: list[dict], in_memory: list[dict]) -> list[dict]:
     """Gabung riwayat persisten + pesan in-memory lama (kartu/widget)
@@ -420,6 +443,29 @@ class ApprovalStore:
             rows = cur.fetchall()
         return [_approval_row(row) for row in rows]
 
+    #: Kartu yang tidak diputuskan dalam 24 jam kedaluwarsa dan
+    #: aksinya dibatalkan, bukan dieksekusi terlambat.
+    EXPIRY_SECONDS = 24 * 3600
+
+    def _finalize(self, approval_id, user_id, from_status, status, execution):
+        with _connect(self.dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE pwa_demo_approvals SET status = %s, decided_at = %s,"
+                    " execution_json = %s WHERE id = %s AND user_id = %s AND status = %s",
+                    (
+                        status,
+                        time.time(),
+                        json.dumps(execution, ensure_ascii=False),
+                        approval_id,
+                        str(user_id),
+                        from_status,
+                    ),
+                )
+                changed = cur.rowcount
+            conn.commit()
+        return changed
+
     def decide(
         self,
         approval_id: str,
@@ -427,11 +473,21 @@ class ApprovalStore:
         approve: bool,
         expected_content_hash: str | None = None,
         locale: str | None = None,
+        executor=None,
     ) -> dict:
-        """Setujui/tolak sekali. Isi yang berubah setelah kartu dibuat
-        membatalkan approval (hash tidak cocok -> 409). Hash yang
-        dikirim klien (isi yang ia lihat/setujui) wajib cocok dengan
-        hash tersimpan; tidak cocok = ditolak, kartu tetap pending."""
+        """Putuskan kartu sekali, lalu jalankan bila Setuju.
+
+        - Hash isi wajib cocok persis; tidak cocok = 409, kartu
+          tetap pending, tidak ada yang dijalankan.
+        - Tolak: status ``rejected``, executor tidak pernah dipanggil.
+        - Setuju: kartu diklaim atomik ``pending -> running`` (klik
+          ganda / request bersamaan hanya satu yang menang), executor
+          aman menjalankannya, lalu status akhir jujur dari hasil
+          eksekusi: ``completed`` (selesai nyata), ``approved``
+          (disiapkan, belum terkirim), atau ``failed`` (tidak
+          terlaksana, alasan di ``execution.note``).
+        - Kartu lebih tua dari 24 jam: ``expired``, tidak dijalankan.
+        """
         card = self.get(approval_id, user_id)
         if card is None:
             raise ApprovalError("Kartu persetujuan tidak ditemukan.", status=404)
@@ -458,58 +514,102 @@ class ApprovalStore:
                 "disetujui harus persis isi kartu.",
                 status=409,
             )
-        if approve:
-            # Kartu privat (mis. tool_call model): persetujuan tercatat
-            # terikat isi persis, tapi chat ini tidak punya eksekutor
-            # tool/pembayaran, jadi tidak ada yang dijalankan otomatis
-            # dan tidak ada uang bergerak. Mengaku "terlaksana" di sini
-            # akan bohong; eksekusi nyata butuh jalur eksekutor sendiri.
-            status = "approved"
+        if time.time() - float(card["created_at"] or 0) > self.EXPIRY_SECONDS:
             execution = {
                 "simulated": False,
                 "demo": False,
                 "prepared": False,
                 "executed": False,
                 "money_moved": False,
+                "outcome": "expired",
                 "note": (
-                    "Approved and recorded. Nothing was run automatically and no money moved."
+                    "Expired after 24 hours. Nothing was run."
                     if locale == "en"
-                    else "Disetujui dan tercatat. Aksi pada kartu ini belum "
-                    "dijalankan otomatis dari chat dan tidak ada uang "
-                    "bergerak; persetujuan ini mengikat isi persis kartu."
+                    else "Kedaluwarsa setelah 24 jam. Tidak ada aksi yang dijalankan."
                 ),
+                "result": {},
             }
-        else:
-            status = "rejected"
+            if self._finalize(approval_id, user_id, "pending", "expired", execution):
+                raise ApprovalError(
+                    "Kartu persetujuan ini sudah kedaluwarsa dan tidak "
+                    "bisa diputuskan. Minta kartu baru.",
+                    status=409,
+                )
+            raise ApprovalError("Kartu ini sudah diputuskan.", status=409)
+        if not approve:
             execution = {
                 "simulated": False,
                 "demo": False,
                 "prepared": False,
                 "executed": False,
                 "money_moved": False,
+                "outcome": "rejected",
                 "note": (
                     "Rejected. Nothing was run."
                     if locale == "en"
                     else "Ditolak. Tidak ada aksi yang dijalankan."
                 ),
+                "result": {},
             }
-        with _connect(self.dsn) as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "UPDATE pwa_demo_approvals SET status = %s, decided_at = %s,"
-                    " execution_json = %s WHERE id = %s AND user_id = %s AND status = 'pending'",
-                    (
-                        status,
-                        time.time(),
-                        json.dumps(execution, ensure_ascii=False),
-                        approval_id,
-                        str(user_id),
+            if not self._finalize(approval_id, user_id, "pending", "rejected", execution):
+                raise ApprovalError("Kartu ini sudah diputuskan.", status=409)
+        else:
+            # Klaim atomik dulu: hanya pemenang klaim yang mengeksekusi,
+            # jadi Setuju ganda tidak pernah menjalankan aksi dua kali.
+            # Crash di tengah eksekusi meninggalkan status running yang
+            # jujur (hasil tidak pasti), bukan eksekusi ulang diam-diam.
+            claimed = self._finalize(
+                approval_id,
+                user_id,
+                "pending",
+                "running",
+                {
+                    "simulated": False,
+                    "demo": False,
+                    "prepared": False,
+                    "executed": False,
+                    "money_moved": False,
+                    "outcome": "running",
+                    "note": (
+                        "Approved. Running now."
+                        if locale == "en"
+                        else "Disetujui. Sedang dijalankan."
                     ),
-                )
-                changed = cur.rowcount
-            conn.commit()
-        if not changed:
-            raise ApprovalError("Kartu ini sudah diputuskan.", status=409)
+                    "result": {},
+                },
+            )
+            if not claimed:
+                raise ApprovalError("Kartu ini sudah diputuskan.", status=409)
+            if executor is None:
+                from puspa.pwa.approval_execution import execute_approved_card
+
+                def executor(c, uid):
+                    return execute_approved_card(c, uid, dsn=self.dsn, locale=locale)
+
+            try:
+                outcome = executor(card, user_id)
+                status = str(outcome["status"])
+                execution = dict(outcome["execution"])
+                if status not in ("completed", "approved", "failed"):
+                    raise ValueError(f"status eksekusi tidak dikenal: {status}")
+            except Exception:
+                status = "failed"
+                execution = {
+                    "simulated": False,
+                    "demo": False,
+                    "prepared": False,
+                    "executed": False,
+                    "money_moved": False,
+                    "outcome": "execution_error",
+                    "note": (
+                        "Failed while running the action. Nothing claims success."
+                        if locale == "en"
+                        else "Gagal saat menjalankan aksi. Tidak ada yang mengaku selesai."
+                    ),
+                    "result": {},
+                }
+            if not self._finalize(approval_id, user_id, "running", status, execution):
+                raise ApprovalError("Kartu ini sudah diputuskan.", status=409)
         card = self.get(approval_id, user_id)
         if card is None:  # baris baru saja ditulis; hilang = bug nyata
             raise ApprovalError("Kartu persetujuan tidak ditemukan.", status=500)

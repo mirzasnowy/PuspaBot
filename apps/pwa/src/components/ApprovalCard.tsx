@@ -32,7 +32,7 @@ export function ApprovalCard({ item, deciding, simulated, onDecide }: ApprovalCa
                 ? t("ui.state.rejected", "Ditolak")
                 : item.status === "running"
                   ? t("ui.approval.running", "Sedang berjalan")
-                  : item.status === "completed" || item.status === "done"
+                  : item.status === "completed"
                     ? t("ui.approval.done", "Selesai")
                     : item.status === "failed"
                       ? t("ui.approval.failed", "Gagal")
@@ -66,13 +66,37 @@ export function ApprovalCard({ item, deciding, simulated, onDecide }: ApprovalCa
           {item.task_id ? <> · {t("ui.approval.task", "Tugas")}: <code>{item.task_id}</code></> : null}
         </p>
       </details>
-      <p className="muted">
-        {item.status === "approved"
-          ? t("ui.approval.not_run_yet", "Disetujui, belum dijalankan.")
-          : item.status === "rejected"
-            ? t("ui.state.rejected", "Ditolak — tidak dijalankan")
-            : t("ui.approval.changed_note", "Kalau isi berubah, izin diminta lagi.")}
+      <p className="muted" data-testid="approval-execution-note">
+        {item.execution?.note
+          ? item.execution.note
+          : item.status === "approved"
+            ? t("ui.approval.not_run_yet", "Disetujui, belum dijalankan.")
+            : item.status === "rejected"
+              ? t("ui.state.rejected", "Ditolak — tidak dijalankan")
+              : item.status === "pending"
+                ? t("ui.approval.changed_note", "Kalau isi berubah, izin diminta lagi.")
+                : ""}
       </p>
+      {(() => {
+        const result = (item.execution?.result ?? {}) as Record<string, unknown>;
+        const preview = typeof result.preview === "string" ? result.preview : "";
+        const facts = Array.isArray(result.facts) ? result.facts : [];
+        if (!preview && facts.length === 0) return null;
+        return (
+          <details>
+            <summary>{t("ui.approval.result", "Hasil")}</summary>
+            {preview ? <pre className="approval-result">{preview}</pre> : null}
+            {facts.length > 0 ? (
+              <ul>
+                {facts.map((fact, index) => {
+                  const row = (fact ?? {}) as Record<string, unknown>;
+                  return <li key={index}>{String(row.text ?? "")}</li>;
+                })}
+              </ul>
+            ) : null}
+          </details>
+        );
+      })()}
       {!decided ? (
         <div className="approval-actions">
         <button

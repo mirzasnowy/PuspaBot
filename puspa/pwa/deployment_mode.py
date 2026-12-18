@@ -203,4 +203,22 @@ def startup_config_problems(
             "jadi BYOK key tidak bisa disimpan. Pasang master key acak "
             "kuat sebelum user memakai BYOK."
         )
+    if mode is DeploymentMode.SHOWCASE and _env_flag(environ, "PUSPA_PERSISTENT_BYOK"):
+        # Opt-in operator: key tamu disimpan persisten per tamu di
+        # vault. Itu hanya jujur bila vault siap DAN databasenya
+        # persisten (DATABASE_URL/PUSPA_DSN eksternal atau volume
+        # persisten); di disk ephemeral key hilang saat redeploy
+        # walau UI bilang tersimpan.
+        if not vault_ready:
+            problems.append(
+                "PUSPA_PERSISTENT_BYOK=1 di showcase tapi vault belum siap: "
+                "PUSPA_VAULT_MASTER_KEY (atau file-nya) belum terpasang/valid, "
+                "jadi key tamu tidak akan bisa disimpan persisten."
+            )
+        if not (environ.get("DATABASE_URL") or environ.get("PUSPA_DSN")):
+            problems.append(
+                "PUSPA_PERSISTENT_BYOK=1 tanpa DATABASE_URL/PUSPA_DSN: "
+                "vault memakai SQLite lokal; pastikan disk/volume-nya "
+                "persisten, kalau tidak key tamu hilang saat redeploy/restart."
+            )
     return problems

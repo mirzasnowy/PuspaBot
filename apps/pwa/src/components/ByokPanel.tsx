@@ -33,6 +33,7 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
   const [apiFormat, setApiFormat] = useState<ApiFormat>(PROVIDERS[0].apiFormat);
   const [key, setKey] = useState("");
   const [keyProvider, setKeyProvider] = useState("");
+  const [keySessionOnly, setKeySessionOnly] = useState(false);
   const hasKey = keyProvider === provider;
   const [state, setState] = useState<ConnectionState>("idle");
   const [message, setMessage] = useState("");
@@ -50,6 +51,7 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
         setModel(settings.model ?? preset?.model ?? "");
         setApiFormat((settings.api_format as ApiFormat | undefined) ?? preset?.apiFormat ?? "openai_chat");
         setKeyProvider(settings.has_byok_key ? savedProvider : "");
+        setKeySessionOnly(settings.byok_session_only === true);
       })
       .catch(() => {
         // Belum masuk / server belum siap: panel tetap bisa diisi,
@@ -111,6 +113,16 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
     setMessage("");
     try {
       if (!validateForm()) return;
+      // Key dulu, pilihan model sesudahnya: bila vault menolak,
+      // pilihan model lama tidak berubah menunjuk provider tanpa key.
+      let sessionOnly = hasKey && keySessionOnly;
+      if (key.trim()) {
+        const savedKey = await saveByokKey(provider, key.trim());
+        sessionOnly = savedKey.session_only === true || savedKey.persistent === false;
+        setKeySessionOnly(sessionOnly);
+        setKey("");
+        setKeyProvider(provider);
+      }
       await saveModelSettings({
         source: "byok",
         provider,
@@ -118,12 +130,11 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
         model: model.trim() || null,
         api_format: apiFormat,
       });
-      if (key.trim()) {
-        await saveByokKey(provider, key.trim());
-        setKey("");
-        setKeyProvider(provider);
-      }
-      setMessage(t("ui.ai.key_saved", "Kunci tersimpan aman."));
+      setMessage(
+        sessionOnly
+          ? t("ui.ai.key_session_only", "Kunci hanya dipakai sesi ini dan tidak ditampilkan lagi.")
+          : t("ui.ai.key_saved", "Kunci tersimpan aman."),
+      );
     } catch (err) {
       setState("error");
 setMessage(err instanceof ApiError && err.message ? err.message : t("ui.ai.save_failed", "Gagal menyimpan kunci."));
@@ -192,7 +203,9 @@ setMessage(err instanceof ApiError && err.message ? err.message : t("ui.ai.save_
       </div>
       <p className="muted" role="status">
         {t("ui.ai.status", "Status: {value}", { value: stateLabel(state) })}
-        {hasKey ? ` · ${t("ui.ai.key_saved", "Kunci tersimpan aman.")}` : ` · ${t("ui.ai.key_none", "Belum ada kunci.")}`}
+        {hasKey
+          ? ` · ${keySessionOnly ? t("ui.ai.key_session_only", "Kunci hanya dipakai sesi ini.") : t("ui.ai.key_saved", "Kunci tersimpan aman.")}`
+          : ` · ${t("ui.ai.key_none", "Belum ada kunci.")}`}
       </p>
       {message ? (
         <p role={state === "success" ? "status" : "alert"} className={state === "success" ? "success-text" : "error"}>

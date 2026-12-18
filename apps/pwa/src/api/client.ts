@@ -925,7 +925,11 @@ export function decideApproval(
   approve: boolean,
   fetchFn: FetchFn = fetch,
   contentHash = "",
-): Promise<{ ok: boolean; status: "approved" | "rejected" }> {
+): Promise<{
+  ok: boolean;
+  status: ApprovalRequest["status"];
+  approval?: ApprovalRequest;
+}> {
   return postForm(
     `/api/persetujuan/${encodeURIComponent(requestId)}`,
     { approve: approve ? "ya" : "tidak", content_hash: contentHash },
@@ -1017,7 +1021,7 @@ export function saveByokKey(
   provider: string,
   key: string,
   fetchFn: FetchFn = fetch,
-): Promise<{ ok: boolean }> {
+): Promise<{ ok: boolean; session_only?: boolean; persistent?: boolean; vault_ready?: boolean }> {
   return postJson("/api/model-settings/byok-key", { provider, key }, fetchFn);
 }
 
