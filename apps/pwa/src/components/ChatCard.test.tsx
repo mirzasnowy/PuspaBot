@@ -88,6 +88,42 @@ describe("ChatCard options", () => {
   });
 });
 
+describe("ChatCard options Lainnya", () => {
+  it("sends free text as the other option and locks", async () => {
+    const user = userEvent.setup();
+    const onPickOption = vi.fn();
+    render(<ChatCard card={optionsCard} onPickOption={onPickOption} />);
+    await user.click(screen.getByRole("button", { name: "Lainnya" }));
+    await user.type(
+      screen.getByLabelText("Lainnya"),
+      "cek tagihan PLN saja",
+    );
+    await user.click(screen.getByRole("button", { name: "Kirim" }));
+    expect(onPickOption).toHaveBeenCalledTimes(1);
+    expect(onPickOption).toHaveBeenCalledWith({
+      id: "other",
+      label: "cek tagihan PLN saja",
+    });
+    expect(screen.getByText("Dipilih: cek tagihan PLN saja")).toBeTruthy();
+  });
+
+  it("a recorded pick from history renders locked after restart", async () => {
+    const user = userEvent.setup();
+    const onPickOption = vi.fn();
+    render(
+      <ChatCard
+        card={optionsCard}
+        onPickOption={onPickOption}
+        pickedLabel="jawaban bebas lama"
+      />,
+    );
+    expect(screen.getByText("Dipilih: jawaban bebas lama")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /Kirim email/ }));
+    await user.click(screen.getByRole("button", { name: "Lainnya" }));
+    expect(onPickOption).not.toHaveBeenCalled();
+  });
+});
+
 describe("ChatCard chart", () => {
   it("draws one bar per point, tallest for the max value", () => {
     render(<ChatCard card={chartCard} />);

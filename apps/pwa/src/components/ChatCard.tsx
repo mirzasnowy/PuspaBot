@@ -26,6 +26,9 @@ import { translate as t } from "../state/language";
 export interface ChatCardProps {
   card: ChatCard;
   onPickOption?: (option: CardOption) => void;
+  /** Jawaban yang sudah tercatat di riwayat persisten (sesudah
+   * reload/restart kartu tampil terkunci, tidak bisa dijawab ulang). */
+  pickedLabel?: string;
 }
 
 const MAP_WIDTH = 320;
@@ -94,12 +97,16 @@ function DraftCardView({ card }: { card: Extract<ChatCard, { kind: "draft" }> })
 function OptionsCardView({
   card,
   onPickOption,
+  pickedLabel: recordedLabel,
 }: {
   card: Extract<ChatCard, { kind: "options" }>;
   onPickOption?: (option: CardOption) => void;
+  pickedLabel?: string;
 }) {
-  const [pickedId, setPickedId] = useState<string | null>(null);
-  const [pickedLabel, setPickedLabel] = useState<string | null>(null);
+  const [pickedId, setPickedId] = useState<string | null>(
+    recordedLabel ? "recorded" : null,
+  );
+  const [pickedLabel, setPickedLabel] = useState<string | null>(recordedLabel ?? null);
   const [showOther, setShowOther] = useState(false);
   const [otherText, setOtherText] = useState("");
 
@@ -286,12 +293,14 @@ function MapCardView({ card }: { card: Extract<ChatCard, { kind: "map" }> }) {
   );
 }
 
-export function ChatCard({ card, onPickOption }: ChatCardProps) {
+export function ChatCard({ card, onPickOption, pickedLabel }: ChatCardProps) {
   switch (card.kind) {
     case "draft":
       return <DraftCardView card={card} />;
     case "options":
-      return <OptionsCardView card={card} onPickOption={onPickOption} />;
+      return (
+        <OptionsCardView card={card} onPickOption={onPickOption} pickedLabel={pickedLabel} />
+      );
     case "chart":
       return <ChartCardView card={card} />;
     case "map":

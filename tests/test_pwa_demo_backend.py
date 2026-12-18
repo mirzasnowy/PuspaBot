@@ -166,7 +166,9 @@ def test_chat_history_persists_across_restart(demo_client, monkeypatch):
         messages = client2.get("/api/chat/messages").json()["messages"]
     texts = [m["text"] for m in messages]
     assert any("cek tagihan PLN" in t for t in texts)
-    assert any("Mode Demo" in t for t in texts)
+    # Pesan selamat datang ikut persisten (teksnya berubah mengikuti
+    # copy showcase; yang dibuktikan di sini daya tahannya).
+    assert any("Halo, saya Puspa" in t for t in texts)
 
 
 def _save_byok(client, base_url, key):

@@ -108,6 +108,15 @@ paths:
                 text:
                   type: string
                   description: Message text (may be empty when files are attached)
+                intent:
+                  type: string
+                  description: Optional quick-start chip intent (price_compare, bill_check, safe_history). Only for that chip/prefill send; never inherited by later messages.
+                option_id:
+                  type: string
+                  description: Set when this message answers an options card ("other" = free-text Lainnya). The answer text itself is routed like a normal chat message and any intent is ignored.
+                option_question:
+                  type: string
+                  description: The options-card question being answered (max 300 chars stored), persisted with the message so the card stays answered after restart.
                 files:
                   type: array
                   items:
@@ -136,7 +145,7 @@ paths:
     get:
       tags: [chat]
       summary: List chat messages
-      description: Returns the current chat thread (same in-memory thread the pages render and the bootstrap embeds). The native desktop app polls this for the agent reply after sending; the PWA has no equivalent read.
+      description: Returns the newest 200 messages of the persistent chat thread (survives refresh and, with an external DATABASE_URL or mounted volume, restart/redeploy), merged with this process's in-memory mirror without duplicates.
       responses:
         "200":
           description: Current thread
@@ -2158,6 +2167,20 @@ components:
       type: object
       required: [sender, text, created_at]
       properties:
+        id:
+          type: string
+          description: Stable message id (dedupe key between persistent history and the in-memory mirror)
+        persisted:
+          type: boolean
+          description: True only when the message is stored in the database and survives restart; false means session-memory only
+        option:
+          type: object
+          description: Present on a user message that answered an options card ("other" = free-text Lainnya)
+          properties:
+            id:
+              type: string
+            question:
+              type: string
         sender:
           type: string
           description: Sender id ("users" for the user in the demo store)

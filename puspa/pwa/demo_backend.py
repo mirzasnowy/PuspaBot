@@ -218,7 +218,9 @@ class ChatStore:
         if meta:
             message.update(meta)
         stored_meta = {
-            k: v for k, v in message.items() if k not in ("id", "sender", "text", "created_at")
+            k: v
+            for k, v in message.items()
+            if k not in ("id", "sender", "text", "created_at", "persisted")
         }
         with _connect(self.dsn) as conn:
             with conn.cursor() as cur:
@@ -236,17 +238,25 @@ class ChatStore:
                     ),
                 )
             conn.commit()
+        # Jujur soal daya tahan: hanya pesan yang benar-benar masuk
+        # DB yang boleh mengaku persisted (bertahan restart).
+        message["persisted"] = True
         return message
 
     def list(self, user_id, limit: int = 200) -> list[dict]:
+        """``limit`` pesan TERBARU, urut kronologis.
+
+        ASC+LIMIT mengambil pesan tertua: sesudah 200 pesan, pesan
+        baru hilang dari riwayat begitu server restart (in-memory
+        yang menutupinya ikut hilang). Ambil DESC lalu balik."""
         self._ensure()
         with _connect(self.dsn) as conn, conn.cursor() as cur:
             cur.execute(
                 "SELECT id, sender, text, created_at, meta_json FROM pwa_chat_messages"
-                " WHERE user_id = %s ORDER BY created_at ASC, id ASC LIMIT %s",
-                (str(user_id), int(limit)),
+                " WHERE user_id = %s ORDER BY created_at DESC, id DESC LIMIT %s",
+                (str(user_id), max(1, int(limit))),
             )
-            rows = cur.fetchall()
+            rows = list(reversed(cur.fetchall()))
         messages = []
         for row in rows:
             message = {"id": row[0], "sender": row[1], "text": row[2], "created_at": row[3]}
@@ -256,6 +266,7 @@ class ChatStore:
                 meta = {}
             if isinstance(meta, dict):
                 message.update(meta)
+            message["persisted"] = True
             messages.append(message)
         return messages
 
@@ -310,9 +321,16 @@ class GeneratedFileStore:
         return {"filename": row[0], "mime_type": row[1], "content": row[2]}
 
 
-def merge_messages(persisted: list[dict], in_memory: list[dict]) -> list[dict]:
+def merge_messages(
+    persisted: list[dict], in_memory: list[dict], limit: int = 200
+) -> list[dict]:
     """Gabung riwayat persisten + pesan in-memory lama (kartu/widget)
-    tanpa duplikat: id yang sama hanya tampil sekali."""
+    tanpa duplikat: id yang sama hanya tampil sekali.
+
+    Hasil dibatasi ``limit`` pesan terbaru — batas yang sama dengan
+    yang dibaca dari DB sesudah restart, supaya riwayat tidak
+    menyusut diam-diam saat restart dan bootstrap tidak membengkak
+    tanpa batas selama proses hidup."""
     seen = {m.get("id") for m in persisted if m.get("id")}
     merged = list(persisted)
     for message in in_memory or []:
@@ -320,7 +338,7 @@ def merge_messages(persisted: list[dict], in_memory: list[dict]) -> list[dict]:
             continue
         merged.append(message)
     merged.sort(key=lambda m: m.get("created_at") or 0)
-    return merged
+    return merged[-max(1, int(limit)) :]
 
 
 # --------------------------------------------------------------- approval
