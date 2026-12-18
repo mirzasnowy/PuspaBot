@@ -144,3 +144,32 @@ def test_parse_brave_blibli_and_tokopedia():
     assert blibli[0]["total_rp"] is None
     tokopedia = parse_brave("Tokopedia", page, "Sony WF-1000XM5")
     assert tokopedia[0]["price_rp"] == 2799000
+
+
+def test_no_product_named_never_substitutes_default():
+    from puspa.connectors.prices import price_reply
+
+    assert extract_query("cek harga") == ""
+    reply = price_reply("cek harga")
+    assert reply["data"]["offers"] == []
+    assert "Produk apa" in reply["reply"]
+
+
+def test_unsafe_offer_url_and_bad_prices_rejected():
+    body = {
+        "data": {
+            "items": [
+                {
+                    "name": "Sony WF-1000XM5",
+                    "price": 1000,
+                    "url": "javascript:alert(1)",
+                },
+                {
+                    "name": "Sony WF-1000XM5",
+                    "price": float("inf"),
+                    "url": "https://shopee.co.id/x",
+                },
+            ]
+        }
+    }
+    assert parse_zapi("Shopee", body, "Sony WF-1000XM5") == []

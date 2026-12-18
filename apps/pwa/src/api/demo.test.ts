@@ -37,6 +37,26 @@ describe("parseDemoPayload", () => {
     expect(payload.latencyMs).toBe(1500);
   });
 
+  it("drops unsafe urls, bad prices, dupes; sorts cheapest first", () => {
+    const payload = parseDemoPayload({
+      prices: [
+        { source: "Blibli", title: "X", price_rp: 3000, url: "https://blibli.com/x" },
+        { source: "Shopee", title: "X", price_rp: -5, url: "javascript:alert(1)" },
+        { source: "Tokopedia", title: "X", price_rp: 2000, url: "https://tokopedia.com/x", seller: "Toko A" },
+        { source: "Tokopedia", title: "X", price_rp: 2000, url: "https://tokopedia.com/x", seller: "Toko A" },
+      ],
+      generated_files: [
+        { id: "1", filename: "a.txt", download_url: "//evil.example/a.txt" },
+        { id: "2", filename: "b.txt", download_url: "/api/chat/generated-files/2" },
+      ],
+    });
+    expect(payload.prices.map((p) => p.source)).toEqual(["Tokopedia", "Blibli", "Shopee"]);
+    expect(payload.prices[0].seller).toBe("Toko A");
+    expect(payload.prices[2].price_rp).toBeNull();
+    expect(payload.prices[2].url).toBeUndefined();
+    expect(payload.generatedFiles.map((f) => f.id)).toEqual(["2"]);
+  });
+
   it("never invents a price or simulation label", () => {
     const payload = parseDemoPayload({ ok: true, message: { sender: "users", text: "halo" } });
     expect(payload.simulated).toBe(false);

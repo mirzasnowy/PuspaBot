@@ -8,12 +8,21 @@ import type { ReactNode } from "react";
  * mailto, in-app absolute paths, and fragments become links.
  */
 
+// Groups: 1 code, 2 image, 3 link, 4/5 bold, 6 strike, 7/8 italic,
+// 9 bare URL. Underscore emphasis needs word boundaries so
+// snake_case identifiers are not mangled into italics.
 const INLINE_PATTERN =
-  /(`[^`\n]+`)|(\[[^\]\n]+\]\([^)\s]+(?:\s+"[^"]*")?\))|(\*\*[^*\n]+?\*\*)|(__[^_\n]+?__)|(~~[^~\n]+?~~)|(\*[^*\n]+?\*)|(_[^_\n]+?_)|(https?:\/\/[^\s<>()]+)/;
+  /(`[^`\n]+`)|(!\[[^\]\n]*\]\([^)\s]+(?:\s+"[^"]*")?\))|(\[[^\]\n]+\]\([^)\s]+(?:\s+"[^"]*")?\))|(\*\*[^*\n]+?\*\*)|((?<![\w])__[^_\n]+?__(?![\w]))|(~~[^~\n]+?~~)|(\*[^*\n]+?\*)|((?<![\w])_[^_\n]+?_(?![\w]))|(https?:\/\/[^\s<>()]+)/;
 
 function safeHref(raw: string): string | null {
   const href = raw.trim().replace(/^<|>$/g, "");
-  if (/^(https?:\/\/|mailto:|\/|#)/i.test(href)) return href;
+  // No whitespace/control/backslash: browsers normalise those into
+  // scheme or host tricks (java\tscript:, /\evil.example).
+  if (/[\s\\\u0000-\u001f]/.test(href)) return null;
+  if (/^(https?:\/\/|mailto:)/i.test(href)) return href;
+  // In-app absolute path only: "//evil.example" is protocol-relative
+  // and leaves the app, so it is not an in-app path.
+  if (/^\/(?![/\\])/.test(href) || href.startsWith("#")) return href;
   return null;
 }
 
@@ -33,6 +42,11 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
     if (match[1]) {
       nodes.push(<code key={key}>{token.slice(1, -1)}</code>);
     } else if (match[2]) {
+      // Images are never loaded from model text (tracking/SSRF-ish
+      // beacons); show the alt text so nothing is silently lost.
+      const alt = /^!\[([^\]]*)\]/.exec(token)?.[1]?.trim();
+      if (alt) nodes.push(<span key={key}>{renderInline(alt, key)}</span>);
+    } else if (match[3]) {
       const link = /^\[([^\]]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)$/.exec(token);
       const href = link ? safeHref(link[2]) : null;
       if (link && href) {
@@ -45,13 +59,13 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
         // Unsafe/unknown scheme: show the label, never a live link.
         nodes.push(link ? link[1] : token);
       }
-    } else if (match[3] || match[4]) {
+    } else if (match[4] || match[5]) {
       nodes.push(<strong key={key}>{renderInline(token.slice(2, -2), key)}</strong>);
-    } else if (match[5]) {
+    } else if (match[6]) {
       nodes.push(<s key={key}>{renderInline(token.slice(2, -2), key)}</s>);
-    } else if (match[6] || match[7]) {
+    } else if (match[7] || match[8]) {
       nodes.push(<em key={key}>{renderInline(token.slice(1, -1), key)}</em>);
-    } else if (match[8]) {
+    } else if (match[9]) {
       const href = token.replace(/[.,;:!?]+$/, "");
       const trailing = token.slice(href.length);
       nodes.push(
@@ -170,7 +184,11 @@ export function MarkdownText({ text }: { text: string }) {
     if (heading) {
       const level = Math.min(heading[1].length + 2, 6); // chat headings stay modest
       const Tag = `h${level}` as "h3" | "h4" | "h5" | "h6";
-      blocks.push(<Tag key={`b${blocks.length}`}>{renderInline(heading[2], `h${i}`)}</Tag>);
+      blocks.push(
+        <Tag key={`b${blocks.length}`}>
+          {renderInline(heading[2].replace(/\s+#+\s*$/, ""), `h${i}`)}
+        </Tag>,
+      );
       i += 1;
       continue;
     }
@@ -204,7 +222,16 @@ export function MarkdownText({ text }: { text: string }) {
         const ul = UL_RE.exec(lines[i]);
         const ol = OL_RE.exec(lines[i]);
         const item = ordered ? ol : ul;
-        if (!item) break;
+        if (!item) {
+          // Indented continuation belongs to the previous item,
+          // not a new paragraph that breaks the list.
+          if (items.length && /^\s{2,}\S/.test(lines[i])) {
+            items[items.length - 1].text += ` ${lines[i].trim()}`;
+            i += 1;
+            continue;
+          }
+          break;
+        }
         items.push({ indent: item[1].length, text: item[2] });
         i += 1;
       }
@@ -243,7 +270,11 @@ export function MarkdownText({ text }: { text: string }) {
         i += 2;
         while (i < lines.length && lines[i].includes("|") && lines[i].trim()) {
           const cells = tableCells(lines[i]);
-          if (cells.length === header.length) rows.push(cells);
+          // Pad/truncate ragged rows instead of silently dropping
+          // a row the model wrote.
+          rows.push(
+            Array.from({ length: header.length }, (_, c) => cells[c] ?? ""),
+          );
           i += 1;
         }
         blocks.push(

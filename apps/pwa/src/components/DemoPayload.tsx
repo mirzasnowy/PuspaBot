@@ -18,8 +18,19 @@ function verdictLabel(verdict?: string): { text: string; className: string } {
   return { text: translate("ui.payload.unknown", "Belum pasti"), className: "badge badge-gray" };
 }
 
+function formatCaptured(raw: string, locale: string): string {
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return raw;
+  return date.toLocaleString(locale === "en" ? "en-GB" : "id-ID", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 function PriceCard({ item, simulated }: { item: PriceItem; simulated: boolean }) {
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
   const verdict = verdictLabel(item.verdict);
   const total = item.total_rp ?? item.price_rp;
   return (
@@ -29,6 +40,7 @@ function PriceCard({ item, simulated }: { item: PriceItem; simulated: boolean })
         <span className={verdict.className}>{verdict.text}</span>
       </div>
       {item.title ? <p className="muted">{item.title}</p> : null}
+      {item.seller ? <p className="muted">{item.seller}</p> : null}
       {item.variant || item.condition ? (
         <p className="muted">{[item.variant, item.condition].filter(Boolean).join(" · ")}</p>
       ) : null}
@@ -47,11 +59,11 @@ function PriceCard({ item, simulated }: { item: PriceItem; simulated: boolean })
       {item.note ? <p className="muted">{item.note}</p> : null}
       <p className="muted">
         {simulated ? t("ui.payload.example_data", "Belum tersedia") : t("ui.payload.source", "Sumber")}
-        {item.captured_at ? ` · ${t("ui.payload.captured", "diambil {date}", { date: item.captured_at })}` : ""}
+        {item.captured_at ? ` · ${t("ui.payload.captured", "diambil {date}", { date: formatCaptured(item.captured_at, locale) })}` : ""}
         {item.url && !simulated ? (
           <>
             {" · "}
-            <a href={item.url} target="_blank" rel="noreferrer">
+            <a href={item.url} target="_blank" rel="noopener noreferrer">
               {t("ui.payload.view_source", "Lihat sumber")}
             </a>
           </>

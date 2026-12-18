@@ -1631,6 +1631,7 @@ def create_app(
             }
 
         reply_text = (result.get("text") or "").strip()
+        model_text = reply_text
         tool_calls = result.get("tool_calls") or []
         # Tool call model TIDAK pernah dieksekusi dari chat: ia lahir
         # sebagai kartu approval exact-content milik user ini (isi =
@@ -1714,10 +1715,13 @@ def create_app(
             )
         if not reply_text:
             reply_text = "(Model membalas kosong. Coba kirim ulang atau ganti model di Pengaturan.)"
-        if file_request is not None and not approval_cards:
+        if file_request is not None and not approval_cards and model_text:
             from puspa.pwa.file_generation import clean_model_file_content
 
-            content = clean_model_file_content(reply_text, file_request)
+            # Only the model's own words become the file. An empty
+            # reply must not download the "(model membalas kosong)"
+            # placeholder as if it were the requested document.
+            content = clean_model_file_content(model_text, file_request)
             if content.strip():
                 return _file_reply(content)
         if brain.depth in ("long", "deep") and reply_text and not approval_cards and not options_card_payload:
@@ -3082,13 +3086,16 @@ def create_app(
             return JSONResponse({"error": "File tidak ditemukan."}, status_code=404)
         from fastapi.responses import Response as _Response
 
+        import re as _re
+
+        safe_name = _re.sub(r"[^A-Za-z0-9._-]", "_", generated["filename"]) or "puspa-file"
         return _Response(
             generated["content"].encode("utf-8"),
-            media_type=generated["mime_type"],
+            media_type=f'{generated["mime_type"]}; charset=utf-8',
             headers={
-                "Content-Disposition": (
-                    f'attachment; filename="{generated["filename"]}"'
-                )
+                "Content-Disposition": f'attachment; filename="{safe_name}"',
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "private, no-store",
             },
         )
 

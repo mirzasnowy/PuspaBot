@@ -117,6 +117,8 @@ def test_download_returns_the_same_bytes(make_user, test_dsn, ledger):
         assert resp.content == b"# hasil\n"
         assert resp.headers["content-type"].startswith("text/markdown")
         assert "laporan.md" in resp.headers["content-disposition"]
+        assert resp.headers["x-content-type-options"] == "nosniff"
+        assert "no-store" in resp.headers["cache-control"]
 
 
 def test_list_other_users_agent_is_403(make_user, test_dsn, ledger):
