@@ -24,7 +24,7 @@ import os
 import re
 import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import Lock
 from datetime import UTC, datetime
 
@@ -163,6 +163,19 @@ def _offer(source, title, price, url, shop=None, free_shipping=False, captured=N
     }
 
 
+_ACCESSORY = re.compile(
+    r"\b(case|casing|cover|eartips?|ear ?tips?|soft ?case|silicone|silikon|"
+    r"kompatibel|compatible|pelindung|protector|strap|charger|kabel|cable|"
+    r"adapter|holder|stand|pouch|skin|sticker|gantungan)\b",
+    re.I,
+)
+
+
+def _is_accessory(query: str, title: str) -> bool:
+    # A case for the product is not the product, unless asked for.
+    return bool(_ACCESSORY.search(title)) and not _ACCESSORY.search(query)
+
+
 def parse_zapi(source: str, body: dict, query: str) -> list[dict]:
     data = body.get("data") if isinstance(body, dict) else None
     items = []
@@ -189,7 +202,7 @@ def parse_zapi(source: str, body: dict, query: str) -> list[dict]:
             bool(item.get("freeShipping") or item.get("free_shipping")),
             captured,
         )
-        if offer and _relevant(query, offer["title"]):
+        if offer and _relevant(query, offer["title"]) and not _is_accessory(query, offer["title"]):
             offers.append(offer)
     return offers
 
@@ -200,7 +213,7 @@ def fetch_zapi(source: str, query: str, api_key: str) -> list[dict]:
     # Shopee and Blibli use query (docs checked 2026-12-18).
     keyword = "q" if slug == "tokopedia" else "query"
     url = f"https://api.zapi.ink/v1/marketplace:{slug}/search?" + urllib.parse.urlencode(
-        {keyword: query, "count": 10, "sort": "cheapest"}
+        {keyword: query, "count": 40, "sort": "relevance"}
     )
     body = _get_json(url, {"x-api-key": api_key}, timeout=25)
     return parse_zapi(source, body, query)
@@ -536,6 +549,13 @@ _BRAVE_CACHE: dict[str, str] = {}
 _BRAVE_LOCK = Lock()
 
 
+def _safe(fn, arg):
+    try:
+        return fn(arg)
+    except Exception:
+        return ""
+
+
 def _brave_page(query: str) -> str:
     """One Brave search per query, shared by all marketplaces.
 
@@ -544,14 +564,13 @@ def _brave_page(query: str) -> str:
     """
     with _BRAVE_LOCK:
         if query not in _BRAVE_CACHE:
-            pages = []
-            for q in (f"{query} tokopedia", f"{query} harga shopee blibli"):
+            def grab(q):
                 url = "https://search.brave.com/search?" + urllib.parse.urlencode({"q": q})
-                try:
-                    pages.append(_get_text(url, timeout=15))
-                except Exception:
-                    if not pages:
-                        raise
+                return _get_text(url, timeout=12)
+            queries = (f"{query} tokopedia", f"{query} harga shopee blibli")
+            pages = [r for r in (_safe(grab, q) for q in queries) if r]
+            if not pages:
+                raise RuntimeError("brave unavailable")
             _BRAVE_CACHE[query] = "\n".join(pages)
             if len(_BRAVE_CACHE) > 8:
                 _BRAVE_CACHE.pop(next(iter(_BRAVE_CACHE)))
@@ -618,31 +637,222 @@ def fetch_bing(source: str):
     return run
 
 
-def _chain(*fetchers):
-    def run(query: str) -> list[dict]:
-        errors = []
-        for fetcher in fetchers:
+# --- Free proxy layer -------------------------------------------------
+# Marketplaces refuse datacenter IPs (Render) with 403. Free public
+# proxies fetch the same public search page from another IP:
+# 1. CORS/reader proxies (AllOrigins, CodeTabs, Jina reader), raced.
+# 2. Public HTTP proxy pool (ProxyScrape free list, Indonesia first),
+#    tried in parallel with short timeouts; a working proxy is cached.
+# 3. Operator proxies from PUSPA_PRICE_PROXY (comma separated).
+# Only fixed marketplace search URLs go through a proxy, and offers
+# are kept only when the product link is on the marketplace domain,
+# so a hostile proxy cannot inject foreign links or prices: title,
+# price and link still all come from the marketplace page itself.
+
+_PROXY_ENV = "PUSPA_PRICE_PROXY"
+_SEARCH_PAGE = {
+    "Tokopedia": lambda q: "https://www.tokopedia.com/find/"
+    + re.sub(r"[^a-z0-9]+", "-", q.lower()).strip("-"),
+    "Shopee": lambda q: "https://shopee.co.id/search?"
+    + urllib.parse.urlencode({"keyword": q, "sortBy": "price", "order": "asc"}),
+    "Blibli": lambda q: "https://www.blibli.com/cari/" + urllib.parse.quote(q),
+    "Lazada": lambda q: "https://www.lazada.co.id/catalog/?"
+    + urllib.parse.urlencode({"q": q, "sort": "priceasc"}),
+    "Bukalapak": lambda q: "https://www.bukalapak.com/products?"
+    + urllib.parse.urlencode({"keywords": q, "sort_by": "price:asc"}),
+}
+_BASE = {
+    "Tokopedia": "https://www.tokopedia.com",
+    "Shopee": "https://shopee.co.id",
+    "Blibli": "https://www.blibli.com",
+    "Lazada": "https://www.lazada.co.id",
+    "Bukalapak": "https://www.bukalapak.com",
+}
+
+
+def _domain_ok(source: str, url: str) -> bool:
+    host = urllib.parse.urlparse(url).netloc.lower()
+    domain = _BRAVE_DOMAINS[source]
+    return host == domain or host.endswith("." + domain)
+
+
+def parse_markdown_cards(source: str, page: str, query: str) -> list[dict]:
+    """Offers from a reader-proxy markdown rendering of a search page."""
+    offers, seen = [], set()
+    for match in re.finditer(r"\[([^\]]{8,200})\]\((https?://[^)\s]+)\)", page):
+        title = re.sub(r"\s+", " ", match.group(1)).strip()
+        title = re.sub(r"^Image \d+:\s*", "", title)
+        url = match.group(2)
+        if url in seen or not _domain_ok(source, url) or not _relevant(query, title):
+            continue
+        chunk = page[match.start() : match.start() + 1500]
+        price_match = _RP_RE.search(chunk)
+        if not price_match:
+            continue
+        price = _price_int(price_match.group(1))
+        if not price or price < 1000:
+            continue
+        seen.add(url)
+        free = "gratis ongkir" in chunk.lower()
+        offer = _offer(source, title, price, url, None, free)
+        if offer:
+            offers.append(offer)
+    return offers
+
+
+def _parse_any(source: str, page: str, query: str) -> list[dict]:
+    offers = parse_html_cards(source, page, query, _BASE[source])
+    if not offers:
+        offers = parse_markdown_cards(source, page, query)
+    return [o for o in offers if _domain_ok(source, o["url"])]
+
+
+_CORS_PROXIES = (
+    ("allorigins", lambda u: "https://api.allorigins.win/raw?url=" + urllib.parse.quote(u, safe="")),
+    ("codetabs", lambda u: "https://api.codetabs.com/v1/proxy?quest=" + urllib.parse.quote(u, safe="")),
+    ("jina", lambda u: "https://r.jina.ai/" + u),
+)
+
+
+def _race(jobs, deadline: float = 8) -> list[dict]:
+    """Run fetch jobs in parallel; first finished non-empty wins."""
+    errors = []
+    pool = ThreadPoolExecutor(max_workers=max(1, len(jobs)))
+    futures = [pool.submit(job) for job in jobs]
+    try:
+        for future in as_completed(futures, timeout=deadline):
             try:
-                offers = fetcher(query)
+                offers = future.result()
                 if offers:
                     return offers
                 errors.append("empty")
             except Exception as exc:
                 errors.append(f"{type(exc).__name__}:{getattr(exc, 'code', '')}")
-        raise RuntimeError(";".join(errors) or "unavailable")
+    except Exception:
+        errors.append("timeout")
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    raise RuntimeError(";".join(errors) or "proxy unavailable")
+
+
+def fetch_via_cors_proxy(source: str):
+    def run(query: str) -> list[dict]:
+        target = _SEARCH_PAGE[source](query)
+        jobs = [
+            (lambda wrap=wrap: _parse_any(source, _get_text(wrap(target), timeout=10), query))
+            for _name, wrap in _CORS_PROXIES
+        ]
+        return _race(jobs)
+
+    return run
+
+
+_POOL_CACHE: dict = {"at": 0.0, "proxies": [], "good": None}
+_POOL_LOCK = Lock()
+
+
+def _proxy_pool() -> list[str]:
+    import time
+
+    env = [p.strip() for p in os.environ.get(_PROXY_ENV, "").split(",") if p.strip()]
+    with _POOL_LOCK:
+        if time.time() - _POOL_CACHE["at"] > 600:
+            found = []
+            # Geonode Indonesia HTTP proxies, freshest first (tested
+            # 2026-12-18: list live, ID entries with uptime/latency).
+            try:
+                body = _get_json(
+                    "https://proxylist.geonode.com/api/proxy-list?limit=50&page=1"
+                    "&sort_by=lastChecked&sort_type=desc&country=ID"
+                    "&protocols=http%2Chttps",
+                    timeout=15,
+                )
+                for row in body.get("data") or []:
+                    if row.get("ip") and row.get("port"):
+                        found.append(f"http://{row['ip']}:{row['port']}")
+            except Exception:
+                pass
+            for country in ("id", "all"):
+                url = (
+                    "https://api.proxyscrape.com/v4/free-proxy-list/get"
+                    "?request=display_proxies&proxy_format=protocolipport"
+                    f"&format=text&country={country}"
+                )
+                try:
+                    text = _get_text(url, timeout=20)
+                    found += [
+                        line.strip()
+                        for line in text.splitlines()
+                        if line.strip().startswith("http://")
+                    ]
+                except Exception:
+                    pass
+                if len(found) >= 40:
+                    break
+            _POOL_CACHE.update(at=time.time(), proxies=list(dict.fromkeys(found))[:80])
+        pool = list(_POOL_CACHE["proxies"])
+        good = _POOL_CACHE["good"]
+    ordered = env + ([good] if good else []) + [p for p in pool if p != good]
+    return ordered[:6]
+
+
+def _get_via_http_proxy(proxy: str, url: str, timeout: int = 6) -> str:
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({"http": proxy, "https": proxy})
+    )
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": _UA,
+            "Accept": "text/html,application/xhtml+xml",
+            "Accept-Language": "id-ID,id;q=0.9,en;q=0.8",
+        },
+    )
+    with opener.open(req, timeout=timeout) as resp:
+        return resp.read(3_000_000).decode("utf-8", "replace")
+
+
+def fetch_via_proxy_pool(source: str):
+    def run(query: str) -> list[dict]:
+        target = _SEARCH_PAGE[source](query)
+        proxies = _proxy_pool()
+        if not proxies:
+            raise RuntimeError("proxy pool empty")
+
+        def job(proxy):
+            offers = _parse_any(source, _get_via_http_proxy(proxy, target), query)
+            if offers:
+                with _POOL_LOCK:
+                    _POOL_CACHE["good"] = proxy
+            return offers
+
+        return _race([lambda p=p: job(p) for p in proxies])
+
+    return run
+
+
+def _chain(*fetchers):
+    """Race every fetcher (direct, proxy, search) in parallel.
+
+    Sequential fallback took minutes when each source timed out;
+    racing caps one marketplace at the deadline and the first
+    real offer card wins.
+    """
+    def run(query: str) -> list[dict]:
+        return _race([lambda f=f: f(query) for f in fetchers], deadline=9)
 
     return run
 
 
 _DIRECT = {
-    "Tokopedia": _chain(fetch_tokopedia, fetch_tokopedia_page, fetch_brave("Tokopedia"), fetch_bing("Tokopedia")),
-    "Shopee": _chain(fetch_shopee, fetch_shopee_page, fetch_brave("Shopee"), fetch_bing("Shopee")),
-    "Blibli": _chain(fetch_blibli, fetch_blibli_page, fetch_brave("Blibli"), fetch_bing("Blibli")),
-    "Lazada": _chain(fetch_lazada, fetch_brave("Lazada"), fetch_bing("Lazada")),
-    "Bukalapak": _chain(fetch_bukalapak, fetch_brave("Bukalapak"), fetch_bing("Bukalapak")),
+    "Tokopedia": _chain(fetch_tokopedia, fetch_tokopedia_page, fetch_via_cors_proxy("Tokopedia")),
+    "Shopee": _chain(fetch_shopee, fetch_shopee_page, fetch_via_cors_proxy("Shopee")),
+    "Blibli": _chain(fetch_blibli, fetch_blibli_page, fetch_via_cors_proxy("Blibli")),
+    "Lazada": _chain(fetch_lazada, fetch_via_cors_proxy("Lazada"), fetch_via_proxy_pool("Lazada"), fetch_brave("Lazada"), fetch_bing("Lazada")),
+    "Bukalapak": _chain(fetch_bukalapak, fetch_via_cors_proxy("Bukalapak"), fetch_via_proxy_pool("Bukalapak"), fetch_brave("Bukalapak"), fetch_bing("Bukalapak")),
 }
 _DIRECT["Pricebook"] = _chain(fetch_pricebook)
-_SOURCES = ["Tokopedia", "Shopee", "Blibli", "Lazada", "Bukalapak", "Pricebook"]
+_SOURCES = ["Tokopedia", "Shopee", "Blibli"]
 
 
 def search_prices(query: str, environ=None) -> tuple[list[dict], dict]:
@@ -651,21 +861,51 @@ def search_prices(query: str, environ=None) -> tuple[list[dict], dict]:
     api_key = str(env.get(ZAPI_KEY_ENV, "")).strip()
 
     def one(source: str):
-        errors = []
-        if api_key:
-            try:
-                offers = fetch_zapi(source, query, api_key)
-                if offers:
-                    return source, offers, "zapi"
-            except Exception as exc:  # provider refused; try direct
-                errors.append(f"zapi:{type(exc).__name__}")
+        # Hybrid race: Zapi API and the direct/proxy/search chain run
+        # in parallel for the same marketplace. First real offers win;
+        # a short grace window lets the other lane merge in so the
+        # cheapest real offer across both is kept. Sequential
+        # Zapi-then-direct wasted the Zapi timeout before proxy even
+        # started (and vice versa).
+        jobs = {}
+        pool = ThreadPoolExecutor(max_workers=2)
+        if api_key and source in ("Tokopedia", "Shopee", "Blibli"):
+            jobs[pool.submit(fetch_zapi, source, query, api_key)] = "zapi"
+        jobs[pool.submit(_DIRECT[source], query)] = "direct+proxy"
+        errors, merged, winners = [], [], []
         try:
-            offers = _DIRECT[source](query)
-            if offers:
-                return source, offers, "direct"
-            errors.append("direct:empty")
-        except Exception as exc:
-            errors.append(f"direct:{exc}")
+            for future in as_completed(jobs, timeout=12):
+                how = jobs[future]
+                try:
+                    offers = future.result()
+                except Exception as exc:
+                    errors.append(f"{how}:{type(exc).__name__}")
+                    continue
+                if offers:
+                    merged.extend(offers)
+                    winners.append(how)
+                    # Grace: give the other lane up to 3s to merge.
+                    pending = [f for f in jobs if not f.done()]
+                    if pending:
+                        try:
+                            for late in as_completed(pending, timeout=3):
+                                try:
+                                    extra = late.result()
+                                except Exception:
+                                    continue
+                                if extra:
+                                    merged.extend(extra)
+                                    winners.append(jobs[late])
+                        except Exception:
+                            pass
+                    break
+                errors.append(f"{how}:empty")
+        except Exception:
+            errors.append("hybrid:timeout")
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+        if merged:
+            return source, merged, "+".join(sorted(set(winners)))
         return source, [], ";".join(errors) or "unavailable"
 
     with ThreadPoolExecutor(max_workers=5) as pool:
@@ -673,6 +913,7 @@ def search_prices(query: str, environ=None) -> tuple[list[dict], dict]:
     offers, status = [], {}
     for source, found, how in results:
         status[source] = how
+        found = [o for o in found if not _is_accessory(query, o["title"])]
         if found:
             offers.append(min(found, key=lambda o: o["price_rp"]))
     offers.sort(key=lambda o: o["price_rp"])
