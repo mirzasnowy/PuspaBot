@@ -855,10 +855,13 @@ _DIRECT["Pricebook"] = _chain(fetch_pricebook)
 _SOURCES = ["Tokopedia", "Shopee", "Blibli", "Lazada", "Bukalapak", "Pricebook"]
 
 
-def search_prices(query: str, environ=None) -> tuple[list[dict], dict]:
-    """Cheapest real offer per marketplace plus per-source status."""
+def search_prices(query: str, environ=None, zapi_key: str | None = None) -> tuple[list[dict], dict]:
+    """Cheapest real offer per marketplace plus per-source status.
+
+    Key Zapi user (vault Pengaturan) menang atas env operator:
+    harga stabil tanpa env Render."""
     env = os.environ if environ is None else environ
-    api_key = str(env.get(ZAPI_KEY_ENV, "")).strip()
+    api_key = str(zapi_key or env.get(ZAPI_KEY_ENV, "")).strip()
 
     def one(source: str):
         # Hybrid race: Zapi API and the direct/proxy/search chain run
@@ -924,7 +927,7 @@ def _rp(amount: int) -> str:
     return "Rp" + f"{amount:,}".replace(",", ".")
 
 
-def price_reply(text: str, locale: str | None = None, environ=None) -> dict:
+def price_reply(text: str, locale: str | None = None, environ=None, zapi_key: str | None = None) -> dict:
     en = isinstance(locale, str) and locale.strip().lower() == "en"
     query = extract_query(text)
     base = {"intent": "price", "locale": "en" if en else "id", "approval": None}
@@ -948,7 +951,7 @@ def price_reply(text: str, locale: str | None = None, environ=None) -> dict:
                 "captured_at": _now(),
             },
         }
-    offers, status = search_prices(query, environ=environ)
+    offers, status = search_prices(query, environ=environ, zapi_key=zapi_key)
     if not offers:
         reply = (
             f"I could not fetch a live price for {query} from Tokopedia, "

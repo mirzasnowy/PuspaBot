@@ -94,11 +94,11 @@ def unavailable_reply(intent: str, locale: str | None = None) -> dict:
     }
 
 
-def price_replay(locale: str | None = None, text: str = "") -> dict:
+def price_replay(locale: str | None = None, text: str = "", zapi_key: str | None = None) -> dict:
     """Live marketplace price flow; never sample prices."""
     from puspa.connectors.prices import price_reply
 
-    return price_reply(text, locale)
+    return price_reply(text, locale, zapi_key=zapi_key)
 
 
 def bills_replay(locale: str | None = None, text: str = "") -> dict:

@@ -38,6 +38,10 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
   const [state, setState] = useState<ConnectionState>("idle");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  const [zapiKey, setZapiKey] = useState("");
+  const [hasZapiKey, setHasZapiKey] = useState(false);
+  const [zapiMessage, setZapiMessage] = useState("");
+  const [zapiSaving, setZapiSaving] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -52,6 +56,7 @@ export function ByokPanel({ gate = "unknown" }: { gate?: DeploymentGate }) {
         setApiFormat((settings.api_format as ApiFormat | undefined) ?? preset?.apiFormat ?? "openai_chat");
         setKeyProvider(settings.has_byok_key ? savedProvider : "");
         setKeySessionOnly(settings.byok_session_only === true);
+        setHasZapiKey((settings as { has_zapi_key?: boolean }).has_zapi_key === true);
       })
       .catch(() => {
         // Belum masuk / server belum siap: panel tetap bisa diisi,
@@ -143,10 +148,26 @@ setMessage(err instanceof ApiError && err.message ? err.message : t("ui.ai.save_
     }
   }
 
+  async function onSaveZapi() {
+    if (!zapiKey.trim()) return;
+    setZapiSaving(true);
+    setZapiMessage("");
+    try {
+      await saveByokKey("zapi", zapiKey.trim());
+      setZapiKey("");
+      setHasZapiKey(true);
+      setZapiMessage(t("ui.ai.zapi_saved", "Key Zapi tersimpan aman."));
+    } catch (err) {
+      setZapiMessage(err instanceof ApiError && err.message ? err.message : t("ui.ai.zapi_save_failed", "Key Zapi gagal disimpan."));
+    } finally {
+      setZapiSaving(false);
+    }
+  }
+
   return (
     <section className="card" id="byok" aria-label={t("ui.ai.title", "API key")}>
       <h2>{t("ui.ai.title", "API key")}</h2>
-<p className="muted">{gate === "private" ? t("ui.ai.note2", "Pakai API key milikmu.") : t("ui.ai.example_note", "Pasang API key kamu. Key hanya dipakai sesi ini dan tidak ditampilkan lagi.")}</p>
+<p className="muted">{gate === "private" ? t("ui.ai.note2", "Pakai API key milikmu.") : t("ui.ai.example_note", "Pasang API key kamu. Key tersimpan aman dan tidak ditampilkan lagi.")}</p>
       <>
       <div className="provider-grid" role="radiogroup" aria-label={t("ui.ai.service_label", "Layanan AI")}>
         {PROVIDERS.map((p) => (
@@ -231,6 +252,27 @@ setMessage(err instanceof ApiError && err.message ? err.message : t("ui.ai.save_
         </button>
       </div>
       </>
+      <div className="stacked-form">
+        <h3>{t("ui.ai.zapi_title", "Key harga Zapi")}</h3>
+        <p className="muted">{t("ui.ai.zapi_note", "Tempel key Zapi gratis. Harga toko jadi stabil. Key tersimpan aman, tidak ditampilkan lagi.")}</p>
+        <label>
+          Zapi API key
+          <input
+            type="password"
+            value={zapiKey}
+            autoComplete="off"
+            placeholder={hasZapiKey ? t("ui.ai.key_replace_placeholder", "Key tersimpan. Isi untuk mengganti.") : t("ui.ai.zapi_placeholder", "Tempel key Zapi")}
+            onChange={(e) => setZapiKey(e.target.value)}
+          />
+        </label>
+        <p className="muted" role="status">
+          {hasZapiKey ? t("ui.ai.zapi_saved", "Key Zapi tersimpan aman.") : t("ui.ai.zapi_none", "Belum ada key Zapi. Harga bisa kosong.")}
+        </p>
+        {zapiMessage ? <p role="status">{zapiMessage}</p> : null}
+        <button type="button" className="button-primary" disabled={zapiSaving || !zapiKey.trim()} onClick={() => void onSaveZapi()}>
+          {zapiSaving ? t("ui.common.saving", "Menyimpan…") : t("ui.common.save", "Simpan")}
+        </button>
+      </div>
     </section>
   );
 }

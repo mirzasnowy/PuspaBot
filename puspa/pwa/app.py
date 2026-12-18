@@ -606,13 +606,35 @@ def create_app(
     def _session_byok_key(user_id, provider=None):
         if not user_id:
             return ""
-        row = app.state.session_byok_keys.get(str(user_id)) or {}
-        if row.get("expires_at", 0) <= time.time():
-            app.state.session_byok_keys.pop(str(user_id), None)
-            return ""
-        if provider and row.get("provider") != str(provider).strip().lower():
-            return ""
-        return str(row.get("key") or "")
+        rows = app.state.session_byok_keys.get(str(user_id)) or {}
+        # Bentuk lama satu baris {provider,key,expires_at} tetap dibaca.
+        if "key" in rows:
+            rows = {str(rows.get("provider") or ""): rows}
+        if provider:
+            row = rows.get(str(provider).strip().lower()) or {}
+            if row.get("expires_at", 0) <= time.time():
+                return ""
+            return str(row.get("key") or "")
+        for row in rows.values():
+            if row.get("expires_at", 0) > time.time() and row.get("key"):
+                return str(row["key"])
+        return ""
+
+    def _zapi_key(user_id):
+        """Key Zapi user dari vault Pengaturan (byok:zapi), lalu sesi.
+
+        Env operator tetap fallback di prices.search_prices."""
+        if not user_id:
+            return None
+        try:
+            from puspa.accounts.vault import get as vault_get
+
+            key = vault_get(user_id, "byok:zapi", dsn=app.state.dsn)
+            if key:
+                return str(key)
+        except Exception:
+            pass
+        return _session_byok_key(user_id, "zapi") or None
 
     def _byok_input_enabled(user_id=None) -> bool:
         caps = _capabilities(user_id)
@@ -1453,7 +1475,7 @@ def create_app(
             if intent and (intent in ("price", "bills") or app.state.demo_mode or demo_user):
                 status("memeriksa")
                 if intent == "price":
-                    replay = demo_backend.price_replay(locale, text)
+                    replay = demo_backend.price_replay(locale, text, zapi_key=_zapi_key(user_id))
                 elif intent == "bills":
                     replay = demo_backend.bills_replay(locale, text)
                 else:
@@ -3825,6 +3847,7 @@ def create_app(
             selection["byok_session_only"] = not _capabilities(user_id).can_store_byok_key
             if selection.get("provider") and _session_byok_key(user_id, selection["provider"]):
                 selection["has_byok_key"] = True
+            selection["has_zapi_key"] = bool(_zapi_key(user_id))
             return selection
         except Exception:
             return JSONResponse(
@@ -3900,11 +3923,15 @@ def create_app(
             if not _capabilities(user_id).can_store_byok_key:
                 # Demo publik: key hanya di memori server untuk sesi
                 # user ini, tidak masuk DB dan tidak ditampilkan lagi.
-                app.state.session_byok_keys[str(user_id)] = {
+                rows = app.state.session_byok_keys.get(str(user_id)) or {}
+                if "key" in rows:
+                    rows = {str(rows.get("provider") or ""): rows}
+                rows[provider] = {
                     "provider": provider,
                     "key": key,
                     "expires_at": time.time() + 2 * 3600,
                 }
+                app.state.session_byok_keys[str(user_id)] = rows
                 return {"ok": True, "vault_ready": False, "session_only": True, "persistent": False}
             save_byok_key(user_id, provider, key, dsn=app.state.dsn)
             return {"ok": True, "vault_ready": True, "session_only": False, "persistent": True}
