@@ -138,3 +138,8 @@ def test_bill_card_carries_name_period_due_admin():
     assert "Periode 202612" in bill["note"]
     assert "Admin Rp2.750" in bill["note"]
     assert bill["masked_id"].endswith("0001")
+
+
+def test_parse_bpjs_telkom():
+    assert parse_bill_request("cek BPJS 8801234560001").kind == "bpjs"
+    assert parse_bill_request("cek IndiHome 6391601001").kind == "indihome"

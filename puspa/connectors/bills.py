@@ -45,7 +45,7 @@ class BillRequest:
 def parse_bill_request(text: str) -> BillRequest:
     lowered = (text or "").lower()
     kind = "unknown"
-    for candidate in ("pln", "pdam", "pulsa", "data"):
+    for candidate in ("pln", "pdam", "bpjs", "telkom", "indihome", "pulsa", "data"):
         if candidate in lowered:
             kind = candidate
             break
@@ -220,6 +220,12 @@ class BabeliiClient:
             row = next((r for r in rows if r.get("needs_inquiry")), None)
             if row is None:
                 raise BillProviderError("Produk PLN pascabayar tidak ada di katalog provider.")
+        elif kind in ("bpjs", "telkom", "indihome"):
+            query = {"bpjs": "BPJS KESEHATAN", "telkom": "TELKOM GROUP", "indihome": "TELKOM GROUP"}[kind]
+            rows = [r for r in self.search_bills(query) if r.get("needs_inquiry")]
+            row = next((r for r in rows if query in str(r.get("name", "")).upper()), rows[0] if rows else None)
+            if row is None:
+                raise BillProviderError(f"Produk {kind.upper()} tidak ada di katalog provider.")
         elif kind == "pdam":
             rows = [r for r in self.search_bills("PDAM") if r.get("needs_inquiry")]
             if not rows:
