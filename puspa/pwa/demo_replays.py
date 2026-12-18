@@ -40,18 +40,29 @@ def localize_approval_card(card: dict, locale: str | None = None) -> dict:
     return out
 
 
-_PRICE_KEYWORDS = ("bandingkan harga", "cek harga", "harga tws", "compare price", "earbuds", "sony", "xm5")
-_BILL_KEYWORDS = ("pln", "pdam", "tagihan", "pulsa", "bill")
-_AUDIT_KEYWORDS = ("audit", "keamanan", "ledger", "hash", "tamper", "history safe", "riwayat aman")
+_AUDIT_KEYWORDS = ("audit", "ledger", "hash", "tamper", "history safe", "riwayat aman")
+# Kata topik saja ("tagihan", "sony") BUKAN perintah aksi: analisis/
+# ringkasan deep tentang tagihan harus ke model, bukan dibajak cek
+# tagihan (bug QA deep 18 Des 2026). Wajib ada kata aksi.
+_BILL_ACTIONS = (
+    "cek tagihan", "cek pln", "cek pdam", "check bill", "check pln",
+    "check pdam", "bayar tagihan",
+    "bayar pln", "bayar pdam", "isi pulsa", "beli pulsa", "top up pulsa",
+    "cek pulsa", "pln pascabayar", "pdam pascabayar",
+)
+_PRICE_ACTIONS = (
+    "bandingkan harga", "cek harga", "compare price", "price compare",
+    "harga tws", "harga sony", "harga earbuds", "cari harga",
+)
 
 
 def detect_intent(text: str) -> str | None:
     lowered = (text or "").lower()
     if any(word in lowered for word in _AUDIT_KEYWORDS):
         return "audit"
-    if any(word in lowered for word in _BILL_KEYWORDS):
+    if any(word in lowered for word in _BILL_ACTIONS):
         return "bills"
-    if any(word in lowered for word in _PRICE_KEYWORDS):
+    if any(word in lowered for word in _PRICE_ACTIONS):
         return "price"
     return None
 

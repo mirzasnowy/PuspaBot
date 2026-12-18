@@ -35,3 +35,16 @@ def test_deep_is_deep():
 
 def test_deep_word():
     assert classify_input("pikir deep soal ini").depth == "deep"
+
+
+def test_topic_mention_is_not_bill_or_price_action():
+    from puspa.pwa.demo_replays import detect_intent
+
+    # Analisis deep menyebut tagihan/Sony: bukan perintah cek.
+    assert detect_intent("analisis mendalam fokus harga atau tagihan dulu") is None
+    assert detect_intent("ringkas teks tentang tagihan PLN ini") is None
+    assert detect_intent("kenapa Sony mahal") is None
+    # Perintah aksi asli tetap terdeteksi.
+    assert detect_intent("cek tagihan PLN") == "bills"
+    assert detect_intent("cek PLN 530000000001") == "bills"
+    assert detect_intent("bandingkan harga Sony WF-1000XM5") == "price"

@@ -343,8 +343,14 @@ def parse_html_cards(source: str, page: str, query: str, base: str) -> list[dict
     for match in re.finditer(r'<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>', page, re.S | re.I):
         href, inner = match.group(1), match.group(2)
         chunk = page[match.start() : match.start() + 4000]
+        if re.search(r"\.(?:jpe?g|png|webp|gif)(?:\?|$)", href, re.I) or "static-src.com" in href:
+            product = re.search(r'href="((?:https://www\.blibli\.com)?/p/[^"]+)"', chunk)
+            if not product:
+                continue
+            href = product.group(1)
         title = _html.unescape(re.sub(r"<[^>]+>", " ", inner))
         title = re.sub(r"\s+", " ", title).strip()
+        title = re.sub(r"^Image \d+:\s*", "", title)
         if len(title) < 8 or not _relevant(query, title):
             continue
         price_match = _RP_RE.search(chunk)

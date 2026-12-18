@@ -1289,6 +1289,10 @@ def create_app(
         intent = {"price_compare": "price", "bill_check": "bills", "safe_history": "audit"}.get(
             intent_id or ""
         ) or demo_backend.detect_intent(text)
+        # Tugas deep (analisis mendalam) milik model, bukan replay
+        # harga/tagihan, kecuali user klik chip eksplisit.
+        if brain.depth == "deep" and not intent_id:
+            intent = None
 
         # Tanpa model siap: replay berlabel untuk 3 intent demo, selain
         # itu jawaban jujur pasang-key-dulu. Tidak pernah pura-pura model.
@@ -1487,10 +1491,14 @@ def create_app(
                 messages.append({"role": "user", "content": image_parts})
 
         def call_model_once(current_messages, tools):
+            # Model reasoning makan token sebelum isi: deep/panjang
+            # butuh ruang lebih, kalau tidak jawaban kepotong tengah.
+            max_tokens = 4096 if brain.depth == "deep" else 2048 if brain.depth == "long" else 1024
             if streaming and kind in ("byok", "local"):
                 from puspa.pwa.model_settings import resolve_completion_kwargs
 
                 kwargs = resolve_completion_kwargs(user_id, selection, dsn=app.state.dsn, ephemeral_key=_session_byok_key(user_id, selection.provider) or None)
+                kwargs["max_tokens"] = max_tokens
                 if not kwargs.get("model"):
                     from puspa.router.complete import _resolve_choice
 
@@ -1508,6 +1516,7 @@ def create_app(
                 messages=current_messages,
                 tools=tools,
                 tool_choice="auto" if tools else None,
+                max_tokens=max_tokens,
             )
             return {
                 "text": completed.text,
@@ -3745,7 +3754,7 @@ def create_app(
                 )
                 try:
                     with httpx.Client(
-                        timeout=10.0,
+                        timeout=30.0,
                         proxy=proxy_for_url(base_url),
                         trust_env=False,
                         follow_redirects=False,
@@ -3760,7 +3769,7 @@ def create_app(
                         "timeout",
                         "timeout",
                         None,
-                        "Provider tidak menjawab dalam 10 detik (timeout).",
+                        "Provider tidak menjawab dalam 30 detik (timeout).",
                     )
                 except httpx.HTTPError as exc:
                     return done(
@@ -3788,7 +3797,7 @@ def create_app(
                         auth_scheme=auth_scheme,
                         custom_headers=custom_headers,
                         max_tokens=256,
-                        timeout=10.0,
+                        timeout=30.0,
                     )
                     return done(True, "success", http_status=200)
                 except CompletionError as exc:
