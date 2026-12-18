@@ -25,6 +25,7 @@ import os
 import re
 import secrets
 import time
+import uuid
 from collections import defaultdict
 from pathlib import Path
 from typing import Annotated
@@ -808,38 +809,105 @@ def create_app(
     def _memory_facts(user_id, query: str = "", locale: str | None = None) -> list[dict]:
         if _is_demo(user_id):
             return demo_backend.demo_memory_facts(locale or _resolve_locale(user_id))
-        try:
-            from puspa.pwa.memory_api import MemoryReadService
+        # Dua jalur recall asli digabung (merge chat-memory +
+        # durable/hybrid): chat_turn = working memory durable +
+        # hybrid_recall (BM25/embedding/nama/recency) + konsep +
+        # graph dua lompatan via RRF; memory_wiring = hybrid
+        # retrieval SQL/FTS/vector-pgvector/graph/rerank atas
+        # fakta+episode+working durable, plus daftar fakta aktif
+        # MemoryReadService dengan skor tumpang kata sebagai
+        # cadangan. Hasil didedup per teks, maksimal 5, jalur
+        # yang gagal tidak menjatuhkan jalur lain.
+        merged: list[dict] = []
+        seen: set[str] = set()
 
-            service = getattr(app.state, "memory_service", None) or MemoryReadService(
-                dsn=app.state.dsn
-            )
-            facts = service.list_facts(user_id, status="active", limit=50)["facts"]
-            rows = [
-                {
-                    "category": str(f.get("category") or f.get("key") or "Fakta")[:120],
-                    "text": str(f.get("text") or f.get("content") or "")[:2000],
+        def _add(rows) -> None:
+            for row in rows or []:
+                text = str(row.get("text") or row.get("content") or "")[:2000]
+                key = " ".join(text.lower().split()).strip(" .!?,;:")
+                if not text or key in seen or len(merged) >= 5:
+                    continue
+                seen.add(key)
+                entry = {
+                    "category": str(
+                        row.get("category") or row.get("key") or "Fakta"
+                    )[:120],
+                    "text": text,
                 }
-                for f in facts
-                if f.get("text") or f.get("content")
-            ]
-            # Recall relevan saja, maksimal 5 (bukan semua memori
-            # masuk konteks tiap giliran): hybrid retrieval dulu
-            # (SQL + FTS + vector/pgvector + graph + rerank, fallback
-            # aman per sinyal), skor tumpang kata sebagai cadangan.
-            if query.strip():
-                from puspa.pwa.memory_wiring import hybrid_memory_facts
+                if row.get("source") is not None:
+                    entry["source"] = row.get("source")
+                if row.get("sources"):
+                    entry["sources"] = row.get("sources")
+                merged.append(entry)
 
-                hybrid_rows = hybrid_memory_facts(app.state.dsn, user_id, query, limit=5)
-                if hybrid_rows:
-                    return hybrid_rows
-            words = {w for w in query.lower().split() if len(w) > 3}
-            if not words:
-                return rows[:5]
-            scored = [(sum(1 for w in words if w in row["text"].lower()), row) for row in rows]
-            return [row for score, row in sorted(scored, key=lambda x: -x[0]) if score > 0][:5]
+        try:
+            from puspa.memory import chat_turn as _chat_memory
+
+            _add(
+                _chat_memory.recall_chat_memory(
+                    app.state.dsn, user_id, query, limit=5
+                )
+            )
         except Exception:
-            return []
+            pass
+        if len(merged) < 5:
+            try:
+                hybrid_rows = []
+                if query.strip():
+                    from puspa.pwa.memory_wiring import hybrid_memory_facts
+
+                    hybrid_rows = hybrid_memory_facts(
+                        app.state.dsn, user_id, query, limit=5
+                    )
+                    _add(hybrid_rows)
+                if len(merged) < 5 and not hybrid_rows:
+                    from puspa.pwa.memory_api import MemoryReadService
+
+                    service = getattr(
+                        app.state, "memory_service", None
+                    ) or MemoryReadService(dsn=app.state.dsn)
+                    facts = service.list_facts(
+                        user_id, status="active", limit=50
+                    )["facts"]
+                    rows = [
+                        {
+                            "category": str(
+                                f.get("category") or f.get("key") or "Fakta"
+                            )[:120],
+                            "text": str(
+                                f.get("text") or f.get("content") or ""
+                            )[:2000],
+                        }
+                        for f in facts
+                        if f.get("text") or f.get("content")
+                    ]
+                    words = {w for w in query.lower().split() if len(w) > 3}
+                    if not words:
+                        _add(rows[:5])
+                    else:
+                        scored = [
+                            (
+                                sum(
+                                    1
+                                    for w in words
+                                    if w in row["text"].lower()
+                                ),
+                                row,
+                            )
+                            for row in rows
+                        ]
+                        _add(
+                            [
+                                row
+                                for score, row in sorted(
+                                    scored, key=lambda x: -x[0]
+                                )
+                                if score > 0
+                            ][:5]
+                        )
+            except Exception:
+                pass
+        return merged
 
     def _model_state(user_id):
         """(selection, ready, kind): ready hanya bila model user sendiri
@@ -1844,28 +1912,97 @@ def create_app(
             on_token=on_token, streaming=streaming,
             intent_id=intent_id, locale=locale,
         )
-        if isinstance(result, dict):
-            result = {**result, "brain": brain.to_dict()}
-            # Mandatory turn commit: a finished real turn writes its
-            # memory (extraction + outcome, retry/dead queue, durable
-            # working memory) before it may report success. Demo and
-            # showcase turns are labelled simulation, never memory.
-            reply = result.get("reply") if isinstance(result.get("reply"), dict) else {}
-            if result.get("ok") and not _is_demo(user_id) and reply.get("text"):
-                from puspa.pwa.memory_wiring import commit_chat_turn
+        if not isinstance(result, dict):
+            return result
+        result = {**result, "brain": brain.to_dict()}
+        # Turn commit WAJIB tiap chat (user asli), dua jalur
+        # digabung tanpa membuang salah satu:
+        # 1) chat_turn: extraction fakta, working memory durable
+        #    (pwa_working_memory), edge graph, catatan giliran
+        #    idempoten, satu transaksi.
+        # 2) memory_wiring: extraction konservatif + outcome ke
+        #    ledger + durable memory + dokumen, retry/dead queue,
+        #    working memory durable (working_memory_items).
+        # Urutan chat_turn dulu supaya deteksi duplikat/konfliknya
+        # membaca fakta sebelum jalur durable menulis faktanya.
+        # User demo/showcase dilewati eksplisit: memorinya
+        # simulasi berlabel, bukan fakta user asli. Gagal di jalur
+        # mana pun = giliran tidak boleh mengaku sukses.
+        if _is_demo(user_id):
+            result["memory_commit"] = {"committed": False, "skipped": "demo"}
+            return result
+        from puspa.memory import chat_turn as _chat_memory
 
-                try:
-                    commit = commit_chat_turn(app.state.dsn, user_id, text, reply["text"])
-                    result = {**result, "memory_commit": commit.get("completed", commit)}
-                except Exception as exc:
-                    result = {
-                        **result,
-                        "ok": False,
-                        "error": (
-                            "Giliran belum selesai: memori gagal ditulis "
-                            f"({exc}). Coba kirim ulang."
-                        ),
-                    }
+        message = result.get("message") or {}
+        reply = result.get("reply") or {}
+        reply_text = str(reply.get("text") or "") if isinstance(reply, dict) else ""
+        turn_id = str(
+            (message.get("id") if isinstance(message, dict) else None)
+            or uuid.uuid4().hex
+        )
+        try:
+            commit = _chat_memory.commit_chat_turn(
+                app.state.dsn,
+                user_id,
+                turn_id,
+                text,
+                reply_text,
+            )
+        except Exception as exc:
+            if on_status:
+                on_status("gagal")
+            result["ok"] = False
+            result["error"] = (
+                "Pesanmu sudah terkirim, tapi memori gagal disimpan. "
+                "Giliran ini tidak saya anggap selesai; coba kirim lagi."
+            )
+            result["memory_commit"] = {
+                "committed": False,
+                "turn_id": turn_id,
+                "error": f"{type(exc).__name__}: {exc}",
+            }
+            return result
+        memory_commit = {
+            "committed": True,
+            "turn_id": turn_id,
+            "already_committed": bool(commit.get("already_committed")),
+            "facts": [
+                {"key": f.get("key"), "action": f.get("action")}
+                for f in commit.get("facts") or []
+            ],
+            "working_items": commit.get("working_items"),
+        }
+        # Jalur durable HEAD: hanya giliran selesai dengan balasan
+        # (semantik aslinya); user non-UUID/balasan kosong
+        # dilaporkan jujur di sub-hasil, bukan kegagalan.
+        if result.get("ok") and reply_text:
+            from puspa.pwa.memory_wiring import (
+                commit_chat_turn as _durable_commit_chat_turn,
+            )
+
+            try:
+                durable = _durable_commit_chat_turn(
+                    app.state.dsn, user_id, text, reply_text
+                )
+            except Exception as exc:
+                if on_status:
+                    on_status("gagal")
+                result["ok"] = False
+                result["error"] = (
+                    "Pesanmu sudah terkirim, tapi memori gagal disimpan. "
+                    "Giliran ini tidak saya anggap selesai; coba kirim lagi. "
+                    f"({exc})"
+                )
+                result["memory_commit"] = {
+                    **memory_commit,
+                    "committed": False,
+                    "completed": False,
+                    "durable_error": f"{type(exc).__name__}: {exc}",
+                }
+                return result
+            memory_commit["durable"] = durable
+            memory_commit["completed"] = durable.get("completed", durable)
+        result["memory_commit"] = memory_commit
         return result
 
 

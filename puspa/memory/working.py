@@ -34,10 +34,12 @@ How it works, in plain words:
 
 What this module does NOT do: it does not persist across
 restarts by itself (the store is in-memory, like
-``MemoryFactStore``; ``puspa.memory.persistent_working`` is the
-durable wrapper that hydrates this store from the
-``working_memory_items`` table and writes every change back), it
-does not decide
+``MemoryFactStore``). Two durable wrappers hydrate/persist the
+same capacity/decay/rehearsal rules: ``puspa.memory.persistent_working``
+(table ``working_memory_items``, writes every change back) and
+the chat version in ``puspa.memory.chat_turn`` (table
+``pwa_working_memory``, longer half-life); this class stays the
+pure in-memory model. It also does not decide
 what deserves attention (the caller passes the weight), and it
 does not write to the ledger or the durable document itself —
 promotion goes through the fact store, and the nightly rebuild
