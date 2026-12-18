@@ -659,6 +659,7 @@
   "ui.settings.voice_region_note": "Butuh akun Azure.",
   "ui.settings.voice_title": "Suara",
   "ui.settings.voice_unavailable": "Suara: belum tersedia.",
+  "ui.state.approved": "Disetujui",
   "ui.state.approved_not_run": "Disetujui, belum dijalankan",
   "ui.state.done": "Selesai",
   "ui.state.example_only": "Belum tersedia",

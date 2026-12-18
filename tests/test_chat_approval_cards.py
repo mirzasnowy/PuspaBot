@@ -38,8 +38,10 @@ def test_approve_and_reject_status(client):
         f"/api/persetujuan/{card['id']}",
         data={"approve": "ya", "content_hash": card["content_hash"]},
     ).json()
-    assert decided["status"] == "approved"
+    # Setuju = eksekusi asli dicoba. Tanpa SMTP, email gagal jujur.
+    assert decided["status"] == "failed"
     assert decided["approval"]["execution"]["executed"] is False
+    assert "belum tersambung" in decided["approval"]["execution"]["note"]
 
     card2 = client.post(
         "/api/chat", json={"text": "bayar tagihan PLN Rp150.000"}
@@ -50,3 +52,19 @@ def test_approve_and_reject_status(client):
     ).json()
     assert decided2["status"] == "rejected"
     assert decided2["approval"]["execution"]["executed"] is False
+
+
+def test_approve_read_file_executes(client):
+    card = client.post(
+        "/api/chat", json={"text": "baca file /etc/hostname"}
+    ).json()["approval"]
+    decided = client.post(
+        f"/api/persetujuan/{card['id']}",
+        data={"approve": "ya", "content_hash": card["content_hash"]},
+    ).json()
+    assert decided["status"] == "executed"
+    assert decided["approval"]["execution"]["executed"] is True
+    assert "result" in decided["approval"]["execution"]
+    msgs = client.get("/api/chat/messages").json()
+    texts = [m.get("text", "") for m in msgs.get("messages", msgs if isinstance(msgs, list) else [])]
+    assert any("dibaca" in t for t in texts)

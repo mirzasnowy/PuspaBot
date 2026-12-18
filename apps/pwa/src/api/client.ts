@@ -14,7 +14,10 @@ export type ChatMessage = components["schemas"]["ChatMessage"];
 export type Agent = components["schemas"]["Agent"];
 export type TaskOutcome = components["schemas"]["TaskOutcome"];
 export type StopResult = components["schemas"]["StopResult"];
-export type ApprovalRequest = components["schemas"]["ApprovalRequest"];
+export type ApprovalRequest = Omit<components["schemas"]["ApprovalRequest"], "status"> & {
+  status: "pending" | "approved" | "rejected" | "completed" | "failed";
+  execution?: { executed?: boolean; failed?: boolean; note?: string; result?: string } | null;
+};
 export type ConnectorResult = components["schemas"]["ConnectorResult"];
 export type OfficeProjection = components["schemas"]["OfficeProjection"];
 export type OfficeAgent = components["schemas"]["OfficeAgent"];

@@ -659,6 +659,7 @@
   "ui.settings.voice_region_note": "Needs an Azure account.",
   "ui.settings.voice_title": "Voice",
   "ui.settings.voice_unavailable": "Voice: not available yet.",
+  "ui.state.approved": "Approved",
   "ui.state.approved_not_run": "Approved, not run yet",
   "ui.state.done": "Done",
   "ui.state.example_only": "Not available yet",

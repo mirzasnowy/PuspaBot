@@ -309,6 +309,19 @@ class GeneratedFileStore:
             return None
         return {"filename": row[0], "mime_type": row[1], "content": row[2]}
 
+    def get_by_filename(self, user_id, filename: str) -> dict | None:
+        self._ensure()
+        with _connect(self.dsn) as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT filename, mime_type, content FROM pwa_generated_files"
+                " WHERE filename = %s AND user_id = %s ORDER BY created_at DESC",
+                (str(filename), str(user_id)),
+            )
+            row = cur.fetchone()
+        if row is None:
+            return None
+        return {"filename": row[0], "mime_type": row[1], "content": row[2]}
+
 
 def merge_messages(persisted: list[dict], in_memory: list[dict]) -> list[dict]:
     """Gabung riwayat persisten + pesan in-memory lama (kartu/widget)
@@ -513,6 +526,44 @@ class ApprovalStore:
         card = self.get(approval_id, user_id)
         if card is None:  # baris baru saja ditulis; hilang = bug nyata
             raise ApprovalError("Kartu persetujuan tidak ditemukan.", status=500)
+        return card
+
+    def claim_execution(self, approval_id, user_id) -> bool:
+        """Klaim eksekusi atomik: approved -> executing, sekali saja.
+
+        True hanya untuk pengklaim pertama; proses lain dapat False
+        dan tidak boleh menjalankan aksi yang sama lagi.
+        """
+        self._ensure()
+        with _connect(self.dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE pwa_demo_approvals SET status = 'executing'"
+                    " WHERE id = %s AND user_id = %s AND status = 'approved'",
+                    (approval_id, str(user_id)),
+                )
+                changed = cur.rowcount
+            conn.commit()
+        return bool(changed)
+
+    def record_execution(self, approval_id, user_id, execution: dict, status: str) -> dict:
+        """Catat hasil eksekusi asli sesudah Setuju. Status akhir
+        executed/failed, bukan approved menggantung."""
+        self._ensure()
+        with _connect(self.dsn) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE pwa_demo_approvals SET status = %s, execution_json = %s"
+                    " WHERE id = %s AND user_id = %s"
+                    " AND status IN ('approved', 'executing')",
+                    (status, json.dumps(execution, ensure_ascii=False),
+                     approval_id, str(user_id)),
+                )
+                changed = cur.rowcount
+            conn.commit()
+        card = self.get(approval_id, user_id)
+        if card is None:
+            raise ApprovalError("Kartu persetujuan tidak ditemukan.", status=404)
         return card
 
 

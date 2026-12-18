@@ -27,7 +27,7 @@ export function ApprovalCard({ item, deciding, simulated, onDecide }: ApprovalCa
           {item.status === "pending"
             ? t("ui.state.need_permission", "Perlu izin")
             : item.status === "approved"
-              ? t("ui.state.approved_not_run", "Disetujui, belum dijalankan")
+              ? t("ui.state.approved", "Disetujui")
               : item.status === "rejected"
                 ? t("ui.state.rejected", "Ditolak")
                 : item.status === "running"
@@ -67,12 +67,15 @@ export function ApprovalCard({ item, deciding, simulated, onDecide }: ApprovalCa
         </p>
       </details>
       <p className="muted">
-        {item.status === "approved"
-          ? t("ui.approval.not_run_yet", "Disetujui, belum dijalankan.")
+        {item.execution?.note
+          ? item.execution.note
+          : item.status === "approved"
+            ? t("ui.approval.not_run_yet", "Disetujui, belum dijalankan.")
           : item.status === "rejected"
             ? t("ui.state.rejected", "Ditolak — tidak dijalankan")
             : t("ui.approval.changed_note", "Kalau isi berubah, izin diminta lagi.")}
       </p>
+      {item.execution?.result ? <pre className="approval-result">{item.execution.result}</pre> : null}
       {!decided ? (
         <div className="approval-actions">
         <button

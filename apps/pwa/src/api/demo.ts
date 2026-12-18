@@ -128,7 +128,8 @@ function parseApproval(raw: unknown): ApprovalRequest | null {
     request_id: id,
     kind: str(r.kind) ?? str(r.type) ?? "Persetujuan",
     task_id: str(r.task_id),
-    status: status === "approved" || status === "rejected" ? status : "pending",
+    status: status === "approved" || status === "rejected" || status === "completed" || status === "failed" ? status : "pending",
+    execution: (() => { const e = rec(r.execution); return e ? { executed: e.executed === true, failed: e.failed === true, note: str(e.note), result: str(e.result) } : null; })(),
     // Known demo actions render in the UI language even when the
     // stored card was created in the other one.
     summary:

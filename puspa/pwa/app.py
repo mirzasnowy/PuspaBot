@@ -1868,6 +1868,31 @@ def create_app(
                     }
         return result
 
+
+    def _execute_approval(user_id, card: dict, locale=None) -> dict:
+        """Jalankan aksi kartu yang sudah disetujui lewat executor
+        service: hash isi diverifikasi ulang, klaim atomik di store
+        (sekali jalan), hasil executed/failed yang jujur."""
+        from puspa.workflow.executor_service import (
+            ApprovalExecutorService,
+            make_chat_handlers,
+        )
+
+        service = ApprovalExecutorService(
+            make_chat_handlers(
+                file_lookup=lambda name: app.state.generated_file_store.get_by_filename(
+                    user_id, name
+                ),
+                showcase=_capabilities(user_id).mode.value == "showcase",
+                memory_recall=lambda args: _memory_recall_tool(user_id, args),
+            ),
+            claim=lambda approval_id, uid: app.state.approval_store.claim_execution(
+                approval_id, uid
+            ),
+            hash_fn=demo_backend.content_hash,
+        )
+        return service.execute(card, user_id=user_id, locale=locale)
+
     def _decide_demo_approval(
         user_id, approval_id: str, approve: bool, expected_content_hash=None, locale=None
     ):
@@ -1879,6 +1904,24 @@ def create_app(
             expected_content_hash=expected_content_hash,
             locale=locale,
         )
+        if approve:
+            execution = _execute_approval(user_id, card, locale)
+            card = app.state.approval_store.record_execution(
+                approval_id, user_id, execution,
+                "executed" if execution.get("executed") else "failed",
+            )
+            note = execution.get("note") or ""
+            result = execution.get("result")
+            text = note + (f"\n\n{result}" if result else "")
+            _persist_message(user_id, "puspa", text,
+                             {"demo": False, "simulated": False,
+                              "approval": card, "approvals": [card]})
+            demo_backend.audit_append(
+                app.state.dsn, user_id,
+                "approval_executed" if execution.get("executed") else "approval_execution_failed",
+                {"approval_id": approval_id, "kind": card["kind"],
+                 "executed": bool(execution.get("executed")), "money_moved": False},
+            )
         card = demo_backend.localize_approval_card(card, locale)
         if approval_id in app.state.approval:
             app.state.approval[approval_id]["status"] = card["status"]
