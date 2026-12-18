@@ -669,7 +669,6 @@ class ApprovalStore:
                     (status, json.dumps(execution, ensure_ascii=False),
                      approval_id, str(user_id)),
                 )
-                changed = cur.rowcount
             conn.commit()
         card = self.get(approval_id, user_id)
         if card is None:

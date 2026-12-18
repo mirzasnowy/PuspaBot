@@ -1892,18 +1892,18 @@ def create_app(
                 return _file_reply(content)
         if brain.depth in ("long", "deep") and reply_text and not approval_cards and not options_card_payload:
             passes = (
-                ("kritik", "Kritik jawabanmu sendiri sekeras mungkin: asumsi "
+                ("kritik", ("Kritik jawabanmu sendiri sekeras mungkin: asumsi "
                  "apa yang bisa salah, sisi apa yang belum dilihat, contoh "
                  "tandingan apa yang meruntuhkannya, bagian mana yang lemah. "
                  "Lalu tulis jawaban akhir yang sudah diperbaiki dari kritik "
-                 "itu. Jawaban akhir saja, polos dan jelas."),
-                ("cek_ulang", "Cek jawaban akhir ini terhadap permintaan awal. "
+                 "itu. Jawaban akhir saja, polos dan jelas.")),
+                ("cek_ulang", ("Cek jawaban akhir ini terhadap permintaan awal. "
                  "Perbaiki bagian yang kurang atau salah. Tulis jawaban akhir "
-                 "saja, polos dan jelas, tanpa menyebut proses cek."),
+                 "saja, polos dan jelas, tanpa menyebut proses cek.")),
             ) if brain.depth == "deep" else (
-                ("cek_ulang", "Cek jawabanmu terhadap permintaan awal. Perbaiki "
+                ("cek_ulang", ("Cek jawabanmu terhadap permintaan awal. Perbaiki "
                  "bagian yang kurang atau salah. Tulis jawaban akhir saja, "
-                 "polos dan pendek, tanpa menyebut proses cek."),
+                 "polos dan pendek, tanpa menyebut proses cek.")),
             )
             for step, instruction in passes:
                 status(step)
@@ -3470,9 +3470,9 @@ def create_app(
         generated = app.state.generated_file_store.get(user_id, file_id)
         if generated is None:
             return JSONResponse({"error": "File tidak ditemukan."}, status_code=404)
-        from fastapi.responses import Response as _Response
-
         import re as _re
+
+        from fastapi.responses import Response as _Response
 
         safe_name = _re.sub(r"[^A-Za-z0-9._-]", "_", generated["filename"]) or "puspa-file"
         return _Response(

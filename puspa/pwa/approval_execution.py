@@ -212,9 +212,10 @@ def _send_email(user_id, card, *, dsn, draft_sender, locale):
     if smtp_host and smtp_from:
         import smtplib
         from email.message import EmailMessage
-        body_match = re.search(r"\bisi(?:nya)?\b\s*[:]?\s*(.+)", request, re.I | re.S)
+        body_match = re.search(r"\bisi(?:nya)?\b\s*[:]?\s*(.+)", request, re.IGNORECASE | re.DOTALL)
         msg = EmailMessage()
-        msg["From"] = smtp_from; msg["To"] = target
+        msg["From"] = smtp_from
+        msg["To"] = target
         msg["Subject"] = "Pesan dari Puspa" if locale != "en" else "Message from Puspa"
         msg.set_content((body_match.group(1).strip() if body_match else request)[:8000])
         with smtplib.SMTP(smtp_host, int(os.environ.get("PUSPA_SMTP_PORT", "587")), timeout=20) as smtp:
