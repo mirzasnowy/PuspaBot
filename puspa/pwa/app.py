@@ -1168,6 +1168,10 @@ def create_app(
     ):
         """Satu giliran chat penuh: simpan, balas (model/replay/jujur),
         catat audit. Sinkron; pemanggil async menjalankannya di thread."""
+        from puspa.brain.secrets_guard import contains_secret, redact
+
+        if text and contains_secret(text):
+            text = redact(text)
         started = time.time()
         demo_user = _is_demo(user_id)
         locale = _resolve_locale(user_id, explicit=locale)
@@ -1194,12 +1198,8 @@ def create_app(
             {"text": text[:500], "demo": demo_user, "simulated": False},
         )
         status("diterima")
-        from puspa.brain.secrets_guard import contains_secret, redact
         from puspa.pwa.brain_route import classify_input
 
-        # Rahasia tidak pernah masuk memori/riwayat/model (secrets_guard Claude).
-        if text and contains_secret(text):
-            text = redact(text)
         brain = classify_input(text, intent_id, bool(attachments))
         status("mikir_deep" if brain.depth == "deep" else "mikir_panjang" if brain.depth == "long" else "mikir_pendek")
         # Aksi sensitif dari chat selalu jadi card izin dulu.
