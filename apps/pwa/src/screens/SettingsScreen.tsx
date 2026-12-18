@@ -631,6 +631,7 @@ setPushStatus(t("ui.settings.notif_unconfigured", "Notifikasi belum tersedia di 
   return (
     <div>
       <h1>{t("ui.settings.title", "Pengaturan")}</h1>
+      <ByokPanel gate={gate} />
       <div className="card">
         <strong>{t("ui.settings.language.title", "Bahasa")}</strong>
         <p>
@@ -671,7 +672,6 @@ setPushStatus(t("ui.settings.notif_unconfigured", "Notifikasi belum tersedia di 
           {t("ui.settings.sign_out", "Keluar")}
         </button>
       </div>
-      <ByokPanel gate={gate} />
       <AuditPanel gate={gate} />
       {privateGate ? (
         <div className="card">
