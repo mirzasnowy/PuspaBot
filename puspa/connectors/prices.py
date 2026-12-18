@@ -351,6 +351,9 @@ def parse_html_cards(source: str, page: str, query: str, base: str) -> list[dict
         title = _html.unescape(re.sub(r"<[^>]+>", " ", inner))
         title = re.sub(r"\s+", " ", title).strip()
         title = re.sub(r"^Image \d+:\s*", "", title)
+        title = re.sub(r"!\[Image \d+:\s*", "", title).strip(" ]")
+        if title.lower().startswith("stok habis"):
+            continue
         if len(title) < 8 or not _relevant(query, title):
             continue
         price_match = _RP_RE.search(chunk)
@@ -382,6 +385,25 @@ def fetch_blibli_page(query: str) -> list[dict]:
     url = "https://www.blibli.com/cari/" + urllib.parse.quote(query)
     page = _get_text(url, {"Referer": "https://www.blibli.com/"}, timeout=8)
     return parse_html_cards("Blibli", page, query, "https://www.blibli.com")
+
+
+def fetch_tokopedia_page(query: str) -> list[dict]:
+    slug = re.sub(r"[^a-z0-9]+", "-", query.lower()).strip("-")
+    page = _get_text(
+        f"https://www.tokopedia.com/find/{slug}",
+        {"User-Agent": _CRAWLER_UA},
+        timeout=10,
+    )
+    return parse_html_cards("Tokopedia", page, query, "https://www.tokopedia.com")
+
+
+def fetch_pricebook(query: str) -> list[dict]:
+    url = "https://www.pricebook.co.id/search?" + urllib.parse.urlencode({"q": query})
+    page = _get_text(url, {"User-Agent": _CRAWLER_UA}, timeout=10)
+    offers = parse_html_cards("Pricebook", page, query, "https://www.pricebook.co.id")
+    for offer in offers:
+        offer["note"] = "Harga dari Pricebook; buka link untuk harga terakhir. Ongkir belum diketahui."
+    return offers
 
 
 def parse_lazada(body: dict, query: str) -> list[dict]:
@@ -589,13 +611,14 @@ def _chain(*fetchers):
 
 
 _DIRECT = {
-    "Tokopedia": _chain(fetch_tokopedia, fetch_brave("Tokopedia"), fetch_bing("Tokopedia")),
+    "Tokopedia": _chain(fetch_tokopedia, fetch_tokopedia_page, fetch_brave("Tokopedia"), fetch_bing("Tokopedia")),
     "Shopee": _chain(fetch_shopee, fetch_shopee_page, fetch_brave("Shopee"), fetch_bing("Shopee")),
     "Blibli": _chain(fetch_blibli, fetch_blibli_page, fetch_brave("Blibli"), fetch_bing("Blibli")),
     "Lazada": _chain(fetch_lazada, fetch_brave("Lazada"), fetch_bing("Lazada")),
     "Bukalapak": _chain(fetch_bukalapak, fetch_brave("Bukalapak"), fetch_bing("Bukalapak")),
 }
-_SOURCES = ["Tokopedia", "Shopee", "Blibli", "Lazada", "Bukalapak"]
+_DIRECT["Pricebook"] = _chain(fetch_pricebook)
+_SOURCES = ["Tokopedia", "Shopee", "Blibli", "Lazada", "Bukalapak", "Pricebook"]
 
 
 def search_prices(query: str, environ=None) -> tuple[list[dict], dict]:
